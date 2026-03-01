@@ -1,12 +1,18 @@
+using Funlink;
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO.Ports;
 using System.Text;
 
 // Direct serial output for T-code devices (SR6, OSR2, etc.).
 // Bypasses Buttplug/Intiface — talks T-code v0.3 over a COM port.
 // Format: L0XXXXIDDDD\n  — linear axis 0, position 0-9999, interpolate over DDDD ms.
+//
+// Funlink: the same commands also go to device players such as RustyFunPlayer. An OFS WebSocket
+// server announces itself over Funlink; a connected player gets one live script per T-code axis
+// and counts as a connected T-code device.
 public partial class SerialDeviceService : Node
 {
     [Signal] public delegate void ConnectedEventHandler();
@@ -14,16 +20,43 @@ public partial class SerialDeviceService : Node
     [Signal] public delegate void ErrorOccurredEventHandler(string message);
 
     public const int DefaultBaudRate = 115200;
+    // How far ahead of the reported time live script actions are placed, so the player can move towards them.
+    private const int FunlinkLeadMs = 150;
 
     private SerialPort _port;
     // Reused by SendMoves, which runs every physics tick during play.
     private readonly StringBuilder _line = new StringBuilder();
+    private OfsServer _ofs;
+    private readonly Dictionary<string, (LiveScript Script, long Last)> _live = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private int _funlinkPlayers;
 
-    public bool SerialConnected => _port?.IsOpen ?? false;
+    public bool SerialConnected => (_port?.IsOpen ?? false) || FunlinkConnected;
+    private bool FunlinkConnected => _funlinkPlayers > 0 && _ofs != null;
     public string ConnectedPortName => _port?.PortName ?? "";
+    // How much earlier the motion must be sampled when only Funlink players listen, so they move in time
+    // with the video despite FunlinkLeadMs. A serial device keeps the plain timing.
+    public int OutputLeadMs => FunlinkConnected && !(_port?.IsOpen ?? false) ? FunlinkLeadMs : 0;
 
-    public override void _Ready()
+    public override async void _Ready()
     {
+        try
+        {
+            _ofs = await OfsServer.StartAsync(new OfsServerOptions("Fap Hero Journey") { Id = "fap-hero-journey" }, e =>
+            {
+                int delta = e switch { OfsPlayerConnected => 1, OfsPlayerDisconnected => -1, _ => 0 };
+                if (delta == 0)
+                    return;
+                _funlinkPlayers += delta; // events arrive one at a time
+                Callable.From(() => EmitSignal(SerialConnected ? SignalName.Connected : SignalName.Disconnected)).CallDeferred();
+            });
+            _ofs.SetPlaying(true);
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"SerialDeviceService: Funlink failed to start: {e.Message}");
+        }
+
         var settings = GetNode("/root/SettingsService");
         if (!settings.Call("get_serial_auto_connect").AsBool())
             return;
@@ -93,6 +126,7 @@ public partial class SerialDeviceService : Node
     // TCode expects 0-9999 pos.
     public void SendLinear(uint durationMs, double position)
     {
+        PushFunlink("L0", position, durationMs);
         if (!SerialConnected)
             return;
 
@@ -105,6 +139,7 @@ public partial class SerialDeviceService : Node
     // TCode expects 0-9999 pos.
     public void SendAxis(string tcodeAxis, uint durationMs, double position)
     {
+        PushFunlink(tcodeAxis, position, durationMs);
         if (!SerialConnected)
             return;
 
@@ -117,6 +152,8 @@ public partial class SerialDeviceService : Node
     // index-aligned; positions are 0.0–1.0. Nothing is written for an empty batch.
     public void SendMoves(IReadOnlyList<string> axes, IReadOnlyList<double> positions, uint durationMs)
     {
+        for (int i = 0; i < axes.Count; i++)
+            PushFunlink(axes[i], positions[i], durationMs);
         if (!SerialConnected || axes.Count == 0)
             return;
 
@@ -148,6 +185,7 @@ public partial class SerialDeviceService : Node
     // Vibration channel V0 (T-code v0.3). intensity: 0.0-1.0.
     public void SendVibrate(double intensity)
     {
+        PushFunlink("V0", intensity, 0);
         if (!SerialConnected)
             return;
 
@@ -188,8 +226,25 @@ public partial class SerialDeviceService : Node
         _port = null;
     }
 
+    // Moves `axis` to `position` (0.0–1.0) over `durationMs` on every connected Funlink player, as the next
+    // action of that axis' live script. The time only ever moves forward, so the reported time is ours.
+    private void PushFunlink(string axis, double position, uint durationMs)
+    {
+        if (!FunlinkConnected)
+            return;
+        long now = _clock.ElapsedMilliseconds;
+        if (!_live.TryGetValue(axis, out var live))
+            live.Script = _ofs.CreateLiveScript(axis == "L0" ? "fap-hero-journey.funscript" : $"fap-hero-journey.{axis}.funscript");
+        live.Last = Math.Max(now + FunlinkLeadMs + durationMs, live.Last + 1);
+        _live[axis] = live;
+        live.Script.Push(live.Last, Math.Clamp(position, 0.0, 1.0) * 100.0);
+        _ofs.SetTime(now / 1000.0);
+    }
+
     private void TryWrite(string cmd)
     {
+        if (!(_port?.IsOpen ?? false))
+            return;
         try
         {
             _port.Write(cmd);

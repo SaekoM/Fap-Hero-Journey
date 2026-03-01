@@ -1941,7 +1941,8 @@ public partial class FunscriptPlayer : Node
         if (serial == null || !serial.SerialConnected)
             return;
 
-        double now = _positionMs - _serialDelayMs;
+        // A Funlink-only output samples ahead by the lead its player adds, so it still meets the video.
+        double now = _positionMs - _serialDelayMs + serial.OutputLeadMs;
         _tickAxes.Clear();
         _tickPositions.Clear();
 
