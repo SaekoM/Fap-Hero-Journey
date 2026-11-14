@@ -155,6 +155,9 @@ var _journey_finish_hold_text: String = ""  # what its hold overlay says; "" = J
 var _journey_items: Array = []  # author-defined journey-scoped items (runtime snake-case dicts)
 var _journey_characters: Array = []  # storyboard cast (runtime dicts: id/name/portraits[]/placements[])
 var _journey_minigames: Array = []  # the mini-game library (MiniGameLibrary definitions)
+# The mini-games' style (MiniGameStyle). {} = the app's own; in a rendition, {} = the parent's style.
+var _journey_game_style: Dictionary = {}
+var _rendition_parent_game_style: Dictionary = {}  # what a rendition with no style of its own plays with
 # Reusable places: {id, name, backgrounds[{id,name,path}], bgm, bgm_volume}. Referenced by id from
 # storyboards, shops, checkpoints and forks so one backdrop and one theme are authored once.
 var _journey_settings: Array = []
@@ -3717,6 +3720,7 @@ func _load_graph(journey: Dictionary) -> void:
 	_journey_characters = (journey.get("characters", []) as Array).duplicate(true)
 	_journey_settings = (journey.get("settings", []) as Array).duplicate(true)
 	_journey_minigames = (journey.get("minigames", []) as Array).duplicate(true)
+	_journey_game_style = MiniGameStyle.normalize(journey.get("game_style", {}))
 	_journey_bgm = (journey.get("bgm", []) as Array).duplicate(true)
 	_journey_bgm_volume = float(journey.get("bgm_volume", JourneyData.DEFAULT_BGM_VOLUME))
 	_journey_map_fog = bool(parsed.get("map_fog", false))
@@ -3805,6 +3809,12 @@ func _enter_rendition_mode(base: Dictionary) -> void:
 	_rendition_parent_counter_names = _ids_of(_journey_counters, "name")
 	_rendition_parent_flag_names = _ids_of(_journey_flags, "name")
 	_rendition_parent_item_images = _item_images_of(_journey_items)
+	# The style loaded so far is the parent's. The rendition starts with none of its own (see
+	# _load_rendition_delta for one it saved earlier).
+	_rendition_parent_game_style = MiniGameStyle.normalize(
+		rendition_over.get("game_style", _journey_game_style)
+	)
+	_journey_game_style = {}
 	# The base's notes and frames are the base author's. A rendition can't save them, so it doesn't
 	# show them — its own arrive with its delta (_load_rendition_delta).
 	_graph_model.erase("comments")
@@ -3880,6 +3890,7 @@ func _load_rendition_delta(summary: Dictionary) -> void:
 	# Its own items after the base's, and any image it gave a base item that had none.
 	_journey_items = JourneyData.merge_by_id(_journey_items, delta.get("items", []))
 	_journey_minigames = JourneyData.merge_by_id(_journey_minigames, delta.get("minigames", []))
+	_journey_game_style = MiniGameStyle.normalize(delta.get("game_style", {}))
 	JourneyRendition.apply_item_images(_journey_items, delta.get("item_images", []))
 	# Its own notes and frames (the base's were dropped on entry — see _enter_rendition_mode).
 	_graph_model["comments"] = (delta.get("comments", []) as Array).duplicate(true)
@@ -5298,6 +5309,7 @@ func _do_extract(result: Dictionary, rend_name: String) -> void:
 		"flag_names": _rendition_parent_flag_names,
 		"item_images": _rendition_parent_item_images,
 		"slot_fills": _rendition_slot_fills,
+		"game_style": _journey_game_style,
 	}
 
 	# Transient rendition-authoring graph: the final base (ghosted parent) + extracted nodes, with the
@@ -5354,6 +5366,7 @@ func _do_extract(result: Dictionary, rend_name: String) -> void:
 	_rendition_parent_flag_names = _ids_of(_journey_flags, "name")
 	_rendition_parent_item_images = _item_images_of(_journey_items)
 	_rendition_slot_fills = []
+	_journey_game_style = {}  # the extracted pack plays with the style of what it was cut from
 	_journey_id = ""
 	_journey_name = rend_name
 	_original_journey_folder = ""
@@ -5373,6 +5386,7 @@ func _do_extract(result: Dictionary, rend_name: String) -> void:
 	_rendition_parent_id = str(snap_rendition["parent_id"])
 	_rendition_parent_folder = str(snap_rendition["parent_folder"])
 	_rendition_slot_fills = snap_rendition["slot_fills"]
+	_journey_game_style = snap_rendition["game_style"]
 	_journey_id = snap_id
 	_journey_name = snap_name
 	_original_journey_folder = snap_folder
@@ -5957,6 +5971,7 @@ func _write_rendition_pack() -> Dictionary:
 		"flags": _rendition_owned_flags(),
 		"items": items,
 		"minigames": _rendition_owned_minigames(),
+		"game_style": _journey_game_style,
 		"item_images": item_images,
 	}
 	var data: Dictionary = JourneyRendition.coerce_rendition(rendition)
@@ -6879,6 +6894,9 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 		)
 	)
 	_journey_id = str(result["JourneyId"])
+	# Only written once a style is chosen, so a journey that never picks one saves exactly as before.
+	if not _journey_game_style.is_empty():
+		result["GameStyle"] = MiniGameStyle.normalize(_journey_game_style)
 	result.merge(node_block)  # adds Format, Start, Nodes
 	result["Comments"] = _serialize_comments(_graph_model.get("comments", []))
 	result["Groups"] = _serialize_groups(_graph_model.get("groups", []))

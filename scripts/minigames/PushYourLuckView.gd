@@ -91,7 +91,8 @@ const BAG_TILES: Array = [
 ]
 
 var _definition: Dictionary
-var _accent: Color = Color.WHITE  # the creator's accent colour, or the app's
+var _style: MiniGameStyle = null
+var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _game: PushYourLuckGame
 var _character: GameCharacterView = null  # stands outside the panel; owned by MiniGameScreen
 var _device: MiniGameDevice
@@ -121,10 +122,12 @@ func setup(
 	definition: Dictionary,
 	game: PushYourLuckGame,
 	device: MiniGameDevice,
-	character: GameCharacterView
+	character: GameCharacterView,
+	style: MiniGameStyle = null
 ) -> void:
 	_definition = definition
-	_accent = MiniGameLibrary.accent_color(definition)
+	_style = style if style != null else MiniGameStyle.app_style(definition)
+	_accent = _style.accent
 	_game = game
 	_device = device
 	_character = character
@@ -141,6 +144,7 @@ func setup(
 func _build() -> void:
 	_stack = PushStackStage.new()
 	_stack.art = StackArt.art_for(str(_definition.get("stack", StackArt.DEFAULT_STYLE)))
+	_stack.style = _style
 	_stack.accent = _accent
 	_stack.most_pieces = _game.safe_tokens_at_start() + 1
 	_stack.custom_minimum_size.x = STACK_WIDTH
@@ -153,13 +157,14 @@ func _build() -> void:
 	add_child(column)
 	_pot_label = _label(_accent, POT_FONT_SIZE)
 	column.add_child(_pot_label)
-	_risk_label = _label(UITheme.WHITE_SOFT, 18)
+	_risk_label = _label(_style.text, 18)
 	column.add_child(_risk_label)
 	_risk_meter = RiskMeter.new()
+	_risk_meter.style = _style
 	_risk_meter.accent = _accent
 	column.add_child(_risk_meter)
 	column.add_child(_build_bag_tiles())
-	_next_label = _label(UITheme.TEXT_HINT, 13)
+	_next_label = _label(_style.text_dim, 13)
 	column.add_child(_next_label)
 	_tiers_list = VBoxContainer.new()
 	_tiers_list.add_theme_constant_override("separation", 4)
@@ -196,20 +201,20 @@ func _bag_tile(token: String, tile_name: String, is_bad_news: bool) -> PanelCont
 	var colour: Color = UITheme.DANGER if is_bad_news else StackArt.kind_colour(token, _accent)
 	var tile: PanelContainer = PanelContainer.new()
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = UITheme.PANEL_BG_DEEP
-	style.border_color = Color(colour, 0.6)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	style.set_content_margin_all(4)
-	tile.add_theme_stylebox_override("panel", style)
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = _style.surface_card
+	box.border_color = Color(colour, 0.6)
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
+	box.set_content_margin_all(4)
+	tile.add_theme_stylebox_override("panel", box)
 	var stacked: VBoxContainer = VBoxContainer.new()
 	stacked.add_theme_constant_override("separation", 0)
 	tile.add_child(stacked)
 	var count: Label = _label(colour, TILE_COUNT_FONT_SIZE)
 	_tile_counts[token] = count
 	stacked.add_child(count)
-	stacked.add_child(_label(UITheme.TEXT_HINT, TILE_NAME_FONT_SIZE, tile_name))
+	stacked.add_child(_label(_style.text_dim, TILE_NAME_FONT_SIZE, tile_name))
 	return tile
 
 
@@ -542,8 +547,8 @@ func _show_risk(risk: int) -> void:
 			"BUST RISK  %d%%  (%d IN %d)"
 			% [risk, _game.tokens_left(PushYourLuckGame.TOKEN_TRAP), _game.total_tokens_left()]
 		)
-	var colour: Color = UITheme.DANGER if risk >= WARNING_RISK_PCT else UITheme.WHITE_SOFT
-	UITheme.style_label(_risk_label, colour, UITheme.story_font_size(18))
+	var colour: Color = UITheme.DANGER if risk >= WARNING_RISK_PCT else _style.text
+	_style.style_label(_risk_label, colour, UITheme.story_font_size(18))
 	_risk_meter.set_risk(risk / 100.0)
 
 
@@ -579,13 +584,13 @@ func _refresh_tiers() -> void:
 
 func _tier_row(tier: Dictionary, held: bool) -> PanelContainer:
 	var row: PanelContainer = PanelContainer.new()
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(_accent, 0.22) if held else UITheme.PANEL_BG_DEEP
-	style.border_color = _accent if held else Color(_accent, 0.2)
-	style.set_border_width_all(2 if held else 1)
-	style.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	style.set_content_margin_all(6)
-	row.add_theme_stylebox_override("panel", style)
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = Color(_accent, 0.22) if held else _style.surface_card
+	box.border_color = _accent if held else Color(_accent, 0.2)
+	box.set_border_width_all(2 if held else 1)
+	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
+	box.set_content_margin_all(6)
+	row.add_theme_stylebox_override("panel", box)
 	var prize: String = MiniGameScreen.describe_rewards(tier.get("rewards", {}))
 	var text: String = (
 		"%s  %s  (%d+)%s"
@@ -596,7 +601,7 @@ func _tier_row(tier: Dictionary, held: bool) -> PanelContainer:
 			"   " + prize if prize != "" else "",
 		]
 	)
-	row.add_child(_label(UITheme.WHITE_SOFT if held else UITheme.TEXT_HINT, 13, text))
+	row.add_child(_label(_style.text if held else _style.text_dim, 13, text))
 	return row
 
 
@@ -671,7 +676,7 @@ func _label(color: Color, font_size: int, text: String = "") -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(label, color, UITheme.story_font_size(font_size))
+	_style.style_label(label, color, UITheme.story_font_size(font_size))
 	return label
 
 
@@ -690,6 +695,8 @@ class RiskMeter:
 	const TICK_COUNT: int = 10
 	const MOVE_SECS: float = 0.3
 
+	# The game's style; the view sets it. Until then, the app's own.
+	var style: MiniGameStyle = MiniGameStyle.app_style()
 	var accent: Color = Color.WHITE
 	var _risk: float = 0.0  # 0–1
 
@@ -707,11 +714,11 @@ class RiskMeter:
 
 	func _draw() -> void:
 		var bar: Rect2 = Rect2(Vector2.ZERO, size)
-		draw_rect(bar, UITheme.BAR_BG)
+		MiniGameDraw.well(self, bar, style)
 		var colour: Color = accent.lerp(UITheme.DANGER, _risk)
-		draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * _risk, size.y)), colour)
-		var tick_colour: Color = Color(UITheme.TEXT_HINT, 0.5)
+		MiniGameDraw.slab(self, Rect2(Vector2.ZERO, Vector2(size.x * _risk, size.y)), colour, style)
+		var tick_colour: Color = Color(style.text_dim, 0.5)
 		for tick: int in range(1, TICK_COUNT):
 			var x: float = size.x * tick / TICK_COUNT
 			draw_line(Vector2(x, 0.0), Vector2(x, size.y), tick_colour, 1.0)
-		draw_rect(bar, UITheme.PURPLE_MID, false, 1.0)
+		MiniGameDraw.well_edge(self, bar, style)

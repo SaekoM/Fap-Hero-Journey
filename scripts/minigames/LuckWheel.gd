@@ -10,6 +10,16 @@ extends RefCounted
 #
 # Positions are in TURNS: 0.0 is the top of the wheel (under the pointer), going clockwise to 1.0.
 
+# What the wheel is drawn as. It changes the look only: both show the same slices and rest in the same place.
+const LOOK_RING: String = "ring"
+const LOOK_WHEEL: String = "wheel"
+const LOOKS: Array[String] = [LOOK_RING, LOOK_WHEEL]
+const LOOK_NAMES: Dictionary = {LOOK_RING: "Ring", LOOK_WHEEL: "Prize wheel"}
+# What a game saved with no look is drawn as: the prize wheel, which is how every game looked before the ring.
+const DEFAULT_LOOK: String = LOOK_WHEEL
+# What a newly made game starts with: the plain ring, which takes the journey's style.
+const NEW_GAME_LOOK: String = LOOK_RING
+
 # The wheel is cut into this many WIN/BUST pairs, so the two colours alternate round it and a spin passes
 # close calls on its way, instead of one big WIN half and one big BUST half.
 const PAIRS: int = 6

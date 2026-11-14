@@ -69,6 +69,8 @@ var _finale_started_ms: int = 0
 # The art for a style. Adding a lock means adding it here.
 static func art_for(style: String) -> LockArt:
 	match style:
+		LockArt.STYLE_RINGS:
+			return RingsLockArt.new()
 		LockArt.STYLE_DOOR:
 			return DoorLockArt.new()
 		LockArt.STYLE_HANDCUFFS:
@@ -78,8 +80,13 @@ static func art_for(style: String) -> LockArt:
 	return SafeLockArt.new()
 
 
-func setup(style: String, number_count: int, dial_size: int) -> void:
+# `style` is the lock's look (LockArt.STYLES); `game_style` is the game's style, which only some looks draw with.
+func setup(
+	style: String, number_count: int, dial_size: int, game_style: MiniGameStyle = null
+) -> void:
 	_art = art_for(style)
+	if game_style != null:
+		_art.style = game_style
 	_art.numbers = number_count
 	_dial_size = dial_size
 	custom_minimum_size = STAGE_SIZE
@@ -307,21 +314,23 @@ func _paint_dial() -> void:
 	var placed: Transform2D = _art.dial_transform(size) * Transform2D(0.0, offset * TREMBLE_PIXELS)
 	_stage.draw_set_transform_matrix(placed)
 
-	_stage.draw_circle(Vector2.ZERO, radius + 10.0, Color(LockArt.STEEL_DARK, opacity))
+	_stage.draw_circle(Vector2.ZERO, radius + 10.0, Color(_art.dial_rim_colour(), opacity))
 	for knurl in KNURL_COUNT:
 		var outward: Vector2 = Vector2.from_angle(TAU * knurl / KNURL_COUNT)
 		_stage.draw_line(
 			outward * (radius + 5.0),
 			outward * (radius + 10.0),
-			Color(LockArt.STEEL_LIGHT, opacity),
+			Color(_art.dial_knurl_colour(), opacity),
 			1.5,
 			true
 		)
-	_stage.draw_circle(Vector2.ZERO, radius + 3.0, Color(UITheme.PANEL_BG_DEEP, opacity))
+	_stage.draw_circle(Vector2.ZERO, radius + 3.0, Color(_art.dial_face_colour(), opacity))
 	_paint_dial_ticks(radius, opacity)
 	_paint_hub(radius, opacity)
 	var tip: Vector2 = Vector2(0.0, -radius - 2.0)
-	var pointer: Color = Color(UITheme.AMBER).lerp(UITheme.DANGER, _pointer_flash)
+	var pointer: Color = _art.signal_colour(
+		Color(UITheme.AMBER).lerp(UITheme.DANGER, _pointer_flash)
+	)
 	pointer.a = opacity
 	_stage.draw_colored_polygon(
 		PackedVector2Array([tip, tip + Vector2(-10.0, -16.0), tip + Vector2(10.0, -16.0)]), pointer
@@ -336,7 +345,7 @@ func _paint_dial_ticks(radius: float, opacity: float) -> void:
 		var angle: float = TAU * (float(i) - turned) / float(_dial_size) - PI / 2.0
 		var direction: Vector2 = Vector2.from_angle(angle)
 		var major: bool = i % 5 == 0
-		var colour: Color = UITheme.WHITE_SOFT if major else UITheme.TEXT_HINT
+		var colour: Color = _art.dial_mark_colour() if major else _art.dial_minor_colour()
 		colour.a *= opacity
 		_stage.draw_line(
 			direction * (radius - (14.0 if major else 7.0)),
@@ -348,7 +357,7 @@ func _paint_dial_ticks(radius: float, opacity: float) -> void:
 		if major:
 			var text: String = str(i)
 			var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			var label_colour: Color = Color(UITheme.TEXT_HINT, opacity)
+			var label_colour: Color = Color(_art.dial_minor_colour(), opacity)
 			_stage.draw_string(
 				font,
 				direction * (radius - 30.0) + Vector2(-width / 2.0, 5.0),
@@ -361,13 +370,12 @@ func _paint_dial_ticks(radius: float, opacity: float) -> void:
 
 
 func _paint_hub(radius: float, opacity: float) -> void:
-	_stage.draw_circle(Vector2.ZERO, radius * HUB_RATIO, Color(LockArt.STEEL_DARK, opacity))
-	_stage.draw_arc(
-		Vector2.ZERO, radius * HUB_RATIO, 0.0, TAU, 48, Color(LockArt.STEEL, opacity), 2.0, true
-	)
+	_stage.draw_circle(Vector2.ZERO, radius * HUB_RATIO, Color(_art.hub_colour(), opacity))
+	var hub_edge: Color = Color(_art.hub_edge_colour(), opacity)
+	_stage.draw_arc(Vector2.ZERO, radius * HUB_RATIO, 0.0, TAU, 48, hub_edge, 2.0, true)
 	var text: String = "✕" if _jammed else str(_target_position)
 	var font_size: int = FAILED_MARK_FONT_SIZE if _jammed else READOUT_FONT_SIZE
-	var colour: Color = UITheme.DANGER if _jammed else UITheme.WHITE_SOFT
+	var colour: Color = _art.signal_colour(UITheme.DANGER) if _jammed else _art.dial_mark_colour()
 	colour.a = opacity
 	var font: Font = ThemeDB.fallback_font
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x

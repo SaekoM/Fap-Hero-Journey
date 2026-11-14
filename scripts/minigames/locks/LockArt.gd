@@ -7,18 +7,23 @@ extends RefCounted
 #
 # Everything is drawn in the stage's own coordinates, with the origin at its top left.
 
+const STYLE_RINGS: String = "rings"
 const STYLE_SAFE: String = "safe"
 const STYLE_DOOR: String = "door"
 const STYLE_HANDCUFFS: String = "handcuffs"
 const STYLE_PADLOCK: String = "padlock"
-const STYLES: Array[String] = [STYLE_SAFE, STYLE_DOOR, STYLE_HANDCUFFS, STYLE_PADLOCK]
+const STYLES: Array[String] = [STYLE_RINGS, STYLE_SAFE, STYLE_DOOR, STYLE_HANDCUFFS, STYLE_PADLOCK]
 const STYLE_NAMES: Dictionary = {
+	STYLE_RINGS: "Rings",
 	STYLE_SAFE: "Safe",
 	STYLE_DOOR: "Door",
 	STYLE_HANDCUFFS: "Handcuffs",
 	STYLE_PADLOCK: "Padlock",
 }
+# What a game saved with no lock is drawn as: the safe, which is how every game looked before the rings.
 const DEFAULT_STYLE: String = STYLE_SAFE
+# What a newly made game starts with: plain rings, which take the journey's style.
+const NEW_GAME_STYLE: String = STYLE_RINGS
 
 const STEEL: Color = Color(0.30, 0.32, 0.37)
 const STEEL_LIGHT: Color = Color(0.58, 0.61, 0.67)
@@ -28,10 +33,53 @@ const HOLLOW: Color = Color(0.03, 0.03, 0.05)
 const PIP_RADIUS: float = 6.0
 const PIP_SPACING: float = 20.0
 
+# The game's style; LockView sets it. Only a lock that takes the style draws with it.
+var style: MiniGameStyle = MiniGameStyle.app_style()
 var numbers: int = 1  # how many numbers this lock has to give up
 var opened: float = 0.0  # numbers opened so far; passes through fractions as each one animates
 var release: float = 0.0  # 0 = locked, 1 = the final release has finished
 var rattle: float = 0.0  # -1 to 1: how far a wrong try is currently throwing the moving parts
+
+
+# Whether the lock is drawn in the journey's style, dial and all. The drawn objects (safe, door, handcuffs, padlock)
+# keep their own steel and the dial they have always had.
+func takes_style() -> bool:
+	return false
+
+
+# The colours of the dial every lock shares, which LockView draws: its rim, the knurls round it, its face, its
+# stronger and fainter marks, and its hub.
+func dial_rim_colour() -> Color:
+	return STEEL_DARK
+
+
+func dial_knurl_colour() -> Color:
+	return STEEL_LIGHT
+
+
+func dial_face_colour() -> Color:
+	return UITheme.PANEL_BG_DEEP
+
+
+func dial_mark_colour() -> Color:
+	return UITheme.WHITE_SOFT
+
+
+func dial_minor_colour() -> Color:
+	return UITheme.TEXT_HINT
+
+
+func hub_colour() -> Color:
+	return STEEL_DARK
+
+
+func hub_edge_colour() -> Color:
+	return STEEL
+
+
+# A colour that says something (the amber pointer, the red of a wrong try or a jam), as this lock shows it.
+func signal_colour(colour: Color) -> Color:
+	return colour
 
 
 # Draws the lock itself. The dial and the light are drawn over it by LockView.

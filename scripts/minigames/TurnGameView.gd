@@ -46,7 +46,8 @@ const ENDING_HALF_CYCLE_MS: int = 1400
 
 var _definition: Dictionary
 var _game: TurnScoreGame
-var _accent: Color = Color.WHITE  # the creator's accent colour, or the app's
+var _style: MiniGameStyle = null
+var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _character: GameCharacterView = null  # stands outside the panel; owned by MiniGameScreen
 var _device: MiniGameDevice
 
@@ -66,12 +67,14 @@ func setup(
 	definition: Dictionary,
 	game: TurnScoreGame,
 	device: MiniGameDevice,
-	character: GameCharacterView
+	character: GameCharacterView,
+	style: MiniGameStyle = null
 ) -> void:
 	_definition = definition
 	_game = game
 	_device = device
-	_accent = MiniGameLibrary.accent_color(definition)
+	_style = style if style != null else MiniGameStyle.app_style(definition)
+	_accent = _style.accent
 	_character = character
 	add_theme_constant_override("separation", 12)
 	_build()
@@ -81,10 +84,12 @@ func setup(
 func _build() -> void:
 	_lamps = TurnLamps.new()
 	_lamps.game = _game
+	_lamps.style = _style
 	_lamps.accent = _accent
 	add_child(_lamps)
 
 	_stage = _build_stage()
+	_stage.style = _style
 	_stage.accent = _accent
 	add_child(_stage)
 
@@ -94,12 +99,13 @@ func _build() -> void:
 	add_child(_feedback)
 
 	_meter = TurnScoreMeter.new()
+	_meter.style = _style
 	_meter.accent = _accent
 	if bool(_definition["knobs"]["show_tiers"]):
 		_meter.tier_marks = (_definition["tiers"] as Array).slice(1)
 	add_child(_meter)
 
-	_hint = _label(UITheme.TEXT_HINT, 13)
+	_hint = _label(_style.text_dim, 13)
 	_hint.text = _hint_text()
 	add_child(_hint)
 
@@ -107,7 +113,7 @@ func _build() -> void:
 func _label(color: Color, font_size: int) -> Label:
 	var label: Label = Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(label, color, UITheme.story_font_size(font_size))
+	_style.style_label(label, color, UITheme.story_font_size(font_size))
 	return label
 
 
@@ -300,7 +306,7 @@ func _stage_reset_tween() -> Tween:
 func _begin_ending() -> void:
 	_state = State.ENDING
 	_hint.text = "PRESS E TO SKIP"
-	UITheme.style_label(_feedback, UITheme.WHITE_SOFT, UITheme.story_font_size(FINAL_FONT_SIZE))
+	_style.style_label(_feedback, _style.text, UITheme.story_font_size(FINAL_FONT_SIZE))
 	_device.hold(0, 100, ENDING_HALF_CYCLE_MS)
 	_ending = create_tween()
 	for index: int in _game.accuracies.size():

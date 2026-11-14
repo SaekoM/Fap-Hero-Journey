@@ -922,6 +922,18 @@ func _add_double_or_nothing_knobs(body: VBoxContainer, definition: Dictionary) -
 		]
 	}
 	body.add_child(_knob_row(definition["knobs"], "odds", "CHANCE TO WIN EACH RISK", ranges, " %"))
+	body.add_child(
+		_panel._side_field_label(
+			"WHEEL", "What the player spins. It changes the look only, not the rules or the odds."
+		)
+	)
+	var wheel: OptionButton = OptionButton.new()
+	for look: String in LuckWheel.LOOKS:
+		wheel.add_item(str(LuckWheel.LOOK_NAMES[look]))
+	wheel.selected = maxi(0, LuckWheel.LOOKS.find(str(definition["wheel"])))
+	UITheme.style_option_button(wheel)
+	wheel.item_selected.connect(func(i: int) -> void: definition["wheel"] = LuckWheel.LOOKS[i])
+	body.add_child(wheel)
 
 
 # The optional game character: someone from CAST who stands beside the game and reacts to it, in one of

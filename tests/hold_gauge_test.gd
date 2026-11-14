@@ -6,6 +6,7 @@ const AREA: Vector2 = Vector2(584.0, GaugeArt.AREA_HEIGHT)
 
 
 func test_each_style_has_its_own_art() -> void:
+	assert_object(GaugeArt.art_for(GaugeArt.STYLE_COLUMN)).is_instanceof(ColumnGaugeArt)
 	assert_object(GaugeArt.art_for(GaugeArt.STYLE_TUBE)).is_instanceof(TubeGaugeArt)
 	assert_object(GaugeArt.art_for(GaugeArt.STYLE_BOTTLE)).is_instanceof(BottleGaugeArt)
 	assert_object(GaugeArt.art_for(GaugeArt.STYLE_THERMOMETER)).is_instanceof(ThermometerGaugeArt)
@@ -24,6 +25,7 @@ func test_every_style_has_a_name() -> void:
 
 func test_a_fuller_upright_container_reaches_higher() -> void:
 	var upright: Array[String] = [
+		GaugeArt.STYLE_COLUMN,
 		GaugeArt.STYLE_TUBE,
 		GaugeArt.STYLE_BOTTLE,
 		GaugeArt.STYLE_THERMOMETER,
@@ -96,8 +98,33 @@ func test_a_burst_is_over_before_the_next_turn() -> void:
 	assert_bool(HoldGaugeStage.BURST_SECS < TurnGameView.LANDED_HOLD_SECS).is_true()
 
 
-func test_the_container_survives_the_library() -> void:
+# A new game starts on the plain column, which takes the journey's style.
+func test_a_new_game_starts_on_the_column() -> void:
 	var definition: Dictionary = MiniGameLibrary.new_definition(HoldReleaseGame.KIND)
+	assert_str(definition["container"]).is_equal(GaugeArt.STYLE_COLUMN)
+
+
+# A game saved before the column has its container stored, and one with none stored reads as the tube, so neither
+# changes its look.
+func test_a_game_made_before_the_column_keeps_its_look() -> void:
+	var stored: Dictionary = MiniGameLibrary.normalize_definition(
+		{"kind": HoldReleaseGame.KIND, "container": GaugeArt.STYLE_TUBE}
+	)
+	assert_str(stored["container"]).is_equal(GaugeArt.STYLE_TUBE)
+	var unstored: Dictionary = MiniGameLibrary.normalize_definition({"kind": HoldReleaseGame.KIND})
+	assert_str(unstored["container"]).is_equal(GaugeArt.STYLE_TUBE)
+
+
+func test_the_column_survives_the_library() -> void:
+	var definition: Dictionary = MiniGameLibrary.new_definition(HoldReleaseGame.KIND)
+	var loaded: Dictionary = MiniGameLibrary.parse_library([definition])[0]
+	assert_str(loaded["container"]).is_equal(GaugeArt.STYLE_COLUMN)
+
+
+func test_the_container_survives_the_library() -> void:
+	var definition: Dictionary = MiniGameLibrary.normalize_definition(
+		{"kind": HoldReleaseGame.KIND}
+	)
 	assert_str(definition["container"]).is_equal(GaugeArt.DEFAULT_STYLE)
 	definition["container"] = GaugeArt.STYLE_DIAL
 	var loaded: Dictionary = MiniGameLibrary.normalize_definition(definition)

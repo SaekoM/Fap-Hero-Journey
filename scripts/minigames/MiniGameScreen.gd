@@ -45,9 +45,12 @@ const REWARD_STAGGER_SECS: float = 0.15
 # Set by GameLoop before setup(). The journey's auto-advance (fork/shop) duration; 0 = off. It runs
 # whenever the screen is waiting on the player with no clock of its own.
 var auto_advance_secs: int = 0
+# Set by GameLoop before setup(). The journey's mini-game style (MiniGameStyle); {} = the app's own.
+var journey_style: Dictionary = {}
 
 var _definition: Dictionary = {}
-var _accent: Color = Color.WHITE  # the creator's accent colour, or the app's
+var _style: MiniGameStyle = MiniGameStyle.app_style()
+var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _begin_attempt: Callable  # () -> {seed, attempt}; counts the attempt and returns its seed
 var _can_pay: Callable  # (cost: Dictionary) -> bool
 var _pay: Callable  # (cost: Dictionary) -> void
@@ -93,7 +96,8 @@ func setup(
 	pay: Callable
 ) -> void:
 	_definition = definition
-	_accent = MiniGameLibrary.accent_color(definition)
+	_style = MiniGameStyle.resolve(journey_style, definition, UITheme.colour_mode)
+	_accent = _style.accent
 	_begin_attempt = begin_attempt
 	_can_pay = can_pay
 	_pay = pay
@@ -121,13 +125,9 @@ func _build_frame() -> void:
 	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_center)
 	var panel: PanelContainer = PanelContainer.new()
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = UITheme.PANEL_BG_FORK
-	style.border_color = Color(_accent, 0.6)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	style.set_content_margin_all(28)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", MiniGamePanel.stylebox(_style))
+	if MiniGamePanel.has_drawn_frame(_style.frame):
+		panel.draw.connect(MiniGamePanel.draw_frame.bind(panel, _style))
 	panel.custom_minimum_size = Vector2(640, 0)
 	_center.add_child(panel)
 	var column: VBoxContainer = VBoxContainer.new()
@@ -137,11 +137,11 @@ func _build_frame() -> void:
 	_title = Label.new()
 	_title.text = str(_definition.get("name", "")).to_upper()
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(_title, _accent, UITheme.story_font_size(26))
+	_style.style_label(_title, _accent, UITheme.story_font_size(26))
 	column.add_child(_title)
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(_status, UITheme.TEXT_HINT, 13)
+	_style.style_label(_status, _style.text_dim, 13)
 	column.add_child(_status)
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 12)
@@ -189,7 +189,7 @@ func _show_intro() -> void:
 	var intro: String = str(_definition.get("intro_text", ""))
 	if intro != "":
 		var intro_label: Label = _paragraph(intro)
-		UITheme.style_label(intro_label, _accent, UITheme.story_font_size(INTRO_FONT_SIZE))
+		_style.style_label(intro_label, _accent, UITheme.story_font_size(INTRO_FONT_SIZE))
 		_body.add_child(intro_label)
 	_body.add_child(_paragraph(_instructions()))
 	var start: Button = _button("▶  START", _accent)
@@ -311,7 +311,7 @@ func _start_attempt() -> void:
 			_ladder_view.finished.connect(_on_ladder_finished)
 			_ladder_view.waiting_changed.connect(_on_game_waiting)
 			_body.add_child(_ladder_view)
-			_ladder_view.setup(_definition, _ladder, _device, _character)
+			_ladder_view.setup(_definition, _ladder, _device, _character, _style)
 		PushYourLuckGame.KIND:
 			_push_view = PushYourLuckView.new()
 			_push_view.finished.connect(_on_ladder_finished)
@@ -321,7 +321,8 @@ func _start_attempt() -> void:
 				_definition,
 				PushYourLuckGame.new(_definition["knobs"], seed_value),
 				_device,
-				_character
+				_character,
+				_style
 			)
 		StopTheBarGame.KIND:
 			_build_turn_view(
@@ -343,7 +344,7 @@ func _finish_play(tier_id: String, headline: String) -> void:
 	_clear_body(finished_lock)
 	var tier: Dictionary = _tier(tier_id)
 	if headline != "":
-		_body.add_child(_heading(headline, UITheme.TEXT_HINT, 15))
+		_body.add_child(_heading(headline, _style.text_dim, 15))
 	_body.add_child(_heading(str(tier.get("name", "")).to_upper(), _accent, 30))
 	var result_text: String = str(tier.get("result_text", ""))
 	if result_text != "":
@@ -416,7 +417,8 @@ func _build_safe_view() -> void:
 	_lock.setup(
 		str(_definition.get("lock", LockArt.DEFAULT_STYLE)),
 		_safe.combination.size(),
-		int(_definition["knobs"]["dial_size"])
+		int(_definition["knobs"]["dial_size"]),
+		_style
 	)
 
 	# The warmth meter: a bar AND a word, so it never rests on colour alone. Left out when the author
@@ -424,21 +426,21 @@ func _build_safe_view() -> void:
 	_warmth_bar = null
 	if str(_definition["knobs"]["warmth"]) != SafeCrackerGame.WARMTH_OFF:
 		_warmth_bar = ColorRect.new()
-		_warmth_bar.color = UITheme.BAR_BG
+		_warmth_bar.color = _style.surface_deep
 		_warmth_bar.custom_minimum_size = Vector2(0, 18)
 		_body.add_child(_warmth_bar)
 		_warmth_fill = ColorRect.new()
 		_warmth_fill.anchor_bottom = 1.0
 		_warmth_bar.add_child(_warmth_fill)
-		_warmth_label = _heading("", UITheme.WHITE_SOFT, 14)
+		_warmth_label = _heading("", _style.text, 14)
 		_body.add_child(_warmth_label)
 
 	_timer_label = null
 	_final_tick_second = -1
 	if int(_definition["knobs"]["time_limit_s"]) > 0:
-		_timer_label = _heading("", UITheme.TEXT_HINT, TIMER_FONT_SIZE)
+		_timer_label = _heading("", _style.text_dim, TIMER_FONT_SIZE)
 		_body.add_child(_timer_label)
-	_wrong_label = _heading("", UITheme.TEXT_HINT, 14)
+	_wrong_label = _heading("", _style.text_dim, 14)
 	_wrong_label.visible = int(_definition["knobs"]["max_wrong"]) > 0
 	_body.add_child(_wrong_label)
 	_feedback = _heading("", UITheme.AMBER, 15)
@@ -567,7 +569,7 @@ func _refresh_timer() -> void:
 	if seconds_left > FINAL_STRETCH_SECS or seconds_left == _final_tick_second:
 		return
 	if _final_tick_second < 0:
-		UITheme.style_label(
+		_style.style_label(
 			_timer_label, UITheme.DANGER, UITheme.story_font_size(TIMER_FINAL_FONT_SIZE)
 		)
 	_final_tick_second = seconds_left
@@ -610,7 +612,7 @@ func _build_turn_view(view: TurnGameView, game: TurnScoreGame) -> void:
 	_turn_view.finished.connect(_on_turn_game_finished)
 	_turn_view.waiting_changed.connect(_on_game_waiting)
 	_body.add_child(_turn_view)
-	_turn_view.setup(_definition, game, _device, _character)
+	_turn_view.setup(_definition, game, _device, _character, _style)
 	_turn_mouse_catcher = Control.new()
 	_turn_mouse_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_turn_mouse_catcher.gui_input.connect(_turn_view.handle_pointer)
@@ -808,7 +810,7 @@ func _heading(text: String, color: Color, size: int) -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(label, color, UITheme.story_font_size(size))
+	_style.style_label(label, color, UITheme.story_font_size(size))
 	return label
 
 
@@ -818,7 +820,7 @@ func _paragraph(text: String) -> Label:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.custom_minimum_size = Vector2(560, 0)
-	UITheme.style_label(label, UITheme.WHITE_SOFT, UITheme.story_font_size(15))
+	_style.style_label(label, _style.text, UITheme.story_font_size(15))
 	return label
 
 

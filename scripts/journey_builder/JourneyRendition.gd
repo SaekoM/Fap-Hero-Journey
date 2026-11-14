@@ -64,6 +64,8 @@ static func parse_rendition(data: Dictionary) -> Dictionary:
 		"characters": JourneyData.parse_journey_characters(data.get("Characters", [])),
 		"items": JourneyData.parse_journey_items(data.get("Items", [])),
 		"minigames": MiniGameLibrary.parse_library(data.get("MiniGames", [])),
+		# The rendition's own mini-game style; {} = whatever it is built on uses.
+		"game_style": MiniGameStyle.normalize(data.get("GameStyle", {})),
 		"item_images": _parse_item_images(data.get("ItemImages", [])),
 	}
 
@@ -100,6 +102,10 @@ static func coerce_rendition(rendition: Dictionary) -> Dictionary:
 		"MiniGames": MiniGameLibrary.parse_library(rendition.get("minigames", [])),
 		"ItemImages": _coerce_item_images(rendition.get("item_images", [])),
 	}
+	# Only written when the rendition has a style of its own; without one it plays with its parent's.
+	var game_style: Dictionary = MiniGameStyle.normalize(rendition.get("game_style", {}))
+	if not game_style.is_empty():
+		out["GameStyle"] = game_style
 	# A rendition that places a mini-game needs the build that plays them, like a base journey does.
 	var places_minigames: bool = JourneyData.graph_has_minigames(
 		{"nodes": rendition.get("nodes", {})}
@@ -116,6 +122,13 @@ static func coerce_rendition(rendition: Dictionary) -> Dictionary:
 		)
 	)
 	return out
+
+
+# The mini-games' style after `delta` is laid over a journey using `style_below`: the rendition's own if it
+# has one, otherwise what was there.
+static func style_over(style_below: Dictionary, delta: Dictionary) -> Dictionary:
+	var own: Dictionary = MiniGameStyle.normalize(delta.get("game_style", {}))
+	return own if not own.is_empty() else style_below
 
 
 # Resolves a parsed delta's relative media paths to absolute, against the RENDITION's OWN base folder —

@@ -16,6 +16,8 @@ const LOWEST_FILL_ALPHA: float = 0.35
 const PULSE_SPEED: float = 5.0
 
 var game: TurnScoreGame
+# The game's style; the view sets it. Until then, the app's own.
+var style: MiniGameStyle = MiniGameStyle.app_style()
 var accent: Color = Color.WHITE
 var current: int = -1  # the turn being played
 var tally_index: int = -1  # the lamp the ending is counting
@@ -47,7 +49,7 @@ func _draw() -> void:
 			var alpha: float = 1.0 if _reduce_flashing else lerpf(0.5, 1.0, pulse)
 			draw_arc(centre, RADIUS + CURRENT_GROWTH, 0.0, TAU, 32, Color(accent, alpha), 3.0, true)
 		else:
-			draw_arc(centre, RADIUS, 0.0, TAU, 32, Color(UITheme.TEXT_HINT, 0.6), 1.5, true)
+			draw_arc(centre, RADIUS, 0.0, TAU, 32, Color(style.text_dim, 0.6), 1.5, true)
 
 
 func _draw_taken_turn(centre: Vector2, index: int, font: Font, spacing: float) -> void:
@@ -56,21 +58,22 @@ func _draw_taken_turn(centre: Vector2, index: int, font: Font, spacing: float) -
 	if accuracy <= 0.0:
 		_draw_miss(centre, radius)
 	elif accuracy >= TurnScoreGame.DEAD_ON_ACCURACY:
-		draw_circle(centre, radius, UITheme.AMBER)
-		draw_arc(centre, radius + OUTER_RING_GAP, 0.0, TAU, 32, UITheme.AMBER, 1.5, true)
+		var dead_on: Color = style.mark_colour(UITheme.AMBER)
+		MiniGameDraw.disc(self, centre, radius, dead_on, style)
+		draw_arc(centre, radius + OUTER_RING_GAP, 0.0, TAU, 32, dead_on, 1.5, true)
 	else:
-		draw_circle(centre, radius, Color(accent, lerpf(LOWEST_FILL_ALPHA, 1.0, accuracy)))
+		var partly: Color = Color(accent, lerpf(LOWEST_FILL_ALPHA, 1.0, accuracy))
+		MiniGameDraw.disc(self, centre, radius, partly, style)
 		draw_arc(centre, radius, 0.0, TAU, 32, accent, 1.5, true)
 	var text_at: Vector2 = Vector2(centre.x - spacing / 2.0, centre.y + RADIUS + TEXT_GAP)
 	var text: String = "%d%%" % roundi(accuracy * 100.0)
-	draw_string(
-		font, text_at, text, HORIZONTAL_ALIGNMENT_CENTER, spacing, FONT_SIZE, UITheme.WHITE_SOFT
-	)
+	draw_string(font, text_at, text, HORIZONTAL_ALIGNMENT_CENTER, spacing, FONT_SIZE, style.text)
 
 
 func _draw_miss(centre: Vector2, radius: float) -> void:
-	draw_arc(centre, radius, 0.0, TAU, 32, UITheme.DANGER, 2.0, true)
+	var miss: Color = style.mark_colour(UITheme.DANGER)
+	draw_arc(centre, radius, 0.0, TAU, 32, miss, 2.0, true)
 	var down: Vector2 = Vector2(CROSS_SIZE, CROSS_SIZE)
 	var up: Vector2 = Vector2(CROSS_SIZE, -CROSS_SIZE)
-	draw_line(centre - down, centre + down, UITheme.DANGER, 2.0)
-	draw_line(centre - up, centre + up, UITheme.DANGER, 2.0)
+	draw_line(centre - down, centre + down, miss, 2.0)
+	draw_line(centre - up, centre + up, miss, 2.0)

@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.9.4
+
+### ◆ Mini-games
+
+- **Hold & Release has a plain Column container, and new games start on it.** It isn't any particular object, so it
+  suits any journey. Games made before this version keep the container they had, and an older FHJ shows a Column as
+  a Tube.
+- **Push Your Luck has a plain Tokens stack, and new games start on it.** Plain pieces in the game's accent colour,
+  for journeys where casino chips, coins or blocks don't fit. Games made before this version keep the stack they had,
+  and an older FHJ shows Tokens as Casino chips.
+- **Double or Nothing has a plain Ring, and new games start on it.** A new **WHEEL** setting picks between the
+  **Ring**, plain arcs for journeys where a prize wheel doesn't fit, and the **Prize wheel** it has always had. The
+  odds and the spin are the same on both. Games made before this version keep the Prize wheel.
+- **Safe-Cracker has a plain Rings lock, and new games start on it.** A ring of arcs surrounds the dial, one for each
+  number, and an arc fills as its number opens. Games made before this version keep the lock they had, and an older
+  FHJ shows Rings as a Safe.
+
 ## v0.9.3
 
 ### ◆ Mini-games

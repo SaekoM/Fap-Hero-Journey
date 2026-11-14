@@ -13,6 +13,8 @@ const NAME_GAP: float = 8.0
 const REACHED_PREFIX: String = "✓ "
 const FILL_SECS: float = 0.35
 
+# The game's style; the view sets it. Until then, the app's own.
+var style: MiniGameStyle = MiniGameStyle.app_style()
 var accent: Color = Color.WHITE
 # The tiers above the lowest, sorted lowest first. Empty when the tiers are hidden.
 var tier_marks: Array = []:
@@ -42,9 +44,10 @@ func _set_score(value: float) -> void:
 func _draw() -> void:
 	var font: Font = get_theme_font("font", "Label")
 	var bar: Rect2 = Rect2(0.0, size.y - BAR_HEIGHT, size.x, BAR_HEIGHT)
-	draw_rect(bar, UITheme.BAR_BG)
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * score / 100.0, bar.size.y)), accent)
-	draw_rect(bar, UITheme.PURPLE_MID, false, 1.0)
+	MiniGameDraw.well(self, bar, style)
+	var filled: Rect2 = Rect2(bar.position, Vector2(bar.size.x * score / 100.0, bar.size.y))
+	MiniGameDraw.slab(self, filled, accent, style)
+	MiniGameDraw.well_edge(self, bar, style)
 	_draw_tier_marks(font, bar)
 	var text: String = "%d%%" % roundi(score)
 	var baseline: Vector2 = Vector2(0.0, bar.end.y - (BAR_HEIGHT - SCORE_FONT_SIZE) / 2.0 - 2.0)
@@ -68,7 +71,7 @@ func _draw_tier_marks(font: Font, bar: Rect2) -> void:
 	for tier: Dictionary in tier_marks:
 		var from_score: float = float(tier.get("min_score", 0))
 		var x: float = bar.size.x * from_score / 100.0
-		draw_line(Vector2(x, bar.position.y - 3.0), Vector2(x, bar.end.y), UITheme.WHITE_SOFT, 2.0)
+		draw_line(Vector2(x, bar.position.y - 3.0), Vector2(x, bar.end.y), style.text, 2.0)
 		var reached: bool = roundi(score) >= int(from_score)
 		var tier_name: String = str(tier.get("name", "")).strip_edges().to_upper()
 		# The width always allows for the tick, so a name doesn't shift as it's reached.
@@ -89,5 +92,5 @@ func _draw_tier_marks(font: Font, bar: Rect2) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1,
 			NAME_FONT_SIZE,
-			UITheme.AMBER if reached else UITheme.TEXT_HINT
+			style.mark_colour(UITheme.AMBER) if reached else style.text_dim
 		)

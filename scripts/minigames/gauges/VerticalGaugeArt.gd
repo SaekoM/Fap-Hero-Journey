@@ -9,6 +9,7 @@ const ROW_OVERLAP: float = 0.5  # so no seams show between rows of the fill
 const OUTLINE_STEPS: int = 20
 const TICK_COUNT: int = 10
 const TICK_LENGTH: float = 10.0
+const TICK_ALPHA: float = 0.5
 const ZONE_TOP_ALPHA: float = 0.75
 const ZONE_BOTTOM_ALPHA: float = 0.12
 const FLASH_ALPHA: float = 0.7
@@ -83,6 +84,15 @@ func _hot_fill_colour(stage: HoldGaugeStage) -> Color:
 
 func _heat(stage: HoldGaugeStage) -> float:
 	return 1.0 if stage.is_over() else stage.danger()
+
+
+func _tick_colour(_stage: HoldGaugeStage) -> Color:
+	return Color(UITheme.TEXT_HINT, TICK_ALPHA)
+
+
+# The colour of the ghost line and the arrows at the zone's top edge.
+func _light_colour(_stage: HoldGaugeStage) -> Color:
+	return Color.WHITE
 
 
 func level_point(area: Vector2, level: float) -> Vector2:
@@ -206,7 +216,7 @@ func _draw_zone(stage: HoldGaugeStage, centre_x: float) -> void:
 
 
 func _draw_ticks(stage: HoldGaugeStage, centre_x: float) -> void:
-	var colour: Color = Color(UITheme.TEXT_HINT, 0.5)
+	var colour: Color = _tick_colour(stage)
 	for tick: int in range(1, TICK_COUNT):
 		var on_gauge: float = float(tick) / TICK_COUNT
 		if _shows_tick(on_gauge):
@@ -225,7 +235,7 @@ func _draw_ghost(stage: HoldGaugeStage, centre_x: float) -> void:
 		return
 	var y: float = _y_of(stage.ghost)
 	var half_width: float = _zone_half_width() + EDGE_REACH
-	var colour: Color = Color(Color.WHITE, GHOST_ALPHA)
+	var colour: Color = Color(_light_colour(stage), GHOST_ALPHA)
 	stage.draw_dashed_line(
 		Vector2(centre_x - half_width, y), Vector2(centre_x + half_width, y), colour, 2.0, 6.0
 	)
@@ -254,8 +264,8 @@ func _draw_top_edge(stage: HoldGaugeStage, centre_x: float) -> void:
 	var left: Vector2 = Vector2(centre_x - reach, y)
 	var right: Vector2 = Vector2(centre_x + reach, y)
 	_draw_edge_line(stage, left, right)
-	_draw_arrow(stage, left, Vector2(-ARROW_LENGTH, 0.0), Color.WHITE)
-	_draw_arrow(stage, right, Vector2(ARROW_LENGTH, 0.0), Color.WHITE)
+	_draw_arrow(stage, left, Vector2(-ARROW_LENGTH, 0.0), _light_colour(stage))
+	_draw_arrow(stage, right, Vector2(ARROW_LENGTH, 0.0), _light_colour(stage))
 
 
 # What a burst looks like after the spray, as stage.burst runs from 0 to 1.

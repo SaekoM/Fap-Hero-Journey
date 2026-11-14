@@ -907,6 +907,7 @@ func _show_minigame_screen(node_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var screen: MiniGameScreen = MiniGameScreen.new()
 	screen.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
+	screen.journey_style = GameState.Journey.get("game_style", {})
 	screen.resolved.connect(_on_minigame_resolved.bind(definition))
 	add_child(screen)
 	# Full-screen like a shop or a fork, so the HUD bar stays out of the way until it closes.

@@ -103,12 +103,12 @@ class BarTrack:
 		_draw_ripple()
 
 	func _draw_track(bar: Rect2) -> void:
-		draw_rect(bar, UITheme.BAR_BG)
+		MiniGameDraw.well(self, bar, style)
 		for tick: int in range(1, TICK_COUNT):
 			var x: float = bar.size.x * tick / TICK_COUNT
-			var colour: Color = Color(UITheme.TEXT_HINT, 0.5)
+			var colour: Color = Color(style.text_dim, 0.5)
 			draw_line(Vector2(x, bar.end.y - TICK_HEIGHT), Vector2(x, bar.end.y), colour, 1.0)
-		draw_rect(bar, UITheme.PURPLE_MID, false, 1.0)
+		MiniGameDraw.well_edge(self, bar, style)
 
 	func _draw_zone(bar: Rect2) -> void:
 		var centre_x: float = bar.size.x * zone_centre
@@ -145,11 +145,12 @@ class BarTrack:
 			var ghost: Rect2 = Rect2(
 				x - NEEDLE_WIDTH / 2.0, bar.position.y, NEEDLE_WIDTH, bar.size.y
 			)
-			draw_rect(ghost, Color(Color.WHITE, alpha))
+			draw_rect(ghost, Color(style.mark_colour(Color.WHITE), alpha))
 
 	func _draw_needle(bar: Rect2) -> void:
 		var x: float = bar.size.x * marker
-		var colour: Color = UITheme.DANGER if missed else Color.WHITE
+		# White on a dark track; on a light one it is darkened so the needle still stands out.
+		var colour: Color = style.mark_colour(UITheme.DANGER if missed else Color.WHITE)
 		var width: float = NEEDLE_WIDTH + SLAM_EXTRA_WIDTH * slam
 		draw_rect(Rect2(x - width / 2.0, bar.position.y, width, bar.size.y), colour)
 		_draw_arrow(x, 0.0, bar.position.y, colour)

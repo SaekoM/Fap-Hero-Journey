@@ -47,6 +47,14 @@ const RETRY_ANY: String = "any"
 const RETRY_LOWEST: String = "lowest"
 const RETRY_RULES: Array[String] = [RETRY_ANY, RETRY_LOWEST]
 const DEFAULT_RUNGS: int = 3
+# The look a newly made game starts with, where that isn't the look a game saved without one is given. New games
+# start plain, so they take the journey's style; games made before that keep the look they always had.
+const NEW_GAME_LOOKS: Dictionary = {
+	HoldReleaseGame.KIND: {"container": GaugeArt.NEW_GAME_STYLE},
+	PushYourLuckGame.KIND: {"stack": StackArt.NEW_GAME_STYLE},
+	DoubleOrNothingGame.KIND: {"wheel": LuckWheel.NEW_GAME_LOOK},
+	SafeCrackerGame.KIND: {"lock": LockArt.NEW_GAME_STYLE},
+}
 # The moments a game's character reacts to, per game, each with its own portrait and transition. The first
 # of each list is the rest moment (GameCharacterView.REST_MOMENT).
 const GAME_CHARACTER_MOMENTS: Dictionary = {
@@ -73,7 +81,9 @@ static func is_chance(kind: String) -> bool:
 
 
 static func new_definition(kind: String) -> Dictionary:
-	return normalize_definition({"id": new_id(), "kind": kind})
+	var raw: Dictionary = {"id": new_id(), "kind": kind}
+	raw.merge(NEW_GAME_LOOKS.get(kind, {}))
+	return normalize_definition(raw)
 
 
 static func new_id() -> String:
@@ -97,6 +107,8 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 			else RETRY_ANY
 		),
 		"timeout_tier": str(raw.get("timeout_tier", "")),
+		# {} = the journey's own style (MiniGameStyle).
+		"style": MiniGameStyle.normalize(raw.get("style", {})),
 	}
 	# The creator's own framing. Only a game with a screen of its own has an intro and a panel to colour.
 	if HOST_NODE in KIND_HOSTS[kind]:
@@ -132,6 +144,8 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 					raw_knobs.get("odds", DoubleOrNothingGame.DEFAULT_ODDS)
 				)
 			}
+			var wheel: String = str(raw.get("wheel", LuckWheel.DEFAULT_LOOK))
+			definition["wheel"] = wheel if wheel in LuckWheel.LOOKS else LuckWheel.DEFAULT_LOOK
 			definition["rungs"] = _normalize_rungs(raw.get("rungs", []))
 			definition["bust_rewards"] = normalize_rewards(raw.get("bust_rewards", {}), false)
 			definition["bust_result_text"] = str(raw.get("bust_result_text", "")).strip_edges()

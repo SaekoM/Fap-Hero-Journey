@@ -65,6 +65,10 @@ const DOME_GAP: float = 6.0
 const DOME_POINTS: int = 48
 
 var art: StackArt
+# The game's style; the view sets it. Until then, the app's own.
+var style: MiniGameStyle = MiniGameStyle.app_style()
+# What a drawn object's table is drawn in, whatever the game's style.
+var _apps_own_style: MiniGameStyle = MiniGameStyle.app_style()
 var accent: Color = Color.WHITE
 var pieces: int = 1
 var most_pieces: int = 1
@@ -203,6 +207,12 @@ func _table_y() -> float:
 	return size.y - TABLE_HEIGHT
 
 
+# What the table, the outline and the dust are drawn in: the game's style under a look that takes it, and the app's
+# own under a drawn object, which keeps the table it has always stood on.
+func _furniture() -> MiniGameStyle:
+	return style if art.takes_style() else _apps_own_style
+
+
 func _piece_y(index: int) -> float:
 	var settled: float = _squash * SQUASH_PER_PIECE * index
 	return _table_y() - (index + 1) * (art.piece_height() + PIECE_GAP) + settled
@@ -284,7 +294,7 @@ func _draw_shield_dome(centre_x: float) -> void:
 func _draw_outline(centre_x: float) -> void:
 	var half: float = art.piece_width() / 2.0
 	var top: float = _table_y() - most_pieces * (art.piece_height() + PIECE_GAP)
-	var colour: Color = Color(UITheme.TEXT_HINT, OUTLINE_ALPHA)
+	var colour: Color = Color(_furniture().text_dim, OUTLINE_ALPHA)
 	var left: float = centre_x - half
 	var right: float = centre_x + half
 	var bottom: float = _table_y()
@@ -305,9 +315,10 @@ func _draw_table(centre_x: float) -> void:
 				Vector2(centre_x - half - TABLE_INSET, top + TABLE_HEIGHT),
 			]
 		),
-		UITheme.BAR_BG
+		_furniture().surface_deep
 	)
-	draw_line(Vector2(centre_x - half, top), Vector2(centre_x + half, top), UITheme.PURPLE_MID, 2.0)
+	var table_edge: Color = _furniture().edge_light
+	draw_line(Vector2(centre_x - half, top), Vector2(centre_x + half, top), table_edge, 2.0)
 	# A shadow under the stack, which goes when the stack does.
 	if _topple < 0.0 and _sweep < 0.0:
 		draw_set_transform(Vector2(centre_x + _shake_x, top), 0.0, Vector2(1.0, SHADOW_SQUASH))
@@ -316,7 +327,7 @@ func _draw_table(centre_x: float) -> void:
 
 
 func _draw_dust(centre_x: float) -> void:
-	var colour: Color = Color(UITheme.WHITE_SOFT, DUST_ALPHA * (1.0 - _dust))
+	var colour: Color = Color(_furniture().text, DUST_ALPHA * (1.0 - _dust))
 	for puff: int in DUST_PUFFS:
 		var across: float = (float(puff) / (DUST_PUFFS - 1)) * 2.0 - 1.0
 		var at: Vector2 = Vector2(

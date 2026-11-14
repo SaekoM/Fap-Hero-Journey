@@ -5,20 +5,27 @@ extends RefCounted
 # draws them, in the stage's own coordinates. The look never changes the rules. So a new container is one small
 # subclass, an entry in STYLES and STYLE_NAMES, and a line in art_for.
 
+const STYLE_COLUMN: String = "column"
 const STYLE_TUBE: String = "tube"
 const STYLE_BOTTLE: String = "bottle"
 const STYLE_THERMOMETER: String = "thermometer"
 const STYLE_DIAL: String = "dial"
 const STYLE_HEART: String = "heart"
-const STYLES: Array[String] = [STYLE_TUBE, STYLE_BOTTLE, STYLE_THERMOMETER, STYLE_DIAL, STYLE_HEART]
+const STYLES: Array[String] = [
+	STYLE_COLUMN, STYLE_TUBE, STYLE_BOTTLE, STYLE_THERMOMETER, STYLE_DIAL, STYLE_HEART
+]
 const STYLE_NAMES: Dictionary = {
+	STYLE_COLUMN: "Column",
 	STYLE_TUBE: "Tube",
 	STYLE_BOTTLE: "Bottle",
 	STYLE_THERMOMETER: "Thermometer",
 	STYLE_DIAL: "Pressure dial",
 	STYLE_HEART: "Heart",
 }
+# What a game saved with no container is drawn as: the tube, which is how every game looked before the column.
 const DEFAULT_STYLE: String = STYLE_TUBE
+# What a newly made game starts with: the plain column, which takes the journey's style.
+const NEW_GAME_STYLE: String = STYLE_COLUMN
 
 # Every art draws into this height, so changing the container never moves the rest of the panel.
 const AREA_HEIGHT: float = 240.0
@@ -42,6 +49,8 @@ const RIPPLE_POINTS: int = 48
 
 static func art_for(style: String) -> GaugeArt:
 	match style:
+		STYLE_COLUMN:
+			return ColumnGaugeArt.new()
 		STYLE_BOTTLE:
 			return BottleGaugeArt.new()
 		STYLE_THERMOMETER:

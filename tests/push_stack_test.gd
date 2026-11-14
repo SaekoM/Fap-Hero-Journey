@@ -17,6 +17,7 @@ func _survived_push(knobs: Dictionary, wanted_big: bool) -> PushYourLuckGame:
 
 
 func test_each_style_has_its_own_art() -> void:
+	assert_object(StackArt.art_for(StackArt.STYLE_TOKENS)).is_instanceof(TokensStackArt)
 	assert_object(StackArt.art_for(StackArt.STYLE_CHIPS)).is_instanceof(ChipsStackArt)
 	assert_object(StackArt.art_for(StackArt.STYLE_COINS)).is_instanceof(CoinsStackArt)
 	assert_object(StackArt.art_for(StackArt.STYLE_BLOCKS)).is_instanceof(BlocksStackArt)
@@ -107,8 +108,48 @@ func test_a_close_call_is_surviving_at_half_risk_or_more() -> void:
 	assert_bool(calm.was_close_call()).is_false()
 
 
-func test_the_look_survives_the_library() -> void:
+# A new game starts on plain tokens, which take the journey's style.
+func test_a_new_game_starts_on_tokens() -> void:
 	var definition: Dictionary = MiniGameLibrary.new_definition(PushYourLuckGame.KIND)
+	assert_str(definition["stack"]).is_equal(StackArt.STYLE_TOKENS)
+	var loaded: Dictionary = MiniGameLibrary.parse_library([definition])[0]
+	assert_str(loaded["stack"]).is_equal(StackArt.STYLE_TOKENS)
+
+
+# A game saved before the tokens has its stack stored, and one with none stored reads as chips, so neither changes
+# its look.
+func test_a_game_made_before_tokens_keeps_its_look() -> void:
+	var stored: Dictionary = MiniGameLibrary.normalize_definition(
+		{"kind": PushYourLuckGame.KIND, "stack": StackArt.STYLE_COINS}
+	)
+	assert_str(stored["stack"]).is_equal(StackArt.STYLE_COINS)
+	var unstored: Dictionary = MiniGameLibrary.normalize_definition({"kind": PushYourLuckGame.KIND})
+	assert_str(unstored["stack"]).is_equal(StackArt.STYLE_CHIPS)
+
+
+# Only the tokens take the journey's style; the drawn objects keep their own colours and their table.
+func test_only_tokens_take_the_style() -> void:
+	for style: String in StackArt.STYLES:
+		var takes: bool = StackArt.art_for(style).takes_style()
+		assert_bool(takes).is_equal(style == StackArt.STYLE_TOKENS)
+
+
+func test_a_drawn_stack_keeps_the_table_it_always_had() -> void:
+	var stone: MiniGameStyle = MiniGameStyle.resolve(
+		{"preset": MiniGameStyle.PRESET_STONE}, {}, UITheme.COLOUR_MODE_OFF
+	)
+	var stage: PushStackStage = auto_free(PushStackStage.new())
+	stage.style = stone
+	stage.art = StackArt.art_for(StackArt.STYLE_CHIPS)
+	assert_bool(stage._furniture().surface_deep.is_equal_approx(UITheme.BAR_BG)).is_true()
+	stage.art = StackArt.art_for(StackArt.STYLE_TOKENS)
+	assert_object(stage._furniture()).is_same(stone)
+
+
+func test_the_look_survives_the_library() -> void:
+	var definition: Dictionary = MiniGameLibrary.normalize_definition(
+		{"kind": PushYourLuckGame.KIND}
+	)
 	assert_str(definition["stack"]).is_equal(StackArt.DEFAULT_STYLE)
 	definition["stack"] = StackArt.STYLE_BLOCKS
 	var loaded: Dictionary = MiniGameLibrary.normalize_definition(definition)
