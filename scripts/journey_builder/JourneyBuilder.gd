@@ -445,8 +445,14 @@ func _compute_node_warnings() -> Dictionary:
 # focus or saving forces a fresh pass. The model goes in whole except for what no checker reads (see
 # _warning_inputs_of_model), so a drag or a sticky-note edit reuses the last pass.
 func _node_warnings_signature() -> int:
+	# The canvas hashes every node once per layout, and this runs inside that layout (it is the canvas's
+	# warning provider), so it takes those hashes rather than walking the whole graph a second time. Asked
+	# from anywhere else, the canvas answers {} and the nodes are hashed here.
+	var node_hashes: Dictionary = {}
+	if is_instance_valid(_graph):
+		node_hashes = _graph.node_content_hashes_for(_graph_model)
 	var inputs: Array = [
-		_warning_inputs_of_model(_graph_model),
+		_warning_inputs_of_model(_graph_model, node_hashes),
 		_journey_finish_node,
 		_journey_settings,
 		_journey_items,
@@ -457,33 +463,31 @@ func _node_warnings_signature() -> int:
 	return inputs.hash()
 
 
-# Canvas furniture no warning checker reads: a node's position, and the model's sticky notes and group
-# frames. Checked against _collect_node_warnings and everything it calls (the presave checkers,
+# Canvas furniture no warning checker reads: the model's sticky notes and group frames, and a node's
+# position (GraphView.NODE_HASH_IGNORED_KEYS — the node hash shared with the canvas leaves exactly that
+# out). Checked against _collect_node_warnings and everything it calls (the presave checkers,
 # JourneyGraph.validate_graph, max_nodes_on_path); a checker that starts reading one of these must take it
-# off this list.
+# off its list.
 const WARNING_IGNORED_MODEL_KEYS: Array = ["comments", "groups"]
-const WARNING_IGNORED_NODE_KEYS: Array = ["pos"]
 
 
 # `model` minus the keys above, everything else left in — so a field added to the model or a node later
-# is part of the signature without anyone remembering to list it. Shallow copies: the hash still walks
-# into each node's data and edges.
-static func _warning_inputs_of_model(model: Dictionary) -> Dictionary:
+# is part of the signature without anyone remembering to list it. Each node stands in as its
+# GraphView.node_content_hash: taken from `node_hashes` when the canvas already worked it out this layout,
+# else hashed here. A shallow copy of the model only; no node is copied.
+static func _warning_inputs_of_model(model: Dictionary, node_hashes: Dictionary = {}) -> Dictionary:
 	var inputs: Dictionary = model.duplicate()
 	for key: String in WARNING_IGNORED_MODEL_KEYS:
 		inputs.erase(key)
 	var nodes: Variant = model.get("nodes")
 	if nodes is Dictionary:
-		var trimmed_nodes: Dictionary = {}
+		var hashed_nodes: Dictionary = {}
 		for id: Variant in nodes:
-			var node: Variant = (nodes as Dictionary)[id]
-			if node is Dictionary:
-				var trimmed: Dictionary = (node as Dictionary).duplicate()
-				for key: String in WARNING_IGNORED_NODE_KEYS:
-					trimmed.erase(key)
-				node = trimmed
-			trimmed_nodes[id] = node
-		inputs["nodes"] = trimmed_nodes
+			if node_hashes.has(id):
+				hashed_nodes[id] = node_hashes[id]
+			else:
+				hashed_nodes[id] = GraphView.node_content_hash((nodes as Dictionary)[id])
+		inputs["nodes"] = hashed_nodes
 	return inputs
 
 
@@ -3826,7 +3830,21 @@ func _load_graph(journey: Dictionary) -> void:
 			(loaded["nodes"][id] as Dictionary)["pos"] = tree_pos[id]
 	_graph_model.clear()
 	_graph_model.merge(loaded, true)
+	# Every node in the form its editor would put it in, so clicking one writes nothing (see
+	# JourneyData.normalize_node_for_editor) — and the baseline below is taken from that form, so a click
+	# never reads as unsaved work. Not for a rendition's base: those nodes are ghosted, never opened in a
+	# full editor, and never saved by the rendition.
+	if not _rendition_mode:
+		_normalize_nodes_for_editor(_graph_model.get("nodes", {}))
 	_mark_clean()
+
+
+# JourneyData.normalize_node_for_editor over every node of `nodes` ({id: node}), in place.
+static func _normalize_nodes_for_editor(nodes: Dictionary) -> void:
+	for id: Variant in nodes:
+		var node: Variant = nodes[id]
+		if node is Dictionary:
+			JourneyData.normalize_node_for_editor(node)
 
 
 # Enters rendition (overlay) mode: loads the base graph with all of its nodes GHOSTED (read-only), then
@@ -3923,7 +3941,9 @@ func _load_rendition_delta(summary: Dictionary) -> void:
 	var folder: String = str(summary.get("folder", ""))
 	var delta: Dictionary = JourneyScanner.load_rendition_delta(folder)  # paths resolved to the rendition folder
 	var nodes: Dictionary = _graph_model.get("nodes", {})
-	# New overlay nodes (their canvas positions were saved in the Nodes block).
+	# New overlay nodes (their canvas positions were saved in the Nodes block), in their editors' form like
+	# a loaded journey's (see _load_graph) — these are the rendition's own, opened in the full editors.
+	_normalize_nodes_for_editor(delta.get("nodes", {}))
 	for id: String in delta.get("nodes", {}):
 		nodes[id] = delta["nodes"][id]
 	# Anchors → `_anchor`-marked edges on the ghosted base nodes (re-extracted on save). An ending-extend
@@ -4016,7 +4036,8 @@ func _on_graph_selection_changed(ids: Array) -> void:
 	_selected_graph_node_ids = ids.duplicate()
 	_selected_graph_node_id = str(ids[0]) if ids.size() == 1 else ""
 	_refresh_arrange_button()
-	var panel_start: int = Time.get_ticks_usec()
+	# With GraphView.PERF_PROBE on, each of these prints its own "[builder-perf] side panel · …" line,
+	# split by section (BuilderSidePanel._end_panel_build), so the cost is not timed again here.
 	match ids.size():
 		0:
 			_side_renderer.show_journey_info_panel()
@@ -4024,9 +4045,6 @@ func _on_graph_selection_changed(ids: Array) -> void:
 			_side_renderer.show_graph_node_editor(str(ids[0]))
 		_:
 			_side_renderer.show_graph_multi_select_panel(ids)
-	if GraphView.PERF_PROBE:
-		var panel_ms: float = (Time.get_ticks_usec() - panel_start) / 1000.0
-		print("[builder-perf] side panel: %.1f ms" % panel_ms)
 
 
 # Graph editor: a node was clicked while wiring an edge — it's the connect target.
@@ -4082,6 +4100,8 @@ func _create_graph_node(type: String, at_world: Variant = null) -> void:
 			+ Vector2(240.0, 0.0)
 		)
 	nodes[node_id] = {"type": type, "data": data, "pos": GraphLayout.snap(pos), "out": out}
+	# Already in its editor's form, so the selection below opens an editor that writes nothing.
+	JourneyData.normalize_node_for_editor(nodes[node_id])
 	if str(_graph_model.get("start", "")) == "":
 		_graph_model["start"] = node_id
 	_graph.select_graph_node(node_id)

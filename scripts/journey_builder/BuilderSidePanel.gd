@@ -123,17 +123,115 @@ func _init(owner: JourneyBuilder) -> void:
 	_owner = owner
 
 
+# ── Panel builds: memo scope + PERF_PROBE ───────────────────────────────────
+# Every selection change throws the panel away and builds it again, and several of its parts ask the
+# same whole-graph question more than once on the way: each flag or counter picker lists every name the
+# graph uses, each library row counts its uses across every node. Within ONE build the graph cannot
+# change underneath those answers, so they are worked out once per build and handed to every asker.
+#
+# The memo lives exactly as long as the build. A rebuild of one section afterwards (an edit refilling its
+# own rows) runs outside a build and asks the graph afresh, so nothing here can outlive what it read.
+var _build_depth: int = 0  # >0 while a show_* build runs; nested builds (a fallback) share the outer one
+var _build_frame: int = -1  # the frame the build started on — a second guard that the memo is current
+var _build_memo: Dictionary = {}  # memo key -> value, cleared at the start and end of every build
+
+# PERF_PROBE (GraphView's switch): one "[builder-perf] side panel" line per build, the time split into
+# the sections each panel marks, then a second line from a deferred call for the work left to later in
+# the frame. Sections are consecutive slices: each mark closes the time since the previous one.
+var _perf_panel: String = ""  # which panel this build is, for the line
+var _perf_start_usec: int = 0
+var _perf_mark_usec: int = 0
+var _perf_sections: PackedStringArray = []
+
+
+func _begin_panel_build(panel: String) -> void:
+	if _build_depth == 0:
+		_build_memo.clear()
+		_build_frame = Engine.get_process_frames()
+		if GraphView.PERF_PROBE:
+			_perf_panel = panel
+			_perf_sections.clear()
+			_perf_start_usec = Time.get_ticks_usec()
+			_perf_mark_usec = _perf_start_usec
+	_build_depth += 1
+
+
+func _end_panel_build() -> void:
+	_build_depth -= 1
+	if _build_depth > 0:
+		return
+	_build_memo.clear()
+	if not GraphView.PERF_PROBE:
+		return
+	var end_usec: int = Time.get_ticks_usec()
+	var total_ms: float = (end_usec - _perf_start_usec) / 1000.0
+	print(
+		(
+			"[builder-perf] side panel · %s: %.1f ms  (%s)"
+			% [_perf_panel, total_ms, " · ".join(_perf_sections)]
+		)
+	)
+	_report_deferred_panel_cost.call_deferred(_perf_panel, end_usec)
+
+
+# Renames the panel being probed once the build knows more than its entry point did (the node's type).
+func _perf_set_panel(panel: String) -> void:
+	if GraphView.PERF_PROBE and _build_depth > 0:
+		_perf_panel = panel
+
+
+# Closes the current section: everything since the previous mark is charged to `section`.
+func _perf_mark(section: String) -> void:
+	if not GraphView.PERF_PROBE or _build_depth == 0:
+		return
+	var now: int = Time.get_ticks_usec()
+	_perf_sections.append("%s %.1f" % [section, (now - _perf_mark_usec) / 1000.0])
+	_perf_mark_usec = now
+
+
+# Runs in the same frame's deferred-call flush, after the build: DropZones' deferred set_file, any scroll
+# request, and container sorts queued before this call. The canvas layout for the same click is queued
+# BEFORE the panel build (GraphView.refresh runs ahead of the selection signal), so it lands inside this
+# gap too — its own "layout" line, printed just above, is the part of this number that is not the panel.
+func _report_deferred_panel_cost(panel: String, build_end_usec: int) -> void:
+	var gap_ms: float = (Time.get_ticks_usec() - build_end_usec) / 1000.0
+	print(
+		(
+			"[builder-perf] side panel · %s · deferred: +%.1f ms after the build (includes any canvas layout queued before it)"
+			% [panel, gap_ms]
+		)
+	)
+
+
+# `compute`'s answer, worked out once per panel build under `key` and shared by every asker in it.
+# Outside a build — a section refilling itself after an edit — it is simply computed. Callers that
+# mutate what they get back must copy it first.
+func _build_memo_get(key: String, compute: Callable) -> Variant:
+	if _build_depth == 0 or _build_frame != Engine.get_process_frames():
+		return compute.call()
+	if not _build_memo.has(key):
+		_build_memo[key] = compute.call()
+	return _build_memo[key]
+
+
 # ── Public API ──────────────────────────────────────────────────────────────
 
 
 # Default side-panel view (no node selected). Shows journey metadata + quick-add.
 func show_journey_info_panel() -> void:
+	_begin_panel_build("journey info")
+	_build_journey_info_panel()
+	_end_panel_build()
+
+
+func _build_journey_info_panel() -> void:
 	var side_vbox: VBoxContainer = _owner._side_vbox
 	if side_vbox == null:
 		return
 	_pool_drop = {}  # the panel is being rebuilt — drop the stale pool drop-zone registration
 	for c in side_vbox.get_children():
 		c.queue_free()
+	_perf_mark("clear")
 
 	var hdr: Label = Label.new()
 	hdr.text = "// JOURNEY INFO //"
@@ -251,6 +349,7 @@ func show_journey_info_panel() -> void:
 	side_vbox.add_child(tag_flow)
 	for tag_def: Dictionary in TagRegistry.all():
 		tag_flow.add_child(_make_tag_toggle(tag_def))
+	_perf_mark("cover + fields + tags")
 
 	side_vbox.add_child(_side_section_separator())
 
@@ -261,6 +360,7 @@ func show_journey_info_panel() -> void:
 			"counters", "COUNTERS", "🔢", show_journey_info_panel, _build_counters_section
 		)
 	)
+	_perf_mark("counters")
 	# Flags — the boolean half of the same idea. Declaring one buys no rules (there is nothing to bound)
 	# but it is what lets every field that names a flag offer a list instead of a text box.
 	side_vbox.add_child(
@@ -268,6 +368,7 @@ func show_journey_info_panel() -> void:
 			"flags", "FLAGS", "⚑", show_journey_info_panel, _build_flags_section
 		)
 	)
+	_perf_mark("flags")
 
 	side_vbox.add_child(_side_section_separator())
 
@@ -279,6 +380,7 @@ func show_journey_info_panel() -> void:
 			"map", "PLAYER MAP", "🗺", show_journey_info_panel, _build_map_settings_section
 		)
 	)
+	_perf_mark("map + backdrops")
 
 	# Fork choices: show or hide the "N ROUNDS" tag on each choice (rounds distinct to that path).
 	side_vbox.add_child(_side_section_separator())
@@ -332,6 +434,7 @@ func show_journey_info_panel() -> void:
 			"finish", "AFTERCARE", "🏁", show_journey_info_panel, _build_finish_section
 		)
 	)
+	_perf_mark("toggles + auto-advance + aftercare")
 
 	# The journey's libraries, in the order an author fills them: the things it hands out, the music
 	# under all of it, the places it happens in, and the people in them. Music sits with the journey-
@@ -339,14 +442,19 @@ func show_journey_info_panel() -> void:
 	side_vbox.add_child(_side_section_separator())
 	side_vbox.add_child(_make_custom_items_section())
 	side_vbox.add_child(_minigame_editor().make_library_section())
+	_perf_mark("items + mini-games")
 	side_vbox.add_child(_make_journey_bgm_section())
+	_perf_mark("music")
 
 	side_vbox.add_child(_side_section_separator())
 	side_vbox.add_child(_make_settings_section())
+	_perf_mark("settings")
 	side_vbox.add_child(_make_characters_section())
+	_perf_mark("cast")
 
 	side_vbox.add_child(_side_section_separator())
 	side_vbox.add_child(_make_graph_add_buttons())
+	_perf_mark("add buttons")
 
 
 # A collapsible group in the side panel. Whole stretches of this panel are things a given journey or
@@ -2187,7 +2295,13 @@ func _locked_base_badge() -> Label:
 
 
 func _setting_uses(setting_id: String) -> int:
-	return JourneyData.setting_reference_count(_owner._graph_model.get("nodes", {}), setting_id)
+	if setting_id == "":
+		return 0
+	# One walk of the graph counts every setting at once; per row it was a walk per setting.
+	var count_all: Callable = func() -> Dictionary:
+		return JourneyData.setting_reference_counts(_owner._graph_model.get("nodes", {}))
+	var counts: Dictionary = _build_memo_get("setting_uses", count_all)
+	return int(counts.get(setting_id, 0))
 
 
 # Deleting an UNUSED setting is instant — there is nothing to lose and a confirmation for every tidy-up
@@ -2312,7 +2426,7 @@ func _build_counters_section(side_vbox: VBoxContainer) -> void:
 # Counter names the graph uses that no row covers yet — what ⌕ ADD THE N offers to declare.
 func _undeclared_counter_names() -> Array:
 	var out: Array = []
-	for name: String in JourneyData.counter_names_in_graph(_owner._graph_model):
+	for name: String in _counter_names_in_graph():
 		if JourneyData.counter_def(_owner._journey_counters, name).is_empty():
 			out.append(name)
 	return out
@@ -2400,27 +2514,20 @@ func _make_counter_row(counter_idx: int) -> Control:
 func _counter_uses(name: String) -> int:
 	if name == "":
 		return 0
-	var total: int = 0
-	for nid: Variant in _owner._graph_model.get("nodes", {}):
-		var node: Dictionary = (_owner._graph_model["nodes"] as Dictionary)[nid]
-		var data: Dictionary = node.get("data", {})
-		if JourneyData.clean_counter_deltas(data.get("set_counters", {})).has(name):
-			total += 1
-		if str(data.get("cond_counter", "")) == name:
-			total += 1
-		for c: Variant in data.get("loop_conditions", []):
-			if c is Dictionary and str((c as Dictionary).get("counter", "")) == name:
-				total += 1
-		for e: Variant in node.get("out", []):
-			if not (e is Dictionary):
-				continue
-			if JourneyData.clean_counter_deltas((e as Dictionary).get("set_counters", {})).has(
-				name
-			):
-				total += 1
-			if str((e as Dictionary).get("cond_counter", "")) == name:
-				total += 1
-	return total
+	# Every counter's tally from one walk of the graph (JourneyData.counter_use_counts), shared by the
+	# rows of one panel build — a walk per row made the section cost counters × nodes.
+	var count_all: Callable = func() -> Dictionary:
+		return JourneyData.counter_use_counts(_owner._graph_model)
+	var counts: Dictionary = _build_memo_get("counter_uses", count_all)
+	return int(counts.get(name, 0))
+
+
+# Every counter name a node, gate or loop uses — the graph half of the picker's list. Shared by the
+# pickers of one panel build; read-only for callers.
+func _counter_names_in_graph() -> Array:
+	var list_all: Callable = func() -> Array:
+		return JourneyData.counter_names_in_graph(_owner._graph_model)
+	return _build_memo_get("counter_names_in_graph", list_all)
 
 
 # Deleting a counter row deletes its RULES, never the counter: the nodes keep setting it and the gates
@@ -2787,27 +2894,15 @@ func _make_flag_row(flag_idx: int) -> Control:
 func _flag_uses(name: String) -> int:
 	if name == "":
 		return 0
-	var total: int = 0
-	for nid: Variant in _owner._graph_model.get("nodes", {}):
-		var node: Dictionary = (_owner._graph_model["nodes"] as Dictionary)[nid]
-		var data: Dictionary = node.get("data", {})
-		for key: String in ["set_flags", "clear_flags"]:
-			if name in JourneyData.clean_flag_list(data.get(key, [])):
-				total += 1
-		if name in JourneyData.boss_outcome_flags(data):
-			total += 1
-		for c: Variant in data.get("loop_conditions", []):
-			if c is Dictionary and str((c as Dictionary).get("flag", "")) == name:
-				total += 1
-		for e: Variant in node.get("out", []):
-			if not (e is Dictionary):
-				continue
-			for key2: String in ["set_flags", "clear_flags"]:
-				if name in JourneyData.clean_flag_list((e as Dictionary).get(key2, [])):
-					total += 1
-			if str((e as Dictionary).get("required_flag", "")) == name:
-				total += 1
-	return total + MiniGameLibrary.flag_names(_owner._journey_minigames).count(name)
+	# One walk for every flag (JourneyData.flag_use_counts) plus the mini-games' tiers, shared by the
+	# rows of one panel build, as the counters are.
+	var count_all: Callable = func() -> Dictionary:
+		var tally: Dictionary = JourneyData.flag_use_counts(_owner._graph_model)
+		for tier_flag: Variant in MiniGameLibrary.flag_names(_owner._journey_minigames):
+			tally[str(tier_flag)] = int(tally.get(str(tier_flag), 0)) + 1
+		return tally
+	var counts: Dictionary = _build_memo_get("flag_uses", count_all)
+	return int(counts.get(name, 0))
 
 
 # Deleting a flag row deletes its NAME and note, never the flag: the nodes keep setting it and the
@@ -4070,6 +4165,12 @@ func _make_graph_add_buttons() -> Control:
 # add-node row and tailed with a delete button. Field edits reflect on the canvas on the next
 # refresh (re-selecting a node, or a structural change).
 func show_graph_node_editor(node_id: String) -> void:
+	_begin_panel_build("node editor")
+	_build_graph_node_editor(node_id)
+	_end_panel_build()
+
+
+func _build_graph_node_editor(node_id: String) -> void:
 	# Kept so anything opened FROM this panel can bring it back to the same node afterwards. A node's
 	# data does not carry its own id — the graph's dict key is the id, and coerce_node_save_data strips
 	# it — so a modal handed only the data has no way to ask.
@@ -4084,29 +4185,38 @@ func show_graph_node_editor(node_id: String) -> void:
 	_pool_drop = {}  # the panel is being rebuilt — drop the stale pool drop-zone registration
 	for c in side_vbox.get_children():
 		c.queue_free()
+	_perf_mark("clear")
 	var node: Dictionary = (_owner._graph_model.get("nodes", {}) as Dictionary).get(node_id, {})
 	if node.is_empty():
+		_perf_set_panel("node editor → journey info (node missing)")
 		show_journey_info_panel()
 		return
+	var node_type: String = node.get("type", "round")
+	_perf_set_panel("node editor (%s)" % node_type)
 	# A ghosted base node during rendition authoring: the locked base can't be edited/tested/deleted, but a
 	# FORK can take overlay choices and a ROUND can take channel overlays. Each opens its own limited editor
 	# in place of the full node editor.
 	if _owner._rendition_parent_ids.has(node_id):
 		match str(node.get("type", "")):
 			"fork":
+				_perf_set_panel("rendition fork editor")
 				side_vbox.add_child(_make_rendition_fork_editor(node_id, node))
+				_perf_mark("editor")
 				return
 			"round":
+				_perf_set_panel("rendition round editor")
 				side_vbox.add_child(_make_rendition_round_editor(node_id, node))
+				_perf_mark("editor")
 				return
 	# Test From Here at the top — save + play the journey starting at this node (a synthetic
 	# {node_id} item is all _save_and_test_from needs; the graph is node-id native).
 	side_vbox.add_child(_make_test_controls({"node_id": node_id}, []))
 	side_vbox.add_child(_side_divider_line())
+	_perf_mark("test controls")
 	# ⚖ ON ARRIVAL — what the audit says the player has when reaching this node.
 	side_vbox.add_child(_make_arrival_audit_block(node_id))
 	side_vbox.add_child(_side_divider_line())
-	var node_type: String = node.get("type", "round")
+	_perf_mark("arrival audit")
 	if node_type == "fork":
 		# Fork editing = out-edges as choices (3c-ii). reselect rebuilds the side panel after a
 		# structural change (resolution toggle, add/remove choice) so per-choice fields match.
@@ -4114,6 +4224,7 @@ func show_graph_node_editor(node_id: String) -> void:
 			_owner._refresh_graph()
 			show_graph_node_editor(node_id)
 		side_vbox.add_child(_make_graph_fork_editor(node_id, node, fork_reselect))
+		_perf_mark("type editor")
 	else:
 		var data: Dictionary = node.get("data", {})
 		var display: Dictionary = data.duplicate()  # gives _build_side_panel_editor a "type" to dispatch on
@@ -4123,6 +4234,7 @@ func show_graph_node_editor(node_id: String) -> void:
 			_owner._refresh_graph()  # structural change → re-render the canvas
 			show_graph_node_editor(node_id)
 		_build_side_panel_editor(side_vbox, display, arr, 0, reselect)
+		_perf_mark("type editor")
 		# Round and storyboard nodes build their own rewards group inside their editors, where their
 		# coins and item sit with it. A shop awards none of those, so its group is added here with the
 		# shared three alone. Loop markers are pure control nodes (no rewards) and checkpoints carry
@@ -4131,6 +4243,7 @@ func show_graph_node_editor(node_id: String) -> void:
 			side_vbox.add_child(
 				_make_rewards_group(data, func() -> void: show_graph_node_editor(node_id))
 			)
+			_perf_mark("rewards")
 		# Divider between the content editor (round types / fields) and the node-operations block
 		# (connect / duplicate / delete / add) below.
 		side_vbox.add_child(_side_divider_line())
@@ -4161,9 +4274,11 @@ func show_graph_node_editor(node_id: String) -> void:
 	del_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	del_btn.pressed.connect(func() -> void: _owner._delete_graph_node(node_id))
 	side_vbox.add_child(del_btn)
+	_perf_mark("node ops")
 
 	side_vbox.add_child(_side_section_separator())
 	side_vbox.add_child(_make_graph_add_buttons())
+	_perf_mark("add buttons")
 
 
 # Graph editor: the side panel for a selected sticky-note comment — edit its text or delete it.
@@ -4322,11 +4437,18 @@ func show_frame_editor(idx: int) -> void:
 # Graph editor: the side panel shown when 2+ nodes are selected. Group actions only (per-node field
 # editing needs a single selection); the ADD NODE row stays so creating is always reachable.
 func show_graph_multi_select_panel(ids: Array) -> void:
+	_begin_panel_build("multi-select (%d)" % ids.size())
+	_build_graph_multi_select_panel(ids)
+	_end_panel_build()
+
+
+func _build_graph_multi_select_panel(ids: Array) -> void:
 	var side_vbox: VBoxContainer = _owner._side_vbox
 	if side_vbox == null:
 		return
 	for c in side_vbox.get_children():
 		c.queue_free()
+	_perf_mark("clear")
 
 	var hdr: Label = Label.new()
 	hdr.text = tr("// %d NODES SELECTED //") % ids.size()
@@ -4366,6 +4488,7 @@ func show_graph_multi_select_panel(ids: Array) -> void:
 
 	side_vbox.add_child(_side_section_separator())
 	side_vbox.add_child(_make_graph_add_buttons())
+	_perf_mark("buttons")
 
 
 # Graph-editor fork editor (3c-ii): edits the fork's meta (title/description/resolution + the
@@ -4392,12 +4515,17 @@ func _known_flag_names() -> Array:
 
 
 # The flags the journey uses, whether on its nodes or on its mini-games' tiers.
+#
+# Every flag picker asks, and a fork with several choices has several, so one panel build works it out
+# once (_build_memo_get) and hands each a copy.
 func _flag_names_in_use() -> Array:
-	var names: Array = JourneyData.flag_names_in_graph(_owner._graph_model)
-	for name: Variant in MiniGameLibrary.flag_names(_owner._journey_minigames):
-		if not (str(name) in names):
-			names.append(str(name))
-	return names
+	var list_all: Callable = func() -> Array:
+		var names: Array = JourneyData.flag_names_in_graph(_owner._graph_model)
+		for name: Variant in MiniGameLibrary.flag_names(_owner._journey_minigames):
+			if not (str(name) in names):
+				names.append(str(name))
+		return names
+	return (_build_memo_get("flag_names_in_use", list_all) as Array).duplicate()
 
 
 # 'found_key  "Found the key"' for a declared flag, 'found_key  (undeclared)' for one that exists only
@@ -4593,13 +4721,19 @@ func _make_remove_items_field(target: Dictionary) -> Control:
 	col.add_theme_constant_override("separation", 4)
 	col.add_child(_side_field_label("REMOVES ITEMS"))
 
-	var entries: Array = []  # [{id, label}] — built-ins then journey custom items
-	for k: String in InventoryService.GetBuiltinItemIds():
-		entries.append({"id": k, "label": str(InventoryService.GetItemData(k).get("name", k))})
-	for it: Dictionary in _owner._journey_items:
-		var iid: String = str(it.get("id", ""))
-		if iid != "":
-			entries.append({"id": iid, "label": "%s  (custom)" % str(it.get("name", ""))})
+	# [{id, label}] — built-ins then journey custom items. The same list for every one of these fields,
+	# and a fork has one per choice, so a panel build asks the item registry once (MultiSelectDropdown
+	# only reads the list it is given).
+	var list_items: Callable = func() -> Array:
+		var found: Array = []
+		for k: String in InventoryService.GetBuiltinItemIds():
+			found.append({"id": k, "label": str(InventoryService.GetItemData(k).get("name", k))})
+		for it: Dictionary in _owner._journey_items:
+			var iid: String = str(it.get("id", ""))
+			if iid != "":
+				found.append({"id": iid, "label": "%s  (custom)" % str(it.get("name", ""))})
+		return found
+	var entries: Array = _build_memo_get("remove_item_entries", list_items)
 
 	var dd: MultiSelectDropdown = MultiSelectDropdown.new()
 	dd.empty_text = "None"
@@ -4626,7 +4760,7 @@ func _known_counter_names() -> Array:
 	for d: Variant in _owner._journey_counters:
 		if d is Dictionary and str((d as Dictionary).get("name", "")) != "":
 			out.append(str((d as Dictionary)["name"]))
-	for name: String in JourneyData.counter_names_in_graph(_owner._graph_model):
+	for name: String in _counter_names_in_graph():
 		if not (name in out):
 			out.append(name)
 	return out
@@ -5414,6 +5548,7 @@ func _make_graph_fork_editor(node_id: String, node: Dictionary, reselect: Callab
 			fork_audio_vol.visible = p != ""
 	)
 	col.add_child(fork_audio_rm)
+	_perf_mark("fork settings")
 
 	col.add_child(_side_section_separator())
 	col.add_child(_side_field_label("CHOICES"))
@@ -5429,6 +5564,7 @@ func _make_graph_fork_editor(node_id: String, node: Dictionary, reselect: Callab
 		if ei == open_choice and _scroll_to_open_choice:
 			_scroll_to_open_choice = false
 			_scroll_side_panel_to.call_deferred(block)
+	_perf_mark("%d choices" % out.size())
 
 	var add_btn: Button = Button.new()
 	add_btn.text = "+ ADD CHOICE"
@@ -5707,7 +5843,11 @@ func _round_takes_aftercare(node_id: String) -> bool:
 	var node: Dictionary = (graph.get("nodes", {}) as Dictionary).get(node_id, {})
 	if str(node.get("type", "")) != "round":
 		return false
-	return not JourneyGraph.aftercare_ids(graph, _owner._journey_finish_node).has(node_id)
+	# A walk of every aftercare sequence, asked twice by an open AFTERCARE group — once per build is enough.
+	var find_all: Callable = func() -> Dictionary:
+		return JourneyGraph.aftercare_ids(graph, _owner._journey_finish_node)
+	var aftercare: Dictionary = _build_memo_get("aftercare_ids", find_all)
+	return not aftercare.has(node_id)
 
 
 # The round editor's own collapsible AFTERCARE group (between POOL and TEMPLATES), ✓ when the round links
@@ -5835,7 +5975,25 @@ func _make_test_controls(item: Dictionary, arr: Array) -> Control:
 	panel.add_theme_constant_override("separation", 4)
 	panel.visible = expanded
 	wrapper.add_child(panel)
+	# Filled when first opened, not on every selection: collapsed is the usual state, and its contents
+	# (the item list, flag and counter pickers) were being built behind a closed header on each click.
+	if expanded:
+		_fill_test_controls(panel, item, arr)
 
+	toggle_btn.toggled.connect(
+		func(pressed: bool) -> void:
+			toggle_btn.text = ("▾  TEST FROM HERE" if pressed else "▸  TEST FROM HERE")
+			if pressed and panel.get_child_count() == 0:
+				_fill_test_controls(panel, item, arr)
+			panel.visible = pressed
+			_owner._test_panel_expanded = pressed
+	)
+	return wrapper
+
+
+# The open TEST FROM HERE group's contents: the play button and the score / coin / flag / item /
+# counter seeds, every one read from and written to the builder so it survives selection changes.
+func _fill_test_controls(panel: VBoxContainer, item: Dictionary, arr: Array) -> void:
 	# Primary action: save the journey and play the real runtime starting at this node.
 	var btn: Button = UITheme.make_icon_btn("▶  PLAY FROM HERE", false, UITheme.SUCCESS)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5905,14 +6063,6 @@ func _make_test_controls(item: Dictionary, arr: Array) -> Control:
 			func(map: Dictionary) -> void: _owner._test_seed_counters = map
 		)
 	)
-
-	toggle_btn.toggled.connect(
-		func(pressed: bool) -> void:
-			toggle_btn.text = ("▾  TEST FROM HERE" if pressed else "▸  TEST FROM HERE")
-			panel.visible = pressed
-			_owner._test_panel_expanded = pressed
-	)
-	return wrapper
 
 
 # One expanding integer SpinBox for the test-seed row, writing through `setter`.
@@ -6443,14 +6593,36 @@ func _update_funscript_readout(lbl: Label, round_data: Dictionary) -> void:
 	if segments.is_empty():
 		lbl.text = tr("%s  ·  %d actions") % [_format_duration(raw_ms), int(stats.get("count", 0))]
 		return
+	var played: Dictionary = _played_cut_stats(path, segments)
+	lbl.text = (
+		tr("%s  ·  %d actions  (from %s raw)")
+		% [_format_duration(int(played["ms"])), int(played["count"]), _format_duration(raw_ms)]
+	)
+
+
+# What a round's pending cut leaves of its funscript: {ms, count}. Working it out parses the whole script
+# and replays it through the cut, so the answer is kept per script + cut and reused on the next selection.
+# The key holds the file's modified time and a hash of the segment list, so a re-saved script or an
+# edited cut is a different key and is worked out again.
+var _played_cut_memo: Dictionary = {}  # key -> {ms, count}
+const PLAYED_CUT_MEMO_MAX: int = 64  # rounds with a pending cut are few; this only bounds a long session
+
+
+func _played_cut_stats(path: String, segments: Array) -> Dictionary:
+	var key: String = "%s|%d|%d" % [path, FileAccess.get_modified_time(path), segments.hash()]
+	if _played_cut_memo.has(key):
+		return _played_cut_memo[key]
 	var played: Array = JourneyData.build_edl_action_points(
 		JourneyData.read_funscript_actions(path), segments
 	)
-	var played_ms: int = int((played[-1] as Vector2).x) if not played.is_empty() else 0
-	lbl.text = (
-		tr("%s  ·  %d actions  (from %s raw)")
-		% [_format_duration(played_ms), played.size(), _format_duration(raw_ms)]
-	)
+	var stats: Dictionary = {
+		"ms": int((played[-1] as Vector2).x) if not played.is_empty() else 0,
+		"count": played.size(),
+	}
+	if _played_cut_memo.size() >= PLAYED_CUT_MEMO_MAX:
+		_played_cut_memo.clear()
+	_played_cut_memo[key] = stats
+	return stats
 
 
 # Formats milliseconds as m:ss for the funscript readout.
@@ -6601,6 +6773,7 @@ func _make_side_round_editor(arr: Array, idx: int, reselect: Callable) -> Contro
 
 		col.add_child(_side_section_separator())
 		col.add_child(_make_vib_expander(arr, idx))
+	_perf_mark("round media")
 
 	# ── Rewards & state ─────────────────────────────────────────────────────────
 	col.add_child(_side_divider_line())
@@ -6612,6 +6785,7 @@ func _make_side_round_editor(arr: Array, idx: int, reselect: Callable) -> Contro
 			func(body: VBoxContainer) -> void: _build_round_awards(body, arr, idx)
 		)
 	)
+	_perf_mark("rewards")
 
 	# ── Round behavior ───────────────────────────────────────────────────────────
 	# (Checkpoints are their own node type now — added from the canvas, not a round flag.)
@@ -6630,17 +6804,20 @@ func _make_side_round_editor(arr: Array, idx: int, reselect: Callable) -> Contro
 
 	col.add_child(_side_section_separator())
 	col.add_child(_make_pool_expander(arr, idx, reselect))
+	_perf_mark("warmup + boss + effect + pool")
 
 	# ── Aftercare (what "I came" plays from this round) ──────────────────────────
 	var aftercare_group: Control = _make_aftercare_group(_shown_node_id, reselect.bind(idx))
 	if aftercare_group != null:
 		col.add_child(_side_section_separator())
 		col.add_child(aftercare_group)
+	_perf_mark("aftercare")
 
 	# ── Templates (save this round's definition for reuse; apply a saved one) ─────
 	col.add_child(_side_divider_line())
 	col.add_child(_side_field_label("TEMPLATES"))
 	col.add_child(_make_round_templates_section(arr, idx, reselect))
+	_perf_mark("templates")
 	return col
 
 
@@ -6665,7 +6842,7 @@ func _make_round_templates_section(arr: Array, idx: int, reselect: Callable) -> 
 	save_btn.pressed.connect(func() -> void: _prompt_save_round_template(arr, idx, reselect))
 	box.add_child(save_btn)
 
-	var tmpl_names: Array = RoundTemplates.names()
+	var tmpl_names: Array = _round_template_names()
 	if tmpl_names.is_empty():
 		return box
 
@@ -6712,6 +6889,7 @@ func _make_round_templates_section(arr: Array, idx: int, reselect: Callable) -> 
 				return
 			var tname: String = str(tmpl_names[dd.selected - 1])
 			RoundTemplates.remove(tname)
+			_round_template_names_memo = {}
 			_owner._show_status('Deleted template "%s".' % tname, false)
 			reselect.call(idx)
 	)
@@ -6719,6 +6897,24 @@ func _make_round_templates_section(arr: Array, idx: int, reselect: Callable) -> 
 	box.add_child(btn_row)
 
 	return box
+
+
+# The saved templates' names, read from disk only when the file has changed. RoundTemplates.names()
+# reads and parses the whole template file, and every round selection asked. Keyed by the file's
+# modified time, and dropped outright after this panel writes the file — the modified time only counts
+# whole seconds, so a save and a delete inside one second would otherwise look like no change.
+var _round_template_names_memo: Dictionary = {}  # {mtime, names}; {} = read on next ask
+
+
+func _round_template_names() -> Array:
+	var mtime: int = (
+		FileAccess.get_modified_time(RoundTemplates.PATH)
+		if FileAccess.file_exists(RoundTemplates.PATH)
+		else -1
+	)
+	if _round_template_names_memo.is_empty() or int(_round_template_names_memo["mtime"]) != mtime:
+		_round_template_names_memo = {"mtime": mtime, "names": RoundTemplates.names()}
+	return (_round_template_names_memo["names"] as Array).duplicate()
 
 
 # Small name-entry dialog for saving the current round as a template; rebuilds the panel on
@@ -6743,6 +6939,7 @@ func _prompt_save_round_template(arr: Array, idx: int, reselect: Callable) -> vo
 			var nm: String = name_edit.text.strip_edges()
 			if nm != "":
 				RoundTemplates.add(nm, arr[idx])
+				_round_template_names_memo = {}
 				_owner._show_status('Saved template "%s".' % nm, false)
 				reselect.call(idx)
 			dialog.queue_free()
@@ -6777,7 +6974,11 @@ func _make_side_shop_editor(arr: Array, idx: int) -> Control:
 	# yield more distinct items than exist. Clamp any stale/out-of-range count.
 	var all_item_ids: Array = _all_item_ids()
 	var item_count: int = all_item_ids.size()
-	shop_data["count"] = clampi(int(shop_data.get("count", 3)), 1, max(1, item_count))
+	var clamped_count: int = clampi(int(shop_data.get("count", 3)), 1, max(1, item_count))
+	# Written only when it differs from what is stored (an int already, on a loaded journey): an unchanged
+	# count left alone keeps opening the shop from changing the model.
+	if not (shop_data.get("count") is int) or int(shop_data["count"]) != clamped_count:
+		shop_data["count"] = clamped_count
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
@@ -6822,8 +7023,9 @@ func _make_side_shop_editor(arr: Array, idx: int) -> Control:
 	# lineup ("items"); pool mode picks the always-included subset ("guaranteed" —
 	# the rest of the lineup is drawn randomly). Both lists persist across mode
 	# switches so toggling the dropdown is non-destructive.
+	var item_entries: Array = _shop_item_entries(all_item_ids)
 	var fixed_section: VBoxContainer = _shop_item_multiselect(
-		arr, idx, "items", "ITEMS", "PICK THE EXACT ITEMS THIS SHOP SELLS.", all_item_ids
+		arr, idx, "items", "ITEMS", "PICK THE EXACT ITEMS THIS SHOP SELLS.", item_entries
 	)
 	fixed_section.visible = shop_data.get("mode", "pool") == "fixed"
 	col.add_child(fixed_section)
@@ -6834,7 +7036,7 @@ func _make_side_shop_editor(arr: Array, idx: int) -> Control:
 		"guaranteed",
 		"GUARANTEED IN LINEUP",
 		"CHECKED ITEMS ALWAYS APPEAR; THE REST OF THE LINEUP IS DRAWN RANDOMLY.",
-		all_item_ids
+		item_entries
 	)
 	pool_section.visible = shop_data.get("mode", "pool") == "pool"
 	col.add_child(pool_section)
@@ -6847,7 +7049,7 @@ func _make_side_shop_editor(arr: Array, idx: int) -> Control:
 		"excluded",
 		"NEVER DRAWN",
 		"CHECKED ITEMS ARE KEPT OUT OF THE RANDOM DRAW. AN ITEM THAT IS ALSO GUARANTEED STILL APPEARS.",
-		all_item_ids
+		item_entries
 	)
 	excluded_section.visible = shop_data.get("mode", "pool") == "pool"
 	col.add_child(excluded_section)
@@ -7089,7 +7291,7 @@ func _apply_item_tooltips(dd: OptionButton, values: Array) -> void:
 
 
 func _shop_item_multiselect(
-	arr: Array, idx: int, key: String, label: String, hint_text: String, all_item_ids: Array
+	arr: Array, idx: int, key: String, label: String, hint_text: String, entries: Array
 ) -> VBoxContainer:
 	var section: VBoxContainer = VBoxContainer.new()
 	section.add_theme_constant_override("separation", 6)
@@ -7105,8 +7307,24 @@ func _shop_item_multiselect(
 	section.add_child(hint)
 
 	# One MultiSelectDropdown over the registry (built-ins + this journey's custom items), name + price
-	# per row — a compact picker in place of the old long checkbox column.
-	var entries: Array = []  # [{id, label, tooltip}]
+	# per row — a compact picker in place of the old long checkbox column. `entries` comes from
+	# _shop_item_entries, made once for all three of the shop's pickers.
+	var dd: MultiSelectDropdown = MultiSelectDropdown.new()
+	dd.empty_text = "None"
+	dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	section.add_child(dd)  # add first so _ready wires the popup, then populate
+	dd.set_options(entries)
+	dd.set_selected(arr[idx].get(key, []))
+	UITheme.style_menu_button(dd)
+	dd.selection_changed.connect(func(ids: Array) -> void: arr[idx][key] = ids)
+	return section
+
+
+# The shop pickers' rows, [{id, label, tooltip}]: each item's name, price and hover text. The shop shows
+# three pickers over the same list, and each row asks the item registry three times, so the list is made
+# once per shop editor and shared (MultiSelectDropdown only reads it).
+func _shop_item_entries(all_item_ids: Array) -> Array:
+	var entries: Array = []
 	for item_id: String in all_item_ids:
 		(
 			entries
@@ -7118,15 +7336,7 @@ func _shop_item_multiselect(
 				}
 			)
 		)
-	var dd: MultiSelectDropdown = MultiSelectDropdown.new()
-	dd.empty_text = "None"
-	dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	section.add_child(dd)  # add first so _ready wires the popup, then populate
-	dd.set_options(entries)
-	dd.set_selected(arr[idx].get(key, []))
-	UITheme.style_menu_button(dd)
-	dd.selection_changed.connect(func(ids: Array) -> void: arr[idx][key] = ids)
-	return section
+	return entries
 
 
 # Price for a shop-picker row: built-in items from the registry, custom items from the journey's list.
@@ -7253,7 +7463,13 @@ func _build_storyboard_awards(body: VBoxContainer, arr: Array, idx: int) -> void
 # from two numbers.
 func _make_filler_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	var filler: Dictionary = JourneyData.normalize_storyboard_filler(arr[idx].get("filler", {}))
-	arr[idx]["filler"] = filler  # edited in place from here; the save drops it if it stays off
+	# Edited in place from here; the save drops it if it stays off. A node already in that form (a loaded
+	# journey is — JourneyData.normalize_node_for_editor) keeps its own dict, so opening writes nothing.
+	var stored: Variant = arr[idx].get("filler")
+	if stored is Dictionary and (stored as Dictionary).hash() == filler.hash():
+		filler = stored
+	else:
+		arr[idx]["filler"] = filler
 	var is_on: bool = bool(filler["enabled"])
 
 	var wrapper: VBoxContainer = VBoxContainer.new()
@@ -7390,6 +7606,7 @@ func _make_side_storyboard_editor(arr: Array, idx: int, reselect: Callable) -> C
 		)
 	)
 	col.add_child(_make_filler_expander(arr, idx, reselect))
+	_perf_mark("rewards + filler")
 
 	# The scene's default place. Any line may name a different one; see the per-line picker.
 	col.add_child(_make_setting_picker(sb_data))
@@ -7458,6 +7675,7 @@ func _make_side_storyboard_editor(arr: Array, idx: int, reselect: Callable) -> C
 			bgm_vol.visible = p != ""
 	)
 	col.add_child(bgm_rm_btn)
+	_perf_mark("setting + image + music")
 
 	col.add_child(_side_section_separator())
 	col.add_child(_side_field_label("DIALOGUE LINES"))
@@ -7486,6 +7704,7 @@ func _make_side_storyboard_editor(arr: Array, idx: int, reselect: Callable) -> C
 	UITheme.style_button(paste_btn, UITheme.PURPLE_MID)
 	paste_btn.pressed.connect(func() -> void: _show_paste_lines_popup(lines_arr, refresh_self))
 	col.add_child(paste_btn)
+	_perf_mark("%d lines" % lines_arr.size())
 	return col
 
 
@@ -8243,6 +8462,26 @@ func _make_axis_expander(arr: Array, idx: int) -> Control:
 	axes_body.visible = false
 	wrapper.add_child(axes_body)
 
+	# The five drop zones are filled in the first time the group opens. It always starts closed, so
+	# building them up front put five hidden zones on every round (and every pool encounter) per click.
+	toggle_btn.toggled.connect(
+		func(pressed: bool) -> void:
+			toggle_btn.text = (
+				"⇅  EXTRA AXES  (SERIAL ONLY)  ▾" if pressed else "⇅  EXTRA AXES  (SERIAL ONLY)  ▸"
+			)
+			UITheme.style_button(
+				toggle_btn, UITheme.PURPLE_BRIGHT if pressed else UITheme.PURPLE_MID
+			)
+			if pressed and axes_panel.get_child_count() == 0:
+				_fill_axis_zones(axes_panel, arr, idx)
+			axes_body.visible = pressed
+	)
+
+	return wrapper
+
+
+# The EXTRA AXES group's contents: one drop zone per secondary axis, each with its remove button.
+func _fill_axis_zones(axes_panel: VBoxContainer, arr: Array, idx: int) -> void:
 	var hint: Label = Label.new()
 	hint.text = "SECONDARY-AXIS .FUNSCRIPT FILES FOR T-CODE SR6 / OSR2+ DEVICES.  SERIAL OUTPUT ONLY — IGNORED FOR BUTTPLUG."
 	hint.add_theme_color_override("font_color", UITheme.TEXT_HINT)
@@ -8282,19 +8521,6 @@ func _make_axis_expander(arr: Array, idx: int) -> Control:
 					arr[idx]["axis_scripts"][captured_axis] = p
 		)
 
-	toggle_btn.toggled.connect(
-		func(pressed: bool) -> void:
-			toggle_btn.text = (
-				"⇅  EXTRA AXES  (SERIAL ONLY)  ▾" if pressed else "⇅  EXTRA AXES  (SERIAL ONLY)  ▸"
-			)
-			UITheme.style_button(
-				toggle_btn, UITheme.PURPLE_BRIGHT if pressed else UITheme.PURPLE_MID
-			)
-			axes_body.visible = pressed
-	)
-
-	return wrapper
-
 
 # ── Vibrator channel expander ────────────────────────────────────────────────
 
@@ -8325,6 +8551,27 @@ func _make_vib_expander(arr: Array, idx: int) -> Control:
 	vib_body.visible = false
 	wrapper.add_child(vib_body)
 
+	# Filled in on first open, as EXTRA AXES is: it always starts closed.
+	toggle_btn.toggled.connect(
+		func(pressed: bool) -> void:
+			toggle_btn.text = (
+				"≋  VIBRATOR SCRIPTS  (BUTTPLUG ONLY)  ▾"
+				if pressed
+				else "≋  VIBRATOR SCRIPTS  (BUTTPLUG ONLY)  ▸"
+			)
+			UITheme.style_button(
+				toggle_btn, UITheme.PURPLE_BRIGHT if pressed else UITheme.PURPLE_MID
+			)
+			if pressed and vib_panel.get_child_count() == 0:
+				_fill_vib_zones(vib_panel, arr, idx)
+			vib_body.visible = pressed
+	)
+
+	return wrapper
+
+
+# The VIBRATOR SCRIPTS group's contents: one drop zone per vibration channel, each with its remove button.
+func _fill_vib_zones(vib_panel: VBoxContainer, arr: Array, idx: int) -> void:
 	var hint: Label = Label.new()
 	hint.text = "PER-CHANNEL FUNSCRIPTS FOR MULTI-MOTOR VIBRATORS (E.G. WE-VIBE, LOVENSE NORA).  LEAVE EMPTY TO USE THE MAIN FUNSCRIPT FOR ALL CHANNELS."
 	hint.add_theme_color_override("font_color", UITheme.TEXT_HINT)
@@ -8363,21 +8610,6 @@ func _make_vib_expander(arr: Array, idx: int) -> Control:
 				else:
 					arr[idx]["vib_scripts"][captured_key] = p
 		)
-
-	toggle_btn.toggled.connect(
-		func(pressed: bool) -> void:
-			toggle_btn.text = (
-				"≋  VIBRATOR SCRIPTS  (BUTTPLUG ONLY)  ▾"
-				if pressed
-				else "≋  VIBRATOR SCRIPTS  (BUTTPLUG ONLY)  ▸"
-			)
-			UITheme.style_button(
-				toggle_btn, UITheme.PURPLE_BRIGHT if pressed else UITheme.PURPLE_MID
-			)
-			vib_body.visible = pressed
-	)
-
-	return wrapper
 
 
 # ── Checkpoint toggle ───────────────────────────────────────────────────────
@@ -8638,6 +8870,24 @@ func _make_boss_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	UITheme.style_button(toggle_btn, UITheme.MAGENTA)
 	wrapper.add_child(toggle_btn)
 
+	# Rebuild on toggle so the round-type stays consistent with the Cursed toggle
+	# (turning boss on clears cursed, and vice versa — they share round_type).
+	toggle_btn.toggled.connect(
+		func(pressed: bool) -> void:
+			arr[idx]["round_type"] = "boss" if pressed else "normal"
+			reselect.call(idx)
+	)
+
+	# The toggle rebuilds the panel, so the body below is only ever seen on a boss — the same rule the
+	# effect and pool expanders already follow. It used to be built hidden on every round and every pool
+	# encounter at each selection: a whole effect catalog, the sensory picker, the encounter button (which
+	# probes the video's length) and an item list each time. The one thing that build did to the data is
+	# kept here: the sensory picker gives the round an empty `sensory` list when it has none.
+	if not is_boss:
+		if not arr[idx].has("sensory"):
+			arr[idx]["sensory"] = []
+		return wrapper
+
 	var boss_panel: VBoxContainer = VBoxContainer.new()
 	boss_panel.add_theme_constant_override("separation", 8)
 	var boss_body: PanelContainer = _wrap_group_body(boss_panel, UITheme.MAGENTA)
@@ -8735,14 +8985,6 @@ func _make_boss_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	# forced modifiers. Explicit-pick only for boss rounds — no random pool.
 	boss_panel.add_child(HSeparator.new())
 	boss_panel.add_child(_build_sensory_picker(arr, idx))
-
-	# Rebuild on toggle so the round-type stays consistent with the Cursed toggle
-	# (turning boss on clears cursed, and vice versa — they share round_type).
-	toggle_btn.toggled.connect(
-		func(pressed: bool) -> void:
-			arr[idx]["round_type"] = "boss" if pressed else "normal"
-			reselect.call(idx)
-	)
 
 	return wrapper
 
@@ -10062,7 +10304,12 @@ func _axis_effect_note(round_data: Dictionary, kind: String, substitute: String)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 10)
 	note.add_theme_color_override("font_color", UITheme.PURPLE_TEXT)
-	var scripted: Array = ImportScanner.scripted_axes(round_data)
+	# scripted_axes lists the funscript's folder on disk to find sibling axis scripts. One panel build can
+	# show several of these notes for the same round, so they share one listing per folder for the build
+	# (ImportScanner fills `listings` as it goes); outside a build each note lists afresh.
+	var make_listings: Callable = func() -> Dictionary: return {}
+	var listings: Dictionary = _build_memo_get("folder_listings", make_listings)
+	var scripted: Array = ImportScanner.scripted_axes(round_data, listings)
 	if kind == "pose":
 		note.text = (
 			tr("Needs a device with roll or pitch — players without them get %s instead.")

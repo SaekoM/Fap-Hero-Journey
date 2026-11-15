@@ -1383,6 +1383,87 @@ static func _carry_scene_override(out: Dictionary, data: Dictionary) -> void:
 		out.erase("bgm_volume")
 
 
+# ── Editor normal form ───────────────────────────────────────────────────────
+# The builder's node editors give a node the keys they edit the first time it is shown: a storyboard's
+# filler block and each line's stage list, a shop's selection settings, a round's type and channel maps.
+# Done at the moment a node was clicked, that changed the model under the canvas — the warning badges
+# were worked out again for the whole graph, and the journey read as unsaved though nothing was edited.
+#
+# This does the same once, when the journey is loaded (and when a node is created), so opening an editor
+# finds every key already in place and writes nothing. Only the editor writes whose result the save
+# cannot tell apart from the key being absent are here — coerce_node_save_data, coerce_pool_entry and the
+# media save fill, coerce or drop exactly these keys — so the saved journey.json and every runtime
+# reading of it are unchanged. Left in the editors on purpose: the shop's count clamp and a loop
+# condition's default item (both follow the item registry, which can change after load), and the legacy
+# migrations (old boss-modifier sensory kinds, cursed / blessed rounds), which change what is saved.
+#
+# In place, idempotent: normalising a normalised node writes nothing that differs.
+static func normalize_node_for_editor(node: Dictionary) -> void:
+	var data: Variant = node.get("data")
+	if not (data is Dictionary):
+		return
+	match str(node.get("type", "")):
+		"storyboard":
+			_normalize_storyboard_for_editor(data)
+		"shop":
+			_normalize_shop_for_editor(data)
+		"round":
+			_normalize_round_for_editor(data)
+
+
+# _make_filler_expander, the lines list and _add_stage_editor's per-line stage. The save rebuilds the
+# filler (dropped while off) and the lines (stage omitted while empty) from these.
+static func _normalize_storyboard_for_editor(data: Dictionary) -> void:
+	data["filler"] = normalize_storyboard_filler(data.get("filler", {}))
+	if not data.has("lines"):
+		data["lines"] = []
+	var lines: Variant = data["lines"]
+	if not (lines is Array):
+		return  # malformed — left for the editor to meet as it always has
+	for line: Variant in lines as Array:
+		if line is Dictionary and not ((line as Dictionary).get("stage", null) is Array):
+			(line as Dictionary)["stage"] = []
+
+
+# _make_side_shop_editor's defaults, and its count as an int (JSON loads it as a float; the save int()s it
+# either way). The clamp against the item registry stays in the editor.
+static func _normalize_shop_for_editor(data: Dictionary) -> void:
+	_fill_default(data, "mode", "pool")
+	if not (data.get("count") is int):
+		data["count"] = int(data.get("count", 3))
+	_fill_default(data, "items", [])
+	_fill_default(data, "guaranteed", [])
+	_fill_default(data, "excluded", [])
+	_fill_default(data, "price_multiplier", 1.0)
+
+
+# The round editor's defaults, for the panels it builds: the warmup toggle always; round type, boss
+# modifiers, sensory list and the axis / vib maps on a round that is not a pool (its boss, effect and media
+# panels); and on a pool round, its entry list and each entry's axis / vib maps and boss defaults (the
+# entry's own boss expander). The save writes the round's type, modifiers, sensory list and channel maps
+# whatever the model holds, and coerce_pool_entry defaults every entry key added here.
+static func _normalize_round_for_editor(data: Dictionary) -> void:
+	_fill_default(data, "is_warmup", false)
+	if str(data.get("round_type", "normal")) != "pool":
+		_fill_default(data, "round_type", "normal")
+		_fill_default(data, "boss_modifiers", [])
+		_fill_default(data, "sensory", [])
+		_fill_default(data, "axis_scripts", {})
+		_fill_default(data, "vib_scripts", {})
+		return
+	_fill_default(data, "pool_entries", [])
+	var entries: Variant = data["pool_entries"]
+	if not (entries is Array):
+		return  # malformed — left for the editor to meet as it always has
+	for entry: Variant in entries as Array:
+		if entry is Dictionary:
+			_fill_default(entry, "axis_scripts", {})
+			_fill_default(entry, "vib_scripts", {})
+			_fill_default(entry, "round_type", "normal")
+			_fill_default(entry, "boss_modifiers", [])
+			_fill_default(entry, "sensory", [])
+
+
 # Sets out[key] = default only when key is absent. Used for collection fields whose present
 # value is already deep-copied into `out`, so we must not reassign and re-alias the source.
 static func _fill_default(out: Dictionary, key: String, default: Variant) -> void:
@@ -2520,6 +2601,31 @@ static func setting_reference_count(nodes: Dictionary, setting_id: String) -> in
 	return total
 
 
+# setting_reference_count for every setting at once: {setting_id: count}, in one walk of the graph. The
+# journey panel badges each settings row with its uses, and a walk per row was a walk per setting.
+# Counts exactly what setting_reference_count counts; a blank id is never a key.
+static func setting_reference_counts(nodes: Dictionary) -> Dictionary:
+	var counts: Dictionary = {}
+	for id: Variant in nodes:
+		var node: Variant = nodes[id]
+		if not (node is Dictionary):
+			continue
+		var data: Variant = (node as Dictionary).get("data", {})
+		if not (data is Dictionary):
+			continue
+		_tally(counts, str((data as Dictionary).get("setting", "")))
+		for line: Variant in (data as Dictionary).get("lines", []):
+			if line is Dictionary:
+				_tally(counts, str((line as Dictionary).get("setting", "")))
+	return counts
+
+
+# One more use of `name` in a {name: count} tally; a blank name is no name and is not counted.
+static func _tally(counts: Dictionary, name: String) -> void:
+	if name != "":
+		counts[name] = int(counts.get(name, 0)) + 1
+
+
 # How many storyboard lines put `character_id` on stage — the cast's counterpart of
 # setting_reference_count, read by the same three places for the same reason.
 static func character_reference_count(nodes: Dictionary, character_id: String) -> int:
@@ -2788,6 +2894,33 @@ static func flag_names_in_graph(graph: Dictionary) -> Array:
 	var out: Array = names.keys()
 	out.sort()
 	return out
+
+
+# How many places in the graph name each flag: {flag: count}, over the same places flag_names_in_graph
+# reads. A set or clear list counts once however often it repeats a name (it is cleaned first), as do a
+# round's boss outcomes; each loop condition and each choice's requirement counts on its own. The
+# journey panel's FLAGS rows read their "used N×" from this — one walk for every row.
+static func flag_use_counts(graph: Dictionary) -> Dictionary:
+	var counts: Dictionary = {}
+	for nid: Variant in graph.get("nodes", {}):
+		var node: Dictionary = (graph["nodes"] as Dictionary)[nid]
+		var data: Dictionary = node.get("data", {})
+		for key: String in ["set_flags", "clear_flags"]:
+			for f: Variant in clean_flag_list(data.get(key, [])):
+				_tally(counts, str(f))
+		for f: String in boss_outcome_flags(data):
+			_tally(counts, f)
+		for c: Variant in data.get("loop_conditions", []):
+			if c is Dictionary:
+				_tally(counts, str((c as Dictionary).get("flag", "")))
+		for e: Variant in node.get("out", []):
+			if not (e is Dictionary):
+				continue
+			for key2: String in ["set_flags", "clear_flags"]:
+				for f: Variant in clean_flag_list((e as Dictionary).get(key2, [])):
+					_tally(counts, str(f))
+			_tally(counts, str((e as Dictionary).get("required_flag", "")))
+	return counts
 
 
 # ── ± STATE overlay ──────────────────────────────────────────────────────────
@@ -3463,6 +3596,30 @@ static func counter_uses_in_graph(graph: Dictionary) -> Dictionary:
 			if not (uses[name] as Array).has(str(nid)):
 				(uses[name] as Array).append(str(nid))
 	return uses
+
+
+# How many places in the graph write or read each counter: {counter: count}. Unlike counter_uses_in_graph
+# (which nodes), this counts every place — a node's changes, its gate, each loop condition, and each
+# choice's changes and gate — so a node that both sets and checks a counter counts twice. The journey
+# panel's COUNTERS rows read their "used N×" from this, in one walk for every row.
+static func counter_use_counts(graph: Dictionary) -> Dictionary:
+	var counts: Dictionary = {}
+	for nid: Variant in graph.get("nodes", {}):
+		var node: Dictionary = (graph["nodes"] as Dictionary)[nid]
+		var data: Dictionary = node.get("data", {})
+		for name: Variant in clean_counter_deltas(data.get("set_counters", {})):
+			_tally(counts, str(name))
+		_tally(counts, str(data.get("cond_counter", "")))
+		for c: Variant in data.get("loop_conditions", []):
+			if c is Dictionary:
+				_tally(counts, str((c as Dictionary).get("counter", "")))
+		for e: Variant in node.get("out", []):
+			if not (e is Dictionary):
+				continue
+			for name2: Variant in clean_counter_deltas((e as Dictionary).get("set_counters", {})):
+				_tally(counts, str(name2))
+			_tally(counts, str((e as Dictionary).get("cond_counter", "")))
+	return counts
 
 
 # The declared counter an undeclared `name` was most likely meant to be — the same name in other

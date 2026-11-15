@@ -52,24 +52,103 @@ static func snap(p: Vector2) -> Vector2:
 
 # Longest-path depth (in nodes) from start to each node. DAG → terminates; `seen` backstops a
 # malformed cycle. Longest (not shortest) so a node never sits at or above one that feeds it.
+# The usual case, everything reachable from start being acyclic, is answered in topological order: in a
+# DAG the pruned DFS below ends with every reached node at its longest-path depth, which is exactly what
+# the topological pass computes, in linear time (the DFS re-walks a node's whole tail each time a longer
+# path reaches it, which grows exponentially along a chain of uneven forks). Only a graph with a cycle
+# reachable from start falls back to the DFS, whose answer there depends on its visiting order.
 static func _depths(graph: Dictionary) -> Dictionary:
-	var depth: Dictionary = {}
-	_depth_dfs(graph, str(graph.get("start", "")), 0, depth, {})
+	var depth: Dictionary = _acyclic_depths(graph)
+	if depth.is_empty():
+		_depth_dfs(graph, str(graph.get("start", "")), 0, depth, {})
 	return depth
 
 
+# The longest-path depth of every node reachable from start, by Kahn's topological order over that
+# reachable part; {} when start isn't a node or a cycle is reachable from it (the caller then runs the DFS).
+static func _acyclic_depths(graph: Dictionary) -> Dictionary:
+	var nodes: Dictionary = graph.get("nodes", {})
+	var start: String = str(graph.get("start", ""))
+	if start == "" or not nodes.has(start):
+		return {}
+	var reach: Dictionary = JourneyGraph.reachable_ids(graph, start)
+	var successors: Dictionary = {}  # id -> [target ids], one per edge (a repeated target repeats)
+	var in_degree: Dictionary = {}
+	for id: String in reach:
+		if not nodes.has(id):
+			continue  # a dangling edge target: not a node, so never given a depth
+		successors[id] = []
+		in_degree[id] = 0
+	for id: String in successors:
+		for e: Dictionary in JourneyGraph.out_edges(graph, id):
+			var to: String = str(e.get("to", ""))
+			if successors.has(to):
+				(successors[id] as Array).append(to)
+				in_degree[to] = int(in_degree[to]) + 1
+	if int(in_degree[start]) != 0:
+		return {}  # an edge back onto start closes a cycle
+	var depth: Dictionary = {start: 0}
+	var queue: Array[String] = [start]
+	var head: int = 0  # the queue is walked, never shrunk
+	while head < queue.size():
+		var id: String = queue[head]
+		head += 1
+		for to: String in successors[id] as Array:
+			depth[to] = maxi(int(depth.get(to, 0)), int(depth[id]) + 1)
+			in_degree[to] = int(in_degree[to]) - 1
+			if int(in_degree[to]) == 0:
+				queue.append(to)
+	if queue.size() != successors.size():
+		return {}  # some reachable node never ran out of predecessors → it sits on a cycle
+	return depth
+
+
+# The pruned DFS, kept for graphs with a reachable cycle. Iterative: a recursive walk needs one GDScript
+# frame per node on the path and overflowed the 1024-frame stack on a 1,000+ node journey. The explicit
+# stack visits nodes and edges in the order the recursion did, so `depth` comes out the same.
 static func _depth_dfs(
 	graph: Dictionary, id: String, d: int, depth: Dictionary, seen: Dictionary
 ) -> void:
-	if id == "" or not (graph.get("nodes", {}) as Dictionary).has(id) or seen.has(id):
+	var nodes: Dictionary = graph.get("nodes", {})
+	if not _enter_depth(nodes, id, d, depth, seen):
 		return
+	# One entry per node on the current path: its id, its out-edges and the next edge to follow.
+	var path_ids: Array[String] = [id]
+	var path_edges: Array[Array] = [JourneyGraph.out_edges(graph, id)]
+	var path_next_edge: Array[int] = [0]
+	while not path_ids.is_empty():
+		var top: int = path_ids.size() - 1
+		var edges: Array = path_edges[top]
+		var edge_index: int = path_next_edge[top]
+		if edge_index >= edges.size():
+			seen.erase(path_ids[top])
+			path_ids.pop_back()
+			path_edges.pop_back()
+			path_next_edge.pop_back()
+			continue
+		path_next_edge[top] = edge_index + 1
+		var edge: Dictionary = edges[edge_index]
+		var to: String = str(edge.get("to", ""))
+		# The node's depth is the one recorded on entry: nothing can raise it while it is on the path,
+		# because any path back to it would pass through `seen`.
+		if _enter_depth(nodes, to, int(depth[path_ids[top]]) + 1, depth, seen):
+			path_ids.append(to)
+			path_edges.append(JourneyGraph.out_edges(graph, to))
+			path_next_edge.append(0)
+
+
+# The DFS's entry test and bookkeeping for reaching `id` at depth `d`: false (and nothing recorded) for an
+# end, a missing node, a node already on the path, or one already reached by an equal-or-longer path.
+static func _enter_depth(
+	nodes: Dictionary, id: String, d: int, depth: Dictionary, seen: Dictionary
+) -> bool:
+	if id == "" or not nodes.has(id) or seen.has(id):
+		return false
 	if depth.has(id) and int(depth[id]) >= d:
-		return  # already reached by an equal-or-longer path
+		return false  # already reached by an equal-or-longer path
 	depth[id] = d
 	seen[id] = true
-	for e: Dictionary in JourneyGraph.out_edges(graph, id):
-		_depth_dfs(graph, str(e.get("to", "")), d + 1, depth, seen)
-	seen.erase(id)
+	return true
 
 
 # ── Auto-layout (Sugiyama-style "Arrange") ───────────────────────────────────

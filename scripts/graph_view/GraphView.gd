@@ -43,7 +43,7 @@ const CANVAS_CONTENT_MARGIN: float = 600.0
 # per side-panel rebuild, from JourneyBuilder) to the Godot output, split into the sections worth
 # watching on a big journey, plus one "canvas draw" line a second while the canvas is redrawing (pan, zoom,
 # hover restyles). Leave it false for normal use — when off nothing is printed.
-const PERF_PROBE: bool = true
+const PERF_PROBE: bool = false
 # A/B switch for pan / zoom redraws. false: a pan or zoom step only moves and scales the canvas — its drawn
 # edges, bands and backdrops are kept by the renderer, which applies the new transform to them. true: every
 # step also redraws the whole canvas, as the builder always used to. Flip it to true if edges ever flicker
@@ -72,7 +72,22 @@ var _comment_signatures: Array = []  # parallel to _comment_ctrls
 # then its aftercare handle, in the order they sit on the canvas; each carries its offset from the node.
 var _node_handles: Dictionary = {}
 const HANDLE_OFFSET_META: StringName = &"node_offset"
-var _line_chip_ctrls: Array = []  # the ± STATE chip stacks on lines — rebuilt every layout
+var _line_chip_ctrls: Array = []  # the ± STATE chip stacks on lines — rebuilt with the edges
+# The overlay a node control currently wears (see _apply_node_overlay), kept ON the control so a rebuilt
+# control starts with nothing applied: the hash of what was applied, and the chips it added to the card.
+const OVERLAY_SIGNATURE_META: StringName = &"overlay_signature"
+const OVERLAY_CHIPS_META: StringName = &"overlay_chips"
+# Every key of a graph node that node_content_hash leaves out. Only the position: it is re-applied to a kept
+# control every layout, edges and bands are measured from the controls, and no warning checker reads it.
+const NODE_HASH_IGNORED_KEYS: Array = ["pos"]
+# node_id -> node_content_hash, worked out once at the start of each layout and shared with the builder's
+# warning signature (node_content_hashes_for) while that layout runs. Empty outside a layout.
+var _layout_node_hashes: Dictionary = {}
+var _layout_node_hashes_live: bool = false
+# What the edge list, the loop bands and the ± STATE line chips were last built from (_edge_inputs_signature).
+# While it holds, a layout keeps all three as they are and the canvas is not redrawn for them.
+var _edges_signature: int = 0
+var _edges_signature_known: bool = false
 # Loop bodies kept across layouts while the graph's structure holds (see _loop_structure_signature):
 # End id -> {start, body}, and the predecessor map they were walked with, built on first need.
 var _loop_body_cache: Dictionary = {}
@@ -369,6 +384,7 @@ func _tear_down_canvas() -> void:
 	_aftercare_edges_of = {}
 	_node_handles = {}
 	_line_chip_ctrls = []
+	_edges_signature_known = false  # the edges were just cleared and their line chips freed
 
 
 # A control from the previous layout that this one may keep: reuse is on, it is still on the canvas and
@@ -440,9 +456,14 @@ func _layout_graph() -> void:
 	var previous_node_signatures: Dictionary = _node_signatures
 	_node_ctrls = {}  # node_id -> Control
 	_node_signatures = {}
-	_edges.clear()  # the canvas holds this same array; it is refilled below
-	_free_unclaimed_list(_line_chip_ctrls, [])
-	_line_chip_ctrls = []
+	# Every node's content hashed once, for the node, handle and edge signatures below and for the
+	# builder's warning signature (asked for through node_content_hashes_for while this layout runs).
+	var t_hash: int = Time.get_ticks_usec()
+	_layout_node_hashes = {}
+	for id: String in nodes:
+		_layout_node_hashes[id] = node_content_hash(nodes[id])
+	_layout_node_hashes_live = true
+	t_hash = Time.get_ticks_usec() - t_hash
 	# Fog of war (player map): BFS out from the visited trail along out-edges, marking ghosts up to
 	# _fog_depth hops away (unlimited when _fog_depth < 0 → the whole structure, since every node is
 	# reachable from the always-visited start). Nodes neither revealed nor ghost are hidden below.
@@ -488,7 +509,6 @@ func _layout_graph() -> void:
 	_journey_ids = {}
 	_aftercare_set = {}
 	_aftercare_handles = {}
-	_aftercare_edges_of = {}
 	if not map_mode:
 		var start_id: String = str(_graph_model.get("start", ""))
 		if nodes.has(start_id):
@@ -505,6 +525,7 @@ func _layout_graph() -> void:
 	var t_nodes: int = Time.get_ticks_usec()
 	var nodes_rebuilt: int = 0
 	var nodes_reused: int = 0
+	var overlays_reapplied: int = 0  # kept cards whose overlay changed (chips / dimming swapped in place)
 	var previous_frame_ctrls: Array = _frame_ctrls
 	var previous_frame_signatures: Array = _frame_signatures
 	_frame_ctrls = []
@@ -597,29 +618,46 @@ func _layout_graph() -> void:
 			continue
 		var n: Dictionary = nodes[id]
 		_current_layout_node_id = id  # read by _make_node to mark the selected node
-		var disp: Dictionary = _graph_display_item(n)
-		if not map_mode:  # author-only badges (never on the player map)
-			disp["warning"] = str(_node_warnings.get(id, ""))
-			disp["is_start"] = (id == str(_graph_model.get("start", "")))
-			disp["is_finish"] = (finish_node_id != "" and id == finish_node_id)
-			disp["type_ordinal"] = int(ord_map.get(id, 0))
+		# Author-only badges (never on the player map): [warning, is_start, is_finish, type_ordinal].
+		var badges: Array = []
+		if not map_mode:
+			badges = [
+				str(_node_warnings.get(id, "")),
+				id == str(_graph_model.get("start", "")),
+				finish_node_id != "" and id == finish_node_id,
+				int(ord_map.get(id, 0)),
+			]
 		var is_terminal: bool = JourneyGraph.is_end(_graph_model, id)
 		var overlay: Dictionary = _node_overlay(id, n)
-		# Everything the control below is built from: the display item (the node's whole data plus the
-		# badges above), the end-of-run flag, selection, and what _build_graph_node lays over it. With
-		# shared_inputs that is every input _make_node and its helpers read — see the note on _make_node.
+		# Everything the card is built from: the node's content hash (its type, data and out-edges — all a
+		# display item is made of), the badges above, the end-of-run flag, selection, and ghosting (which
+		# also picks the input handler). With shared_inputs that is every input _make_node and its helpers
+		# read — see the note on _make_node. The rest of the overlay is not in it: _apply_node_overlay puts
+		# that on and takes it off a kept card.
 		var node_signature: int = (
-			[shared_inputs, id, disp, is_terminal, _selected_ids.has(id), overlay].hash()
+			[
+				shared_inputs,
+				id,
+				_layout_node_hashes[id],
+				badges,
+				is_terminal,
+				_selected_ids.has(id),
+				overlay["ghosted"],
+			]
+			. hash()
 		)
 		var ctrl: Control = _reusable_ctrl(
 			previous_node_ctrls.get(id), previous_node_signatures.get(id), node_signature
 		)
-		if ctrl == null:
+		var is_new: bool = ctrl == null
+		if is_new:
 			nodes_rebuilt += 1
-			ctrl = _build_graph_node(id, n, disp, is_terminal, overlay)
+			ctrl = _build_graph_node(id, n, _graph_display_item(n, badges), is_terminal, overlay)
 		else:
 			nodes_reused += 1
 			ctrl.position = node_pos
+		if _apply_node_overlay(ctrl, overlay, shared_inputs) and not is_new:
+			overlays_reapplied += 1
 		_node_ctrls[id] = ctrl
 		_node_signatures[id] = node_signature
 	_free_unclaimed(previous_node_ctrls, _node_ctrls)
@@ -637,16 +675,18 @@ func _layout_graph() -> void:
 	# routes a ghosted source to an additive anchor edge rather than mutating the locked base).
 	var previous_handles: Dictionary = _node_handles
 	_node_handles = {}
+	var handles_moved: int = 0  # nodes whose handles were built or moved (the rest stayed put)
 	if not map_mode:
 		for id: String in nodes:
 			if _node_ctrls.has(id):
-				_place_node_handles(
+				if _place_node_handles(
 					id,
 					nodes[id],
 					(_node_ctrls[id] as Control).position,
 					previous_handles.get(id, {}),
 					shared_inputs
-				)
+				):
+					handles_moved += 1
 	for id: String in previous_handles:
 		if not is_same(_node_handles.get(id), previous_handles[id]):
 			_free_unclaimed_list(previous_handles[id]["handles"], [])
@@ -663,6 +703,50 @@ func _layout_graph() -> void:
 		_restore_canvas_order(ordered)
 	var t_edges: int = Time.get_ticks_usec()
 	t_order = t_edges - t_order
+	# Edges, loop bands and ± STATE line chips are kept whole while nothing they are built from changed —
+	# a selection click or a panel edit that moves nothing — and the canvas is then not redrawn for them.
+	# Under a full teardown (REUSE_NODE_CONTROLS false) they were just cleared, so they are always rebuilt.
+	var edges_signature: int = _edge_inputs_signature(nodes, shared_inputs)
+	var edges_kept: bool = (
+		REUSE_NODE_CONTROLS
+		and _edges_signature_known
+		and edges_signature == _edges_signature
+		and _line_chips_intact()
+	)
+	var t_bands: int = 0
+	if edges_kept:
+		_restyle_aftercare_edges()  # the selection lights its own aftercare links
+	else:
+		t_bands = _build_edges_and_bands(nodes)
+		_edges_signature = edges_signature
+		_edges_signature_known = true
+	t_edges = Time.get_ticks_usec() - t_edges - t_bands
+	_resize_canvas_to_content(_graph_content_size(_node_ctrls))
+	if not _has_initial_center:
+		_has_initial_center = true
+		call_deferred("_center_initial_view")
+	# The canvas reports its own redraw cost (pan / zoom), summed once a second.
+	_canvas.set_perf_probe(PERF_PROBE and not map_mode)
+	if PERF_PROBE and not map_mode:
+		_print_layout_perf(
+			nodes.size(),
+			Time.get_ticks_usec() - t_start,
+			[t_hash, t_warnings, t_state, t_nodes, t_handles, t_order, t_edges, t_bands],
+			[nodes_rebuilt, nodes_reused, overlays_reapplied, handles_moved],
+			edges_kept
+		)
+	_perf_teardown_usec = 0
+	_layout_node_hashes_live = false
+	_layout_node_hashes = {}
+
+
+# Builds the edge list, the loop bands and the ± STATE line chips from scratch and hands them to the canvas
+# (one redraw). Returns the time spent on the loop bands, in microseconds, for the probe line.
+func _build_edges_and_bands(nodes: Dictionary) -> int:
+	_edges.clear()  # the canvas holds this same array; it is refilled below
+	_free_unclaimed_list(_line_chip_ctrls, [])
+	_line_chip_ctrls = []
+	_aftercare_edges_of = {}
 	var drawn: Dictionary = {}  # dedup edges that resolve to the same control pair (collapsed bars)
 	# ± STATE chips per drawn line. Gathered by control pair rather than per edge, because two choices
 	# into the same node share one line and both their chips belong on it.
@@ -727,7 +811,6 @@ func _layout_graph() -> void:
 	# colour so the replayed stretch reads as distinct from forward flow — and a faint band is laid behind
 	# the whole Start→body→End region so the looped stretch is legible at a glance.
 	var t_bands: int = Time.get_ticks_usec()
-	t_edges = t_bands - t_edges
 	_bands.clear()
 	# Whether the cached loop bodies still fit this graph, settled on the first band that needs it — most
 	# journeys have no loop at all.
@@ -754,49 +837,128 @@ func _layout_graph() -> void:
 		_add_aftercare_edges(nodes)
 	_canvas.set_bands(_bands)
 	_canvas.set_edges(_edges)
-	_resize_canvas_to_content(_graph_content_size(_node_ctrls))
-	if not _has_initial_center:
-		_has_initial_center = true
-		call_deferred("_center_initial_view")
-	# The canvas reports its own redraw cost (pan / zoom), summed once a second.
-	_canvas.set_perf_probe(PERF_PROBE and not map_mode)
-	if PERF_PROBE and not map_mode:
-		_print_layout_perf(
-			nodes.size(),
-			Time.get_ticks_usec() - t_start,
-			[t_warnings, t_state, t_nodes, t_handles, t_order, t_edges, t_bands],
-			[nodes_rebuilt, nodes_reused]
-		)
-	_perf_teardown_usec = 0
+	return t_bands
 
 
-# PERF_PROBE output: one line per editor layout. `sections` is [warnings, state, nodes, handles, order,
-# edges, loop bands] in microseconds — "nodes" covers frames, comments and node panels, "handles" the
-# out/aftercare handle pass, "order" putting rebuilt controls back in draw order. `node_counts` is
-# [rebuilt, reused] node controls. The teardown comes from the refresh() that queued this layout, and is
-# added to the total so the headline is what the author waited for. Teardown is only the queue_free pass —
-# the engine frees those controls at the end of the frame, which this cannot see.
+# Everything _build_edges_and_bands reads, hashed. Per node: its content hash (type, out-edges, loop_to,
+# aftercare link — and the rest of the node, which only makes this stricter) and the control its edges
+# attach to, as that control's rect — or, for a node folded into a collapsed group, the group's index and
+# its bar's rect, so members of one bar still dedupe onto one line. A node with no control (fogged, or
+# gone) is null. Then what colours and chips the lines: the traffic heatmap (editor only), the route recap,
+# the ± STATE marks and focus, and the shared inputs (map mode, the colour-blind palette). Hover and
+# selection only restyle aftercare links, which _restyle_aftercare_edges does in place on a kept list.
+func _edge_inputs_signature(nodes: Dictionary, shared_inputs: int) -> int:
+	var frame_index: Dictionary = {}
+	for fi: int in _frame_ctrls.size():
+		frame_index[_frame_ctrls[fi]] = fi
+	var ends: Array = []
+	for id: String in nodes:
+		var ctrl: Control = _edge_endpoint_ctrl(id)
+		if ctrl == null:
+			ends.append(null)
+		elif _node_ctrls.has(id):
+			ends.append([ctrl.position, ctrl.size])
+		else:
+			ends.append([frame_index.get(ctrl, -1), ctrl.position, ctrl.size])
+	return (
+		[
+			shared_inputs,
+			_layout_node_hashes,
+			ends,
+			{} if map_mode else _traffic,
+			_route_edges,
+			_state_marks,
+			_state_focus,
+		]
+		. hash()
+	)
+
+
+# Whether every ± STATE line chip of the kept edges is still on the canvas (a teardown frees them).
+func _line_chips_intact() -> bool:
+	for chip: Variant in _line_chip_ctrls:
+		if not is_instance_valid(chip):
+			return false
+		var ctrl: Control = chip
+		if ctrl.is_queued_for_deletion() or ctrl.get_parent() != _canvas:
+			return false
+	return true
+
+
+# Re-colours the aftercare links of a kept edge list for the current selection and hover, and redraws the
+# canvas only when one of them actually changed.
+func _restyle_aftercare_edges() -> void:
+	var restyled: bool = false
+	for e: Dictionary in _edges:
+		if not e.has("aftercare_from"):
+			continue
+		var color: Color = _aftercare_edge_color(str(e["aftercare_from"]), str(e["aftercare_to"]))
+		if color != (e["color"] as Color):
+			e["color"] = color
+			restyled = true
+	if restyled:
+		_canvas.queue_redraw()
+
+
+# The builder's warning signature asks for this layout's node hashes (see _layout_node_hashes) so the
+# graph is hashed once per layout rather than twice. Answers only while a layout of `model` — the very
+# same dictionary — is running; otherwise {} and the caller hashes for itself.
+func node_content_hashes_for(model: Dictionary) -> Dictionary:
+	if _layout_node_hashes_live and is_same(model, _graph_model):
+		return _layout_node_hashes
+	return {}
+
+
+# A graph node's content hashed in place: every key and value except NODE_HASH_IGNORED_KEYS, in the node's
+# own key order, so a key added to nodes later is in it without anyone listing it. Walks the values as deep
+# as Array.hash() does (data, out-edges), without copying the node first.
+static func node_content_hash(node: Variant) -> int:
+	if not (node is Dictionary):
+		return [node].hash()
+	var parts: Array = []
+	for key: Variant in node as Dictionary:
+		if key is String and NODE_HASH_IGNORED_KEYS.has(key):
+			continue
+		parts.append(key)
+		parts.append((node as Dictionary)[key])
+	return parts.hash()
+
+
+# PERF_PROBE output: one line per editor layout. `sections` is [hash, warnings, state, nodes, handles, order,
+# edges, loop bands] in microseconds — "hash" is the one content hash of every node the layout and the
+# warning signature share, "nodes" covers frames, comments and node panels, "handles" the
+# out/aftercare handle pass, "order" putting rebuilt controls back in draw order. `counts` is [node controls
+# rebuilt, reused, kept cards whose overlay was swapped, nodes whose handles moved]. `edges_kept` says the
+# edge list, bands and line chips were kept from the last layout (no canvas redraw for them). The teardown
+# comes from the refresh() that queued this layout, and is added to the total so the headline is what the
+# author waited for. Teardown is only the queue_free pass — the engine frees those controls at the end of
+# the frame, which this cannot see.
 func _print_layout_perf(
-	node_count: int, layout_usec: int, sections: Array, node_counts: Array
+	node_count: int, layout_usec: int, sections: Array, counts: Array, edges_kept: bool
 ) -> void:
 	var ms: Array = []
 	for usec: int in [_perf_teardown_usec] + sections:
 		ms.append(usec / 1000.0)
 	var values: Array = [node_count, _edges.size(), (layout_usec + _perf_teardown_usec) / 1000.0]
-	values.append_array(ms.slice(0, 4))  # teardown, warnings, state, nodes
-	values.append_array(node_counts)
-	values.append_array(ms.slice(4))  # handles, order, edges, loop bands
+	values.append_array(ms.slice(0, 5))  # teardown, hash, warnings, state, nodes
+	values.append_array(counts.slice(0, 3))  # rebuilt, reused, overlays re-applied
+	values.append(ms[5])  # handles
+	values.append(counts[3])  # handles moved
+	values.append_array(ms.slice(6, 8))  # order, edges
+	values.append("kept" if edges_kept else "rebuilt")
+	values.append(ms[8])  # loop bands
 	print(
 		(
-			"[builder-perf] layout %d nodes / %d edges: %.1f ms  (teardown %.1f · warnings %.1f · state %.1f · nodes %.1f [%d rebuilt, %d reused] · handles %.1f · order %.1f · edges %.1f · loop bands %.1f)"
+			"[builder-perf] layout %d nodes / %d edges: %.1f ms  (teardown %.1f · hash %.1f · warnings %.1f · state %.1f · nodes %.1f [%d rebuilt, %d reused, %d overlays re-applied] · handles %.1f [%d moved] · order %.1f · edges %.1f [%s] · loop bands %.1f)"
 			% values
 		)
 	)
 
 
-# What _build_graph_node lays over node `id` once _make_node has built it, as plain values so they can be
-# part of the node's signature: rendition ghosting (which also picks the input handler), the traffic chip,
-# the ± STATE chips or focus dimming, and route-recap dimming.
+# What is laid over node `id`'s card once _make_node has built it, as plain values: rendition ghosting
+# (which also picks the input handler, so it is part of the card's signature too), the traffic chip, the
+# ± STATE chips or focus dimming, and route-recap dimming. _apply_node_overlay puts it on a card and takes
+# the previous one off, so toggling an overlay rebuilds no card.
 func _node_overlay(id: String, node: Dictionary) -> Dictionary:
 	var overlay: Dictionary = {
 		"ghosted": _ghost_nodes.has(id),
@@ -817,8 +979,8 @@ func _node_overlay(id: String, node: Dictionary) -> Dictionary:
 	return overlay
 
 
-# Builds node `id`'s control and adds it to the canvas: the card from _make_node, its input wiring, then
-# `overlay` (from _node_overlay) on top.
+# Builds node `id`'s control and adds it to the canvas: the card from _make_node and its input wiring.
+# The caller puts the overlay on it afterwards (_apply_node_overlay), exactly as on a kept card.
 func _build_graph_node(
 	id: String, node: Dictionary, disp: Dictionary, is_terminal: bool, overlay: Dictionary
 ) -> Control:
@@ -838,49 +1000,91 @@ func _build_graph_node(
 		ctrl.mouse_entered.connect(_set_hovered_node.bind(id))
 		ctrl.mouse_exited.connect(_clear_hovered_node.bind(id))
 	_canvas.add_child(ctrl)
-	if ghosted:
-		ctrl.modulate = Color(1, 1, 1, 0.4)  # rendition parent node — ghosted (read-only)
+	return ctrl
+
+
+# Puts `overlay` (from _node_overlay) on node control `ctrl`: takes off the chips the previous overlay added,
+# sets the card's opacity, and adds this overlay's traffic chip and ± STATE chips — in that order, after the
+# card's own children, as a freshly built card gets them. Nothing is done when the control already wears
+# exactly this overlay. Returns whether anything was (re)applied.
+func _apply_node_overlay(ctrl: Control, overlay: Dictionary, shared_inputs: int) -> bool:
+	# The chips' colours follow the colour-blind palette, which shared_inputs carries.
+	var signature: int = [shared_inputs, overlay].hash()
+	if (
+		ctrl.has_meta(OVERLAY_SIGNATURE_META)
+		and int(ctrl.get_meta(OVERLAY_SIGNATURE_META)) == signature
+	):
+		return false
+	# Only the chips this function added: the card's own children (content, marker badges) stay.
+	for chip: Variant in ctrl.get_meta(OVERLAY_CHIPS_META, []) as Array:
+		if is_instance_valid(chip):
+			ctrl.remove_child(chip)
+			(chip as Node).queue_free()
+	# The card is a container: chips can widen or heighten it (the traffic chip asks for the full node width
+	# on top of the border), and a container never shrinks back by itself. Back to the size _make_node gives
+	# a fresh card, so the chips below grow it exactly as they grow a new one.
+	ctrl.size = Vector2(NODE_WIDTH, NODE_HEIGHT)
+	ctrl.modulate = Color(1, 1, 1, overlay_alpha(overlay))
+	var chips: Array = []
 	if overlay["traffic_shown"]:
-		_attach_traffic_chip(ctrl, float(overlay["traffic_pct"]))
+		chips.append(_attach_traffic_chip(ctrl, float(overlay["traffic_pct"])))
 	var marks: Array = overlay["state_marks"]
 	if not marks.is_empty():
-		_attach_state_chips(ctrl, marks)
-	elif overlay["focus_dimmed"]:
-		ctrl.modulate = Color(1, 1, 1, 0.3)
-	# Route recap: everything the run didn't visit is ghosted.
-	if overlay["route_dimmed"]:
-		ctrl.modulate = Color(1, 1, 1, 0.35)
-	return ctrl
+		chips.append(_attach_state_chips(ctrl, marks))
+	ctrl.set_meta(OVERLAY_SIGNATURE_META, signature)
+	ctrl.set_meta(OVERLAY_CHIPS_META, chips)
+	return true
+
+
+# A node card's opacity under `overlay`. One value, with the precedence the overlays have always had:
+# route-recap dimming (0.35) over ± STATE focus dimming (0.3, only for a card with no chips of its own) over
+# rendition ghosting (0.4); fully opaque otherwise.
+static func overlay_alpha(overlay: Dictionary) -> float:
+	if bool(overlay.get("route_dimmed", false)):
+		return 0.35
+	if (
+		bool(overlay.get("focus_dimmed", false))
+		and (overlay.get("state_marks", []) as Array).is_empty()
+	):
+		return 0.3
+	if bool(overlay.get("ghosted", false)):
+		return 0.4
+	return 1.0
 
 
 # Gives node `id` its out-handles and aftercare handle: the previous layout's (`previous`, its
 # _node_handles entry) moved to follow the node when they were built from the same inputs, else new ones.
-# Records them in _node_handles, and the aftercare handle in _aftercare_handles.
+# Records them in _node_handles, and the aftercare handle in _aftercare_handles. Returns whether any handle
+# was built or moved; kept handles of a node that did not move are left exactly where they are.
 func _place_node_handles(
 	id: String, node: Dictionary, node_pos: Vector2, previous: Dictionary, shared_inputs: int
-) -> void:
+) -> bool:
 	# Everything _add_out_handles, _add_aftercare_handle and _make_handle read besides the position: the
-	# node's type and out-edges (a ghosted base node offers only open or anchored choices, or none), whether
+	# node's type and out-edges (a ghosted base node offers only open or anchored choices, or none) — taken
+	# from the node's content hash, which covers both and more — the id the handles are bound to, whether
 	# it is ghosted, and whether it sits in an aftercare sequence (no aftercare handle there).
 	var signature: int = (
 		[
 			shared_inputs,
 			id,
-			node.get("type", ""),
-			node.get("out", []),
+			# Not .get(id, default): GDScript would hash the node for the default every time.
+			_layout_node_hashes[id] if _layout_node_hashes.has(id) else node_content_hash(node),
 			_ghost_nodes.has(id),
 			_aftercare_set.has(id),
 		]
 		. hash()
 	)
 	if _handles_reusable(previous, signature):
-		for handle: Control in previous["handles"]:
-			handle.position = node_pos + (handle.get_meta(HANDLE_OFFSET_META) as Vector2)
+		var moved: bool = previous.get("node_pos") != node_pos
+		if moved:
+			for handle: Control in previous["handles"]:
+				handle.position = node_pos + (handle.get_meta(HANDLE_OFFSET_META) as Vector2)
+			previous["node_pos"] = node_pos
 		if previous["aftercare"] != null:
 			_aftercare_handles[id] = previous["aftercare"]
 			_update_aftercare_handle(id)  # selection, hover or the link itself may have changed since
 		_node_handles[id] = previous
-		return
+		return moved
 	if _hovered_aftercare_handle == id:
 		_hovered_aftercare_handle = ""  # its handle is being replaced and won't report the mouse leaving
 	var handles: Array = _add_out_handles(id, node, node_pos)
@@ -889,7 +1093,10 @@ func _place_node_handles(
 		handles.append(aftercare)
 	for handle: Control in handles:
 		handle.set_meta(HANDLE_OFFSET_META, handle.position - node_pos)
-	_node_handles[id] = {"signature": signature, "handles": handles, "aftercare": aftercare}
+	_node_handles[id] = {
+		"signature": signature, "handles": handles, "aftercare": aftercare, "node_pos": node_pos
+	}
+	return true
 
 
 # Whether a node's previous handles (its _node_handles entry) can stay: reuse is on, they were built from
@@ -926,12 +1133,19 @@ func _frame_size(group: Dictionary) -> Vector2:
 
 
 # Tree-item shape _make_node expects, built from a graph node (type at top level; a fork's
-# sublabel reads paths.size(), which maps to its out-edge count).
-func _graph_display_item(n: Dictionary) -> Dictionary:
+# sublabel reads paths.size(), which maps to its out-edge count). `badges` is the layout's author-only
+# [warning, is_start, is_finish, type_ordinal], or [] on the player map, which shows none of them. Built
+# only when a card is (re)built — whether one is needed is decided from the node's content hash.
+func _graph_display_item(n: Dictionary, badges: Array = []) -> Dictionary:
 	var d: Dictionary = (n.get("data", {}) as Dictionary).duplicate()
 	d["type"] = n.get("type", "round")
 	if d["type"] == "fork":
 		d["paths"] = n.get("out", [])
+	if not badges.is_empty():
+		d["warning"] = badges[0]
+		d["is_start"] = badges[1]
+		d["is_finish"] = badges[2]
+		d["type_ordinal"] = badges[3]
 	return d
 
 
@@ -1218,8 +1432,8 @@ func _clear_hovered_aftercare_handle(node_id: String) -> void:
 
 # Re-applies hover focus for just the nodes whose hover state changed (`ids`): their handles, and the
 # aftercare links touching them. Hover changes far too often to rebuild the canvas for — or even to walk
-# it — so this only redraws when one of those nodes actually has a link to restyle. Selection changes
-# relayout anyway, which restyles everything from scratch.
+# it — so this only redraws when one of those nodes has a link whose colour changed. Selection changes
+# relayout anyway, which restyles the links (_restyle_aftercare_edges on a kept edge list).
 func _refresh_aftercare_focus(ids: Array) -> void:
 	var restyled: bool = false
 	for id: String in ids:
@@ -1227,8 +1441,14 @@ func _refresh_aftercare_focus(ids: Array) -> void:
 			continue
 		_update_aftercare_handle(id)
 		for e: Dictionary in _aftercare_edges_of.get(id, []):
-			e["color"] = _aftercare_edge_color(str(e["aftercare_from"]), str(e["aftercare_to"]))
-			restyled = true
+			var color: Color = _aftercare_edge_color(
+				str(e["aftercare_from"]), str(e["aftercare_to"])
+			)
+			# Only a colour that actually changed is worth a redraw: hovering a selected round, or the
+			# card a click just rebuilt under a still mouse, lights nothing that was not already lit.
+			if color != (e["color"] as Color):
+				e["color"] = color
+				restyled = true
 	if restyled:
 		_canvas.queue_redraw()
 
@@ -1578,8 +1798,8 @@ func _measure_items_width(items: Array) -> float:
 
 # is_terminal: true when this node ends the run (no path leads beyond it).
 # A node's control is rebuilt only when its signature in _layout_graph changes. That signature covers the
-# whole display item, is_terminal, whether the node is selected, map_mode, the colour mode and the mini-game
-# lookup. Anything else this function or its helpers come to read must be added to it, or an edit to it
+# whole display item (through the node's content hash and the badges), is_terminal, whether the node is
+# selected, map_mode, the colour mode and the mini-game lookup. Anything else this function or its helpers come to read must be added to it, or an edit to it
 # will not show until something else about the node changes.
 func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 	var item_type: String = item.get("type", "round")
@@ -2312,8 +2532,9 @@ func _traffic_color(pct: float) -> Color:
 	return mid.lerp(hot, (t - 0.5) * 2.0)
 
 
-# A small "N%" chip floated above a node's top-right corner (editor heatmap only).
-func _attach_traffic_chip(ctrl: Control, pct: float) -> void:
+# A small "N%" chip floated above a node's top-right corner (editor heatmap only). Returns the chip, so the
+# overlay can take it off again.
+func _attach_traffic_chip(ctrl: Control, pct: float) -> Control:
 	var chip: Label = Label.new()
 	chip.text = ("%.1f%%" if pct > 0.0 and pct < 1.0 else "%.0f%%") % pct
 	chip.custom_minimum_size = Vector2(NODE_WIDTH, 0)
@@ -2323,6 +2544,7 @@ func _attach_traffic_chip(ctrl: Control, pct: float) -> void:
 	chip.add_theme_font_size_override("font_size", 10)
 	chip.add_theme_color_override("font_color", _traffic_color(pct))
 	ctrl.add_child(chip)
+	return chip
 
 
 # ── ± STATE overlay ──────────────────────────────────────────────────────────
@@ -2398,8 +2620,8 @@ func _make_state_chip(mark: Dictionary) -> Control:
 
 
 # A node's chips, wrapped in rows under its card. Children of the card, so they move with a drag and
-# fade with it.
-func _attach_state_chips(ctrl: Control, marks: Array) -> void:
+# fade with it. Returns the row container, so the overlay can take it off again.
+func _attach_state_chips(ctrl: Control, marks: Array) -> Control:
 	var flow: HFlowContainer = HFlowContainer.new()
 	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	flow.add_theme_constant_override("h_separation", 3)
@@ -2409,6 +2631,7 @@ func _attach_state_chips(ctrl: Control, marks: Array) -> void:
 	for mark: Dictionary in marks:
 		flow.add_child(_make_state_chip(mark))
 	ctrl.add_child(flow)
+	return flow
 
 
 # A fork choice's chips, stacked on the middle of its line.

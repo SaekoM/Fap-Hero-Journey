@@ -276,6 +276,208 @@ func test_the_cull_rect_covers_a_node_dragged_far_outside_it() -> void:
 	assert_bool(_encloses_ctrl(_cull_content_rect(view), dragged)).is_true()
 
 
+# ── Overlays on kept cards ───────────────────────────────────────────────────
+# Traffic, ± STATE and route recap are put on and taken off a kept card in place. Whatever was toggled, a
+# card must end up looking exactly like one a fresh view builds with the same overlay from the start.
+
+# What the view's state provider answers ({marks, focus}); tests edit it to show ± STATE.
+var _state: Dictionary = {}
+
+
+func _state_view(graph: Dictionary) -> GraphView:
+	var view: GraphView = await _view(graph)
+	_state = {}
+	var state_source: Callable = func() -> Dictionary: return _state
+	view.state_provider = state_source
+	view.refresh()
+	await _settle()
+	return view
+
+
+func _mark(kind: String, name: String, text: String) -> Dictionary:
+	return {"kind": kind, "name": name, "tone": "up", "text": text}
+
+
+func _marks() -> Dictionary:
+	return {
+		"nodes": {"a": [_mark("counter", "belt", "+1 belt")], "c": [_mark("flag", "key", "⚑ key")]},
+		"edges": {},
+	}
+
+
+func _traffic() -> Dictionary:
+	return {"nodes": {"a": 100.0, "b": 0.5, "c": 40.0}, "edges": {"a:0": 100.0, "b:0": 40.0}}
+
+
+# A card as it looks: its opacity, and every descendant's class and label text in tree order.
+func _describe(ctrl: Control) -> Array:
+	var out: Array = [ctrl.modulate]
+	var stack: Array = [ctrl]
+	while not stack.is_empty():
+		var n: Node = stack.pop_front()
+		for child: Node in n.get_children():
+			if child.is_queued_for_deletion():
+				continue
+			out.append(child.get_class())
+			if child is Label:
+				out.append((child as Label).text)
+			stack.append(child)
+	return out
+
+
+# A view laid out from scratch with these overlays already set — the reference a toggled view must match.
+func _fresh_view(
+	graph: Dictionary, traffic: Dictionary, state: Dictionary, trail: Array
+) -> GraphView:
+	var view: GraphView = auto_free(GraphViewScene.instantiate())
+	add_child(view)
+	var no_warnings: Callable = func() -> Dictionary: return {}
+	var state_source: Callable = func() -> Dictionary: return state
+	view.warning_provider = no_warnings
+	view.state_provider = state_source
+	view.set_graph(graph)
+	view.set_route(trail)
+	view.set_traffic(traffic)
+	await _settle()
+	return view
+
+
+func _assert_cards_match(view: GraphView, fresh: GraphView) -> void:
+	for id: String in fresh._node_ctrls:
+		assert_array(_describe(view._node_ctrls[id])).is_equal(_describe(fresh._node_ctrls[id]))
+
+
+func test_toggling_traffic_rebuilds_no_card_and_matches_a_fresh_build() -> void:
+	if not GraphView.REUSE_NODE_CONTROLS:
+		return
+	var graph: Dictionary = _graph()
+	var view: GraphView = await _state_view(graph)
+	var before: Dictionary = _ctrls(view)
+	view.set_traffic(_traffic())
+	await _settle()
+	for id: String in before:
+		assert_bool(is_same(view._node_ctrls[id], before[id])).is_true()
+	_assert_cards_match(view, await _fresh_view(graph, _traffic(), {}, []))
+	view.set_traffic({})
+	await _settle()
+	for id: String in before:
+		assert_bool(is_same(view._node_ctrls[id], before[id])).is_true()
+	_assert_cards_match(view, await _fresh_view(graph, {}, {}, []))
+
+
+func test_state_marks_and_focus_rebuild_no_card_and_match_a_fresh_build() -> void:
+	if not GraphView.REUSE_NODE_CONTROLS:
+		return
+	var graph: Dictionary = _graph()
+	var view: GraphView = await _state_view(graph)
+	var before: Dictionary = _ctrls(view)
+	_state = {"marks": _marks(), "focus": ""}
+	view.refresh()
+	await _settle()
+	_assert_cards_match(view, await _fresh_view(graph, {}, _state.duplicate(true), []))
+	# Focus on one counter: "a" keeps its chip, "b" and "c" dim (c's flag chip is filtered out).
+	_state = {"marks": _marks(), "focus": JourneyData.state_focus_key("counter", "belt")}
+	view.refresh()
+	await _settle()
+	_assert_cards_match(view, await _fresh_view(graph, {}, _state.duplicate(true), []))
+	assert_float((view._node_ctrls["b"] as Control).modulate.a).is_equal_approx(0.3, 0.001)
+	_state = {}
+	view.refresh()
+	await _settle()
+	_assert_cards_match(view, await _fresh_view(graph, {}, {}, []))
+	for id: String in before:
+		assert_bool(is_same(view._node_ctrls[id], before[id])).is_true()
+
+
+func test_route_and_traffic_together_rebuild_no_card_and_match_a_fresh_build() -> void:
+	if not GraphView.REUSE_NODE_CONTROLS:
+		return
+	var graph: Dictionary = _graph()
+	var view: GraphView = await _state_view(graph)
+	var before: Dictionary = _ctrls(view)
+	view.set_route(["a", "b"])
+	view.set_traffic(_traffic())
+	await _settle()
+	_assert_cards_match(view, await _fresh_view(graph, _traffic(), {}, ["a", "b"]))
+	assert_float((view._node_ctrls["c"] as Control).modulate.a).is_equal_approx(0.35, 0.001)
+	view.set_route([])
+	await _settle()
+	_assert_cards_match(view, await _fresh_view(graph, _traffic(), {}, []))
+	for id: String in before:
+		assert_bool(is_same(view._node_ctrls[id], before[id])).is_true()
+
+
+# The opacity precedence the overlays have always had, in every combination.
+func test_overlay_alpha_precedence() -> void:
+	for ghosted: bool in [false, true]:
+		for focus_dimmed: bool in [false, true]:
+			for has_marks: bool in [false, true]:
+				for route_dimmed: bool in [false, true]:
+					var overlay: Dictionary = {
+						"ghosted": ghosted,
+						"focus_dimmed": focus_dimmed,
+						"state_marks": [_mark("flag", "k", "⚑ k")] if has_marks else [],
+						"route_dimmed": route_dimmed,
+					}
+					# The old build order: ghost, then focus (only without chips), then route — last wins.
+					var expected: float = 1.0
+					if ghosted:
+						expected = 0.4
+					if focus_dimmed and not has_marks:
+						expected = 0.3
+					if route_dimmed:
+						expected = 0.35
+					assert_float(GraphView.overlay_alpha(overlay)).is_equal_approx(expected, 0.0001)
+
+
+# ── Edge list reuse ──────────────────────────────────────────────────────────
+
+
+func test_an_unchanged_layout_keeps_the_edge_list() -> void:
+	if not GraphView.REUSE_NODE_CONTROLS:
+		return
+	var view: GraphView = await _view(_graph())
+	var before: Array = view._edges.duplicate()  # the same edge dicts, by reference
+	view.select_graph_node("a")  # rebuilds a card, moves nothing
+	await _settle()
+	assert_int(view._edges.size()).is_equal(before.size())
+	for i: int in before.size():
+		assert_bool(is_same(view._edges[i], before[i])).is_true()
+
+
+func test_a_move_or_an_edge_change_rebuilds_the_edge_list() -> void:
+	if not GraphView.REUSE_NODE_CONTROLS:
+		return
+	var graph: Dictionary = _graph()
+	var view: GraphView = await _view(graph)
+	var before: Array = view._edges.duplicate()
+	(graph["nodes"]["b"] as Dictionary)["pos"] = Vector2(300, 120)  # as a drag release leaves it
+	view.refresh()
+	await _settle()
+	assert_bool(is_same(view._edges[0], before[0])).is_false()
+	var after_move: Array = view._edges.duplicate()
+	(graph["nodes"]["c"] as Dictionary)["out"] = [{"to": "a"}]
+	view.refresh()
+	await _settle()
+	assert_int(view._edges.size()).is_equal(after_move.size() + 1)
+	assert_bool(is_same(view._edges[0], after_move[0])).is_false()
+
+
+# A kept edge list is exactly what a fresh view draws for the same graph.
+func test_a_kept_edge_list_matches_a_fresh_build() -> void:
+	if not GraphView.REUSE_NODE_CONTROLS:
+		return
+	var graph: Dictionary = _graph()
+	var view: GraphView = await _view(graph)
+	view.select_graph_node("b")
+	await _settle()
+	var fresh: GraphView = await _fresh_view(graph, {}, {}, [])
+	assert_int(view._edges.size()).is_equal(fresh._edges.size())
+	for i: int in fresh._edges.size():
+		assert_array(Array(view._edges[i]["points"])).is_equal(Array(fresh._edges[i]["points"]))
+		assert_that(view._edges[i]["color"]).is_equal(fresh._edges[i]["color"])
+
+
 # Every canvas child a full rebuild of this little graph makes: three node panels and each round's
 # out-handle and aftercare handle (no frames, comments or chips here).
 func _child_count_after_rebuild(view: GraphView) -> int:

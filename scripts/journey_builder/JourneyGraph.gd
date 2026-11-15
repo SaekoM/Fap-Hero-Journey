@@ -473,17 +473,39 @@ static func _find_cycle_nodes(graph: Dictionary) -> Dictionary:
 	return found
 
 
+# Iterative on purpose. GDScript's call stack holds 1024 frames, and a recursive walk needs one frame per
+# node on the current path, so a long mostly-linear journey (1,000+ nodes) overflowed it. The explicit
+# stack below visits nodes and edges in exactly the order the recursion did, so `found` is filled in the
+# same order and validate_graph reports cycles in the same order as before.
 static func _cycle_dfs(graph: Dictionary, id: String, color: Dictionary, found: Dictionary) -> void:
+	var nodes: Dictionary = graph.get("nodes", {})
+	# One entry per node on the current DFS path: its id, its out-edges and the next edge to look at.
+	var path_ids: Array[String] = [id]
+	var path_edges: Array[Array] = [out_edges(graph, id)]
+	var path_next_edge: Array[int] = [0]
 	color[id] = 1
-	for e: Dictionary in out_edges(graph, id):
-		var to: String = str(e.get("to", ""))
-		if to == "" or not (graph.get("nodes", {}) as Dictionary).has(to):
+	while not path_ids.is_empty():
+		var top: int = path_ids.size() - 1
+		var edges: Array = path_edges[top]
+		var edge_index: int = path_next_edge[top]
+		if edge_index >= edges.size():
+			color[path_ids[top]] = 2  # every edge explored → finished, off the stack
+			path_ids.pop_back()
+			path_edges.pop_back()
+			path_next_edge.pop_back()
+			continue
+		path_next_edge[top] = edge_index + 1
+		var edge: Dictionary = edges[edge_index]
+		var to: String = str(edge.get("to", ""))
+		if to == "" or not nodes.has(to):
 			continue
 		if color.get(to, 0) == 1:
 			found[to] = true  # back-edge onto a node still on the stack → cycle
 		elif not color.has(to):
-			_cycle_dfs(graph, to, color, found)
-	color[id] = 2
+			color[to] = 1
+			path_ids.append(to)
+			path_edges.append(out_edges(graph, to))
+			path_next_edge.append(0)
 
 
 # Longest count of `round` nodes along any path from `from_id` to an end (inclusive of
@@ -495,22 +517,17 @@ static func longest_round_path(graph: Dictionary, from_id: String) -> int:
 
 # `memo` caches results; `seen` guards against a malformed (non-DAG) input so a stray
 # back-edge can't spin forever. Both are owned by the public entry point above.
+# Counting rounds is counting the nodes of one set (every round), so this is _max_nodes_on_path with
+# that set: the same walk, and the same answer on cyclic input too.
 static func _longest_round_path(
 	graph: Dictionary, from_id: String, memo: Dictionary, seen: Dictionary
 ) -> int:
-	if from_id == "" or seen.has(from_id):
-		return 0
-	if memo.has(from_id):
-		return memo[from_id]
-	seen[from_id] = true
-	var here: int = 1 if (node(graph, from_id) as Dictionary).get("type", "") == "round" else 0
-	var best_rest: int = 0
-	for e: Dictionary in out_edges(graph, from_id):
-		best_rest = maxi(best_rest, _longest_round_path(graph, str(e.get("to", "")), memo, seen))
-	seen.erase(from_id)
-	var total: int = here + best_rest
-	memo[from_id] = total
-	return total
+	var round_ids: Dictionary = {}
+	var nodes: Dictionary = graph.get("nodes", {})
+	for id: String in nodes:
+		if (nodes[id] as Dictionary).get("type", "") == "round":
+			round_ids[id] = true
+	return _max_nodes_on_path(graph, from_id, round_ids, memo, seen)
 
 
 # Max number of nodes from the `targets` set ({id: true}) on any single path from `from_id` to a leaf.
@@ -521,6 +538,13 @@ static func max_nodes_on_path(graph: Dictionary, from_id: String, targets: Dicti
 	return _max_nodes_on_path(graph, from_id, targets, {}, {})
 
 
+# Iterative for the same reason as _cycle_dfs: a recursive walk needs one GDScript frame per node on the
+# path and overflowed the 1024-frame stack on a 1,000+ node journey (the catalogue's total-rounds count
+# runs this on every graph journey). It is the memoised recursion unrolled onto an explicit stack: a node
+# is entered (put in `seen`) when first reached, a target that is "" or already on the path counts 0,
+# a memoised one counts its memo, and a node is finished (memoised, taken off `seen`) once all its
+# out-edges are counted. Same visiting order, so `memo` and `seen` evolve exactly as they did — which is
+# what makes the answer on a malformed cyclic graph match the recursive version, not just terminate.
 static func _max_nodes_on_path(
 	graph: Dictionary, from_id: String, targets: Dictionary, memo: Dictionary, seen: Dictionary
 ) -> int:
@@ -528,17 +552,44 @@ static func _max_nodes_on_path(
 		return 0
 	if memo.has(from_id):
 		return memo[from_id]
+	# One entry per node on the current walk: its id, out-edges, next edge to count and best tail so far.
+	var path_ids: Array[String] = [from_id]
+	var path_edges: Array[Array] = [out_edges(graph, from_id)]
+	var path_next_edge: Array[int] = [0]
+	var path_best_rest: Array[int] = [0]
 	seen[from_id] = true
-	var here: int = 1 if targets.has(from_id) else 0
-	var best_rest: int = 0
-	for e: Dictionary in out_edges(graph, from_id):
-		best_rest = maxi(
-			best_rest, _max_nodes_on_path(graph, str(e.get("to", "")), targets, memo, seen)
-		)
-	seen.erase(from_id)
-	var total: int = here + best_rest
-	memo[from_id] = total
-	return total
+	var total: int = 0
+	while not path_ids.is_empty():
+		var top: int = path_ids.size() - 1
+		var edges: Array = path_edges[top]
+		var edge_index: int = path_next_edge[top]
+		if edge_index < edges.size():
+			path_next_edge[top] = edge_index + 1
+			var edge: Dictionary = edges[edge_index]
+			var to: String = str(edge.get("to", ""))
+			if to == "" or seen.has(to):
+				continue  # an end, or a back-edge onto the walk: counts 0, so the best tail is unchanged
+			if memo.has(to):
+				path_best_rest[top] = maxi(path_best_rest[top], int(memo[to]))
+				continue
+			seen[to] = true
+			path_ids.append(to)
+			path_edges.append(out_edges(graph, to))
+			path_next_edge.append(0)
+			path_best_rest.append(0)
+			continue
+		# Every out-edge counted: this node's total is final.
+		var id: String = path_ids[top]
+		total = (1 if targets.has(id) else 0) + path_best_rest[top]
+		seen.erase(id)
+		memo[id] = total
+		path_ids.pop_back()
+		path_edges.pop_back()
+		path_next_edge.pop_back()
+		path_best_rest.pop_back()
+		if top > 0:
+			path_best_rest[top - 1] = maxi(path_best_rest[top - 1], total)
+	return total  # the last node finished is `from_id`
 
 
 # ── Serialization (graph ↔ journey.json) ─────────────────────────────────────
