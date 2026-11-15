@@ -4674,10 +4674,23 @@ static func segments_identity(segments: Array) -> String:
 	return "edl:" + ",".join(parts)
 
 
+# read_funscript_stats memo: path -> {mtime, stats}. The builder's live badges ask for the same scripts
+# on every canvas layout, and each ask used to open and JSON-parse the whole file. Keyed on the file's
+# modified time, so a script edited or replaced on disk is read again. Bounded only so a session that
+# scans a very large library cannot grow it forever — past the cap it simply starts over.
+static var _funscript_stats_memo: Dictionary = {}
+const FUNSCRIPT_STATS_MEMO_MAX: int = 4096
+
+
 static func read_funscript_stats(path: String) -> Dictionary:
 	var result: Dictionary = {"count": 0, "length_ms": 0}
 	if path == "" or not FileAccess.file_exists(path):
 		return result
+	var mtime: int = FileAccess.get_modified_time(path)
+	var memo: Variant = _funscript_stats_memo.get(path)
+	if memo != null and int((memo as Dictionary)["mtime"]) == mtime:
+		# A copy, so a caller that edits its result cannot change what the next caller is told.
+		return ((memo as Dictionary)["stats"] as Dictionary).duplicate()
 	var f: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return result
@@ -4688,6 +4701,9 @@ static func read_funscript_stats(path: String) -> Dictionary:
 		if not actions.is_empty():
 			result["length_ms"] = int(actions[-1].get("at", 0))
 	f.close()
+	if _funscript_stats_memo.size() >= FUNSCRIPT_STATS_MEMO_MAX:
+		_funscript_stats_memo.clear()
+	_funscript_stats_memo[path] = {"mtime": mtime, "stats": result.duplicate()}
 	return result
 
 

@@ -20,13 +20,27 @@ var bands: Array = []
 var backdrops: Array = []
 
 
+func _init() -> void:
+	# Connected here rather than in _ready so the children GraphView adds before this enters the tree are
+	# seen too: they enter it with us, and child_entered_tree fires for each.
+	child_entered_tree.connect(_on_child_entered_tree)
+	child_exiting_tree.connect(_on_child_exiting_tree)
+	resized.connect(_on_own_size_changed)
+
+
+func _ready() -> void:
+	_mark_cull_rect_stale()
+
+
 func set_edges(e: Array) -> void:
 	edges = e
+	_mark_cull_rect_stale()
 	queue_redraw()
 
 
 func set_bands(b: Array) -> void:
 	bands = b
+	_mark_cull_rect_stale()
 	queue_redraw()
 
 
@@ -34,25 +48,98 @@ func set_bands(b: Array) -> void:
 # positions — so alignment holds at any pan/zoom.
 func set_backdrops(list: Array) -> void:
 	backdrops = list
+	_mark_cull_rect_stale()
 	queue_redraw()
 
 
-# Slack added around the drawn extent so a cull rect computed one frame is still right the next, while
-# a drag is carrying something outward.
-const CULL_MARGIN: float = 512.0
-
-
+# ── Cull rect ────────────────────────────────────────────────────────────────
+#
 # Godot culls a CanvasItem by its own rect, and this one deliberately draws outside it: node positions
 # run NEGATIVE (the tree layout centres on x = 0) and a hand-placed node can sit thousands of pixels
 # past the far edge. Once the drawn area no longer overlapped the rect the WHOLE item was culled, so
 # every edge vanished at once at particular pan/zoom combinations while the node cards stayed — they
 # are separate items with rects of their own. A custom cull rect covering what we actually draw fixes
-# it for good, and recomputing it per redraw means a drag that carries a node out of the old extent is
-# covered without the parent having to notice.
-func _update_cull_rect() -> void:
+# it for good.
+#
+# It used to be recomputed on every draw, and GraphView redrew on every pan/zoom step, so panning walked
+# every child and every edge point each frame. Now it is kept between draws and only follows what it
+# covers:
+#   - edges, bands or backdrops replaced (set_*): marked stale, rebuilt from scratch once this frame;
+#   - a child added, or a child moved or resized (live node / comment / frame drags, frame resizes, a
+#     layout re-placing kept controls, a panel sizing itself after it enters): the rect GROWS to cover
+#     that child, at once and without a walk. It never shrinks between rebuilds — too big only costs
+#     culling efficiency, too small is the every-edge-vanishes bug — and the next layout's set_edges
+#     rebuilds it tight;
+#   - this control resized (GraphView grows it to fit the content): grows the same way.
+# A pan or zoom changes none of that — it is our own transform, which the rect is not expressed in.
+
+# Slack added around the drawn extent, so an edge sticking a little past what was measured (a drag that
+# carries a node out while its edges still run to the old place) is never on the wrong side of it.
+const CULL_MARGIN: float = 512.0
+# Each child's item_rect_changed connection, kept on the child so the same Callable disconnects it.
+const CULL_WATCH_META: StringName = &"cull_rect_watch"
+
+var _content_rect: Rect2 = Rect2()  # what we draw and hold, before CULL_MARGIN
+var _cull_rect_stale: bool = false  # set_* replaced what is drawn: walk everything again
+var _cull_rect_push_queued: bool = false  # a deferred _flush_cull_rect is on its way
+
+# PERF_PROBE (GraphView switches it on for the editor only): canvas redraws counted and timed, one
+# summary line a second while they are happening, so pan / zoom cost shows without a line per frame.
+var _perf_probe: bool = false
+var _perf_draws: int = 0
+var _perf_draw_usec: int = 0
+var _perf_worst_usec: int = 0
+var _perf_rect_rebuilds: int = 0
+var _perf_window_open: bool = false
+
+
+func set_perf_probe(enabled: bool) -> void:
+	_perf_probe = enabled
+
+
+func _mark_cull_rect_stale() -> void:
+	_cull_rect_stale = true
+	_queue_cull_rect_flush()
+
+
+func _queue_cull_rect_flush() -> void:
+	if _cull_rect_push_queued:
+		return
+	_cull_rect_push_queued = true
+	_flush_cull_rect.call_deferred()
+
+
+# Grows the content rect to cover `rect` (canvas-local). Nothing to do when a full rebuild is already on
+# its way (it will see the child itself) or the rect already covers it — the common case for a layout
+# putting kept controls back where they were.
+func _grow_cull_rect(rect: Rect2) -> void:
+	if _cull_rect_stale or _content_rect.encloses(rect):
+		return
+	_content_rect = _content_rect.merge(rect)
+	_queue_cull_rect_flush()
+
+
+# Rebuilds the rect if it is stale and hands it to the renderer. Runs deferred — before the frame is
+# drawn — and from _draw, so a redraw never goes out with an out-of-date rect.
+func _flush_cull_rect() -> void:
+	if not _cull_rect_push_queued:
+		return  # _draw already flushed what this was queued for
+	_cull_rect_push_queued = false
+	if _cull_rect_stale:
+		_rebuild_content_rect()
+	RenderingServer.canvas_item_set_custom_rect(
+		get_canvas_item(), true, _content_rect.grow(CULL_MARGIN)
+	)
+
+
+func _rebuild_content_rect() -> void:
+	_cull_rect_stale = false
+	if _perf_probe:
+		_perf_rect_rebuilds += 1
+		_open_perf_window()
 	var r: Rect2 = Rect2(Vector2.ZERO, size)
 	for c: Node in get_children():
-		if c is Control:
+		if c is Control and not c.is_queued_for_deletion():  # a freed control is gone before it draws
 			r = r.merge(Rect2((c as Control).position, (c as Control).size))
 	for e: Dictionary in edges:
 		for pt: Vector2 in e.get("points", PackedVector2Array()) as PackedVector2Array:
@@ -68,11 +155,56 @@ func _update_cull_rect() -> void:
 		var reach: float = drawn.length() * 0.5
 		var centre: Vector2 = (bd.get("offset", Vector2.ZERO) as Vector2) + drawn * 0.5
 		r = r.merge(Rect2(centre - Vector2(reach, reach), Vector2(reach, reach) * 2.0))
-	RenderingServer.canvas_item_set_custom_rect(get_canvas_item(), true, r.grow(CULL_MARGIN))
+	_content_rect = r
+
+
+func _on_child_entered_tree(child: Node) -> void:
+	if not (child is Control):
+		return
+	var ctrl: Control = child
+	if not ctrl.has_meta(CULL_WATCH_META):
+		var watch: Callable = _on_child_rect_changed.bind(ctrl)
+		ctrl.set_meta(CULL_WATCH_META, watch)
+		ctrl.item_rect_changed.connect(watch)
+	_grow_cull_rect(Rect2(ctrl.position, ctrl.size))
+
+
+# A leaving child stops being watched. The rect is left as it is (too big is safe); the layout that
+# removed the child rebuilds it anyway.
+func _on_child_exiting_tree(child: Node) -> void:
+	if not child.has_meta(CULL_WATCH_META):
+		return
+	var watch: Callable = child.get_meta(CULL_WATCH_META)
+	var ctrl: Control = child as Control
+	if ctrl != null and ctrl.item_rect_changed.is_connected(watch):
+		ctrl.item_rect_changed.disconnect(watch)
+	child.remove_meta(CULL_WATCH_META)
+
+
+func _on_child_rect_changed(ctrl: Control) -> void:
+	_grow_cull_rect(Rect2(ctrl.position, ctrl.size))
+
+
+func _on_own_size_changed() -> void:
+	_grow_cull_rect(Rect2(Vector2.ZERO, size))
+
+
+# ── Drawing ──────────────────────────────────────────────────────────────────
 
 
 func _draw() -> void:
-	_update_cull_rect()
+	var draw_start: int = Time.get_ticks_usec() if _perf_probe else 0
+	_flush_cull_rect()
+	_draw_contents()
+	if _perf_probe:
+		var spent: int = Time.get_ticks_usec() - draw_start
+		_perf_draws += 1
+		_perf_draw_usec += spent
+		_perf_worst_usec = maxi(_perf_worst_usec, spent)
+		_open_perf_window()
+
+
+func _draw_contents() -> void:
 	for bd in backdrops:
 		var tex: Texture2D = bd.get("texture")
 		var op: float = clampf(float(bd.get("opacity", 0.6)), 0.0, 1.0)
@@ -136,3 +268,35 @@ func _edge_seg(a: Vector2, b: Vector2, color: Color, dashed: bool, width: float 
 		draw_dashed_line(a, b, color, width, 6.0)
 	else:
 		draw_line(a, b, color, width, true)
+
+
+# ── PERF_PROBE ───────────────────────────────────────────────────────────────
+
+
+# Starts a one-second window on the first draw or rect rebuild after a quiet spell; the summary prints
+# when it closes. Nothing is scheduled while the canvas is idle.
+func _open_perf_window() -> void:
+	if _perf_window_open or not is_inside_tree():
+		return
+	_perf_window_open = true
+	get_tree().create_timer(1.0).timeout.connect(_print_draw_perf)
+
+
+func _print_draw_perf() -> void:
+	_perf_window_open = false
+	if _perf_probe:
+		print(
+			(
+				"[builder-perf] canvas draw: %d draws, %.1f ms total, %.1f ms worst · cull rect rebuilt %d×"
+				% [
+					_perf_draws,
+					_perf_draw_usec / 1000.0,
+					_perf_worst_usec / 1000.0,
+					_perf_rect_rebuilds,
+				]
+			)
+		)
+	_perf_draws = 0
+	_perf_draw_usec = 0
+	_perf_worst_usec = 0
+	_perf_rect_rebuilds = 0

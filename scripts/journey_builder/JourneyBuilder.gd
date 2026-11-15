@@ -178,6 +178,14 @@ var _graph: Control = null  # GraphView instance, host inside _graph_host
 # The free-form GRAPH editor model (GRAPH_EDITOR_OVERHAUL.md) — the journey as nodes + edges.
 var _graph_model: Dictionary = {}  # {start, nodes:{id:{type,data,pos,out}}}
 
+# Live badge caches (_compute_node_warnings runs on every canvas layout). The save never uses them.
+var _badge_pass_active: bool = false  # true only while _compute_node_warnings runs
+var _badge_exists_cache: Dictionary = {}  # source path -> exists on disk, for the badge pass only
+var _badge_cache_generation: int = 0  # bumped by _drop_badge_caches; part of the warnings signature
+var _badge_warnings_signature: int = 0  # hash of every input the last warnings were computed from
+var _badge_warnings: Dictionary = {}  # those warnings, reused while the signature still matches
+var _badge_warnings_valid: bool = false  # false until the first computation
+
 # Rendition (overlay) authoring. True when editing an overlay of a base journey. `_rendition_parent_ids`
 # are the GHOSTED (read-only) base node ids; anything the author adds afterward is new/editable.
 var _rendition_mode: bool = false
@@ -413,7 +421,73 @@ func _refresh_graph() -> void:
 # structural ones (an unreachable island, a dangling edge). Reuses the exact presave checkers, so a
 # node badges for precisely what would block a save — but soft: it never blocks editing. Returns
 # {node_id: summary}; the summary is the node's ⚠ hover tooltip.
+#
+# Reused as-is while nothing it reads has changed — a selection click relays out the whole canvas and
+# would otherwise re-run every checker. There is no reliable "model changed" signal (side-panel editors
+# change node data in place), so the reuse is keyed on a signature of the inputs rather than on why
+# the layout happened. File existence is cached for this pass only (see _save_source_exists).
 func _compute_node_warnings() -> Dictionary:
+	var signature: int = _node_warnings_signature()
+	if _badge_warnings_valid and signature == _badge_warnings_signature:
+		return _badge_warnings.duplicate()
+	_badge_pass_active = true
+	var warnings: Dictionary = _collect_node_warnings()
+	_badge_pass_active = false
+	_badge_warnings = warnings
+	_badge_warnings_signature = signature
+	_badge_warnings_valid = true
+	return warnings.duplicate()
+
+
+# Everything _collect_node_warnings reads, hashed: the graph model (nodes with their data and edges, the
+# start, aftercare links), the default aftercare entry, the journey's settings, items and mini-game
+# library, the built-in item ids, and the cache generation — which stands in for the disk, so regaining
+# focus or saving forces a fresh pass. The model goes in whole except for what no checker reads (see
+# _warning_inputs_of_model), so a drag or a sticky-note edit reuses the last pass.
+func _node_warnings_signature() -> int:
+	var inputs: Array = [
+		_warning_inputs_of_model(_graph_model),
+		_journey_finish_node,
+		_journey_settings,
+		_journey_items,
+		_journey_minigames,
+		InventoryService.GetBuiltinItemIds(),
+		_badge_cache_generation,
+	]
+	return inputs.hash()
+
+
+# Canvas furniture no warning checker reads: a node's position, and the model's sticky notes and group
+# frames. Checked against _collect_node_warnings and everything it calls (the presave checkers,
+# JourneyGraph.validate_graph, max_nodes_on_path); a checker that starts reading one of these must take it
+# off this list.
+const WARNING_IGNORED_MODEL_KEYS: Array = ["comments", "groups"]
+const WARNING_IGNORED_NODE_KEYS: Array = ["pos"]
+
+
+# `model` minus the keys above, everything else left in — so a field added to the model or a node later
+# is part of the signature without anyone remembering to list it. Shallow copies: the hash still walks
+# into each node's data and edges.
+static func _warning_inputs_of_model(model: Dictionary) -> Dictionary:
+	var inputs: Dictionary = model.duplicate()
+	for key: String in WARNING_IGNORED_MODEL_KEYS:
+		inputs.erase(key)
+	var nodes: Variant = model.get("nodes")
+	if nodes is Dictionary:
+		var trimmed_nodes: Dictionary = {}
+		for id: Variant in nodes:
+			var node: Variant = (nodes as Dictionary)[id]
+			if node is Dictionary:
+				var trimmed: Dictionary = (node as Dictionary).duplicate()
+				for key: String in WARNING_IGNORED_NODE_KEYS:
+					trimmed.erase(key)
+				node = trimmed
+			trimmed_nodes[id] = node
+		inputs["nodes"] = trimmed_nodes
+	return inputs
+
+
+func _collect_node_warnings() -> Dictionary:
 	var warnings: Dictionary = {}
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var known_flags: Dictionary = _all_set_flags()  # every flag any node/choice sets (for dead-flag detection)
@@ -3942,6 +4016,7 @@ func _on_graph_selection_changed(ids: Array) -> void:
 	_selected_graph_node_ids = ids.duplicate()
 	_selected_graph_node_id = str(ids[0]) if ids.size() == 1 else ""
 	_refresh_arrange_button()
+	var panel_start: int = Time.get_ticks_usec()
 	match ids.size():
 		0:
 			_side_renderer.show_journey_info_panel()
@@ -3949,6 +4024,9 @@ func _on_graph_selection_changed(ids: Array) -> void:
 			_side_renderer.show_graph_node_editor(str(ids[0]))
 		_:
 			_side_renderer.show_graph_multi_select_panel(ids)
+	if GraphView.PERF_PROBE:
+		var panel_ms: float = (Time.get_ticks_usec() - panel_start) / 1000.0
+		print("[builder-perf] side panel: %.1f ms" % panel_ms)
 
 
 # Graph editor: a node was clicked while wiring an edge — it's the connect target.
@@ -4973,7 +5051,12 @@ func _on_save_pressed() -> void:
 	_commit_focused_field()
 	_save_btn.disabled = true
 	_reset_save_state()
-	if not await _do_save():
+	# The save re-points media paths into the journey's pool, so the badges' disk answers are stale
+	# on both sides of it. Dropped after a failed save too: it may have stopped part way.
+	_drop_badge_caches()
+	var saved: bool = await _do_save()
+	_drop_badge_caches()
+	if not saved:
 		_save_btn.disabled = false
 		# A destination queued for AFTER this save (a version switch) must not fire from some later,
 		# unrelated save.
@@ -5005,7 +5088,10 @@ func _save_and_test_from(item: Dictionary, _arr: Array) -> void:
 	_save_btn.disabled = true
 	_reset_save_state()
 	_pending_test_location = {"node_id": node_id}
-	if not await _do_save():
+	_drop_badge_caches()  # same reason as in _on_save_pressed
+	var saved: bool = await _do_save()
+	_drop_badge_caches()
+	if not saved:
 		_save_btn.disabled = false
 		_pending_test_location = {}
 
@@ -6287,6 +6373,7 @@ func _validate_rendition_presave() -> bool:
 # checks run on the whole composed graph, but since the base is a valid DAG, only overlay-introduced
 # problems (unreachable overlay node, dangling/cyclic overlay edge) can surface; no_start is inherited.
 func _collect_rendition_presave_issues() -> Array:
+	_badge_pass_active = false  # a save is never answered from the badge cache (see _save_source_exists)
 	var issues: Array = []
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var ordinals: Dictionary = JourneyGraph.type_ordinals(nodes)
@@ -8295,15 +8382,38 @@ func _delete_stale_vib_files(dir_path: String, ch_key: String, keep_filename: St
 
 # Returns true if the given source-file path exists on disk. Used by validation
 # instead of FileAccess.file_exists so user:// paths and absolute paths both work.
+#
+# Two callers share these checkers. The SAVE (_collect_presave_issues) always asks the disk. The LIVE
+# BADGE pass (_compute_node_warnings, every canvas layout) answers from _badge_exists_cache while
+# _badge_pass_active is set — see _drop_badge_caches for when that cache is thrown away.
 func _save_source_exists(path: String) -> bool:
 	if path == "":
 		return false
-	return FileAccess.file_exists(ProjectSettings.globalize_path(path))
+	if not _badge_pass_active:
+		return FileAccess.file_exists(ProjectSettings.globalize_path(path))
+	if not _badge_exists_cache.has(path):
+		_badge_exists_cache[path] = FileAccess.file_exists(ProjectSettings.globalize_path(path))
+	return _badge_exists_cache[path]
+
+
+# Forgets every cached answer the live badges rely on, so the next layout asks the disk again. Called
+# when the app regains focus (files may have been moved in Explorer meanwhile) and around a save (which
+# re-points media paths into the journey's pool). Bumping the generation also invalidates the reused
+# warnings in _compute_node_warnings, whose signature includes it.
+func _drop_badge_caches() -> void:
+	_badge_exists_cache.clear()
+	_badge_cache_generation += 1
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_drop_badge_caches()
 
 
 # Returns an Array of SaveError dicts for all problems found in the graph. An empty array
 # means the journey is safe to save.
 func _collect_presave_issues() -> Array:
+	_badge_pass_active = false  # belt and braces: a save is never answered from the badge cache
 	return _collect_presave_issues_graph()
 
 
@@ -8994,11 +9104,9 @@ func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> vo
 	# duration proxy; an out-point past the end is fine (ffmpeg stops at the end). Only the
 	# first offender is reported — a ×30 repeat of a bad window would emit thirty copies.
 	var segments: Array = JourneyData.normalize_segments(round_data)
-	var fs_len: int = int(
-		JourneyData.read_funscript_stats(str(round_data.get("funscript_path", ""))).get(
-			"length_ms", 0
-		)
-	)
+	# Read on first need: the funscript is only consulted for a segment that starts past 0, and most
+	# rounds have none — this also runs for every round on every canvas layout (the live badges).
+	var fs_len: int = -1
 	for i: int in segments.size():
 		var seg: Dictionary = segments[i]
 		var s_in: int = int(seg.get("in_ms", 0))
@@ -9021,6 +9129,12 @@ func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> vo
 				)
 			)
 			break
+		if s_in > 0 and fs_len < 0:
+			fs_len = int(
+				JourneyData.read_funscript_stats(str(round_data.get("funscript_path", ""))).get(
+					"length_ms", 0
+				)
+			)
 		if s_in > 0 and fs_len > 0 and s_in >= fs_len:
 			(
 				issues
