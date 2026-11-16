@@ -76,6 +76,8 @@ var _portraits: Dictionary = {}  # character id → JourneyImage
 var _portrait_paths: Dictionary = {}  # character id → the path currently shown (skips a needless reload)
 # Everyone on stage now: character id → {exit}, the exit they make if a later line drops them.
 var _on_stage_now: Dictionary = {}
+# {character id: true} while a character is making their exit from one place to appear in another (_move_on_stage).
+var _moving_on_stage: Dictionary = {}
 var _stage_generation: int = 0  # bumped every line, so an entrance waiting on a dissolve knows it was overtaken
 
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
@@ -363,7 +365,16 @@ func _stage_character(
 	var box: Dictionary = JourneyData.resolve_placement(
 		str(entry.get("placement", "")), _cast.get(cid, {}).get("placements", [])
 	)
-	if arriving or _moved(view, box):
+	# A move the player skipped past: back to rest where they stood, before this line decides anything.
+	if _moving_on_stage.has(cid):
+		_moving_on_stage.erase(cid)
+		CastMotion.stop(view)
+	var moving: bool = not arriving and _moved(view, box)
+	if moving and not scene_changed:
+		view.modulate = Color(tint, view.modulate.a)
+		_move_on_stage(cid, view, box, portrait, motion)
+		return
+	if arriving or moving:
 		CastMotion.stop(view)  # a leaving or arriving animation would otherwise fight the new place
 		_place_portrait(view, box)
 	# The tint keeps whatever fade is running, so a dim or a light never jumps an entrance to full.
@@ -388,6 +399,42 @@ func _stage_character(
 	_update_hold(view, motion)
 
 
+# A character given a new place on this line. They leave the old place first, with the exit the line before gave
+# them, and only then appear in the new one, with this line's expression and entrance. Putting them in the new place
+# at once would show the old expression there for a moment before it changed.
+func _move_on_stage(
+	cid: String, view: JourneyImage, box: Dictionary, portrait: String, entrance: String
+) -> void:
+	_moving_on_stage[cid] = true
+	# Deferred, so the exit has wholly finished first. Its last act is to put the art back where it stood, and an
+	# arrival made from inside the exit would be undone by that: the character would end up back in the old place.
+	# Deferred calls run before the frame is drawn, so the art is never seen back there.
+	var this_line: int = _stage_generation  # read now: by the time the exit ends the player may have moved on
+	var arrive: Callable = func() -> void:
+		_arrive_after_move.call_deferred(cid, view, box, portrait, entrance, this_line)
+	CastMotion.exit(view, str(_on_stage_now[cid]["exit"]), size, arrive)
+
+
+# The second half of a move: the character's exit is over, and they appear in the new place.
+func _arrive_after_move(
+	cid: String,
+	view: JourneyImage,
+	box: Dictionary,
+	portrait: String,
+	entrance: String,
+	line_they_left_on: int
+) -> void:
+	# The player moved on while they were leaving: that line has already dealt with them.
+	if line_they_left_on != _stage_generation or not is_instance_valid(view):
+		return
+	_moving_on_stage.erase(cid)
+	CastMotion.stop(view)
+	_place_portrait(view, box)
+	_show_portrait(cid, portrait)
+	view.visible = true
+	CastMotion.enter(view, entrance, size)
+
+
 # A character staying on with no reaction to play. A hold lasts only while each line keeps it: a Silhouette or Lean
 # in set on this line takes hold (or carries on), and the first line that sets anything else releases it.
 func _update_hold(view: JourneyImage, motion: String) -> void:
@@ -403,6 +450,7 @@ func _leave_stage(cid: String, motion: String, scene_changed: bool) -> void:
 	if not _portraits.has(cid):
 		return
 	var view: JourneyImage = _portraits[cid]
+	_moving_on_stage.erase(cid)
 	if scene_changed:
 		CastMotion.stop(view)
 		view.visible = false

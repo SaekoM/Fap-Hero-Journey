@@ -3,6 +3,7 @@ extends RefCounted
 
 # The panel a mini-game plays in, drawn in the game's style: its surface and edge from the palette, and one of five
 # frames. A frame is a stylebox plus, for some, lines drawn over it (draw_frame). MINIGAMES_DESIGN.md → "Game style".
+# Its buttons too (style_button), which take the palette, the frame's corners and a glow under the glowing material.
 
 const CONTENT_MARGIN: int = 28
 # The app's own panel has always had a soft edge, so every frame's border shares it.
@@ -19,6 +20,13 @@ const DOUBLE_INNER_WIDTH: float = 1.0
 
 const BRACKET_LENGTH: float = 30.0
 const BRACKET_WIDTH: float = 3.0
+
+const BUTTON_FONT_SIZE: int = 14
+# How far a button's fill moves towards its own colour while the pointer is over it.
+const BUTTON_HOVER_TINT: float = 0.25
+const BUTTON_NOTCH_SIZE: int = 7
+const BUTTON_GLOW_SIZE: int = 6
+const BUTTON_GLOW_ALPHA: float = 0.4
 
 
 # The panel's surface and border for `style`.
@@ -78,3 +86,56 @@ static func bracket_lines(panel_size: Vector2) -> Array[PackedVector2Array]:
 			)
 		)
 	return lines
+
+
+# ── Buttons ──────────────────────────────────────────────────────────────────
+
+
+# Styles `button` in `colour` for a game in `style`. Under the app's own palette it is UITheme.style_button exactly,
+# so nothing changes for a journey with no style. Under any other it sits on the palette's surfaces: edged and
+# lettered in `colour`, filled with `colour` while pressed, with the frame's corners.
+static func style_button(button: Button, colour: Color, style: MiniGameStyle) -> void:
+	if style.palette == MiniGameStyle.PRESET_APP:
+		UITheme.style_button(button, colour)
+		return
+	var resting: Color = style.surface_deep
+	var hovered: Color = button_hover_fill(colour, style)
+	var edge: Color = MiniGameStyle.readable_on(colour, style.surface, UITheme.MIN_UI_CONTRAST)
+	button.text = button.text.to_upper()
+	button.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
+	button.add_theme_color_override(
+		"font_color", MiniGameStyle.readable_on(colour, resting, UITheme.MIN_TEXT_CONTRAST)
+	)
+	button.add_theme_color_override(
+		"font_hover_color",
+		MiniGameStyle.readable_on(style.text, hovered, UITheme.MIN_TEXT_CONTRAST)
+	)
+	button.add_theme_color_override("font_pressed_color", UITheme.text_on(colour))
+	button.add_theme_stylebox_override("normal", button_box(edge, resting, style))
+	button.add_theme_stylebox_override("hover", button_box(edge, hovered, style))
+	button.add_theme_stylebox_override("pressed", button_box(edge, colour, style))
+	button.add_theme_stylebox_override("focus", UITheme.focus_ring_style())
+
+
+# What a button in `colour` is filled with while the pointer is over it.
+static func button_hover_fill(colour: Color, style: MiniGameStyle) -> Color:
+	var tint: Color = Color(colour.r, colour.g, colour.b, 1.0)
+	return style.surface_deep.lerp(tint, BUTTON_HOVER_TINT)
+
+
+# One state of a button: the app's own button box, with the corners of the style's frame and, under the glowing
+# material, a soft glow in the edge's colour.
+static func button_box(edge: Color, fill: Color, style: MiniGameStyle) -> StyleBoxFlat:
+	var box: StyleBoxFlat = UITheme.make_btn_style(edge, fill)
+	match style.frame:
+		MiniGameStyle.FRAME_THIN:
+			box.set_border_width_all(THIN_BORDER_WIDTH)
+		MiniGameStyle.FRAME_NOTCHED:
+			box.set_corner_radius_all(BUTTON_NOTCH_SIZE)
+			box.corner_detail = NOTCH_CORNER_DETAIL
+		MiniGameStyle.FRAME_BRACKETS:
+			box.set_corner_radius_all(0)
+	if style.material == MiniGameStyle.MATERIAL_GLOWING:
+		box.shadow_color = Color(edge, BUTTON_GLOW_ALPHA)
+		box.shadow_size = BUTTON_GLOW_SIZE
+	return box

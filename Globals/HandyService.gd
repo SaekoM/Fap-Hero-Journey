@@ -477,6 +477,14 @@ func start_filler_walk(fastest_ms: int, slowest_ms: int, slowdown_ms: int) -> vo
 	_queue_filler_script(_walk_script.bind(fastest_ms, slowest_ms, slowdown_ms))
 
 
+## A rhythm of notes as one script: `points` as HandyPoints.notes builds them.
+func start_filler_notes(points: Array) -> void:
+	if not _can_fill():
+		return
+	_filler_active = true
+	_queue_filler_script(_notes_script.bind(points))
+
+
 ## Ends the stroke by gliding from wherever it is to the middle. With no stroke playing yet there's nothing to
 ## glide from, so it stops instead.
 func ease_filler_home() -> void:
@@ -588,6 +596,14 @@ func _walk_script(fastest_ms: int, slowest_ms: int, slowdown_ms: int) -> Diction
 		from_position = HandyPoints.sample_pos(_filler_live["points"], _filler_clock_ms())
 	return {
 		"points": HandyPoints.walking_strokes(from_position, fastest_ms, slowest_ms, slowdown_ms),
+		"loop": false,
+		"start_time": 0,
+	}
+
+
+func _notes_script(points: Array) -> Dictionary:
+	return {
+		"points": points,
 		"loop": false,
 		"start_time": 0,
 	}

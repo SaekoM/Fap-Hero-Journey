@@ -118,6 +118,11 @@ static func coerce_rendition(rendition: Dictionary) -> Dictionary:
 			places_minigames,
 			JourneyData.graph_needs_newer_build(
 				{"nodes": rendition.get("nodes", {})}, out["MiniGames"]
+			),
+			JourneyData.graph_places_a_game_of(
+				{"nodes": rendition.get("nodes", {})},
+				out["MiniGames"],
+				MiniGameLibrary.KINDS_FROM_0_9_4
 			)
 		)
 	)
@@ -178,6 +183,9 @@ static func resolve_delta_paths(delta: Dictionary, base: String) -> void:
 					var channels: Dictionary = scripts[group]
 					for channel: Variant in channels:
 						channels[channel] = _resolved_media(str(channels[channel]), base)
+	delta["minigames"] = MiniGameLibrary.library_with_image_paths(
+		delta.get("minigames", []), func(path: String) -> String: return _resolved_media(path, base)
+	)
 	for fill: Variant in delta.get("item_images", []):
 		if fill is Dictionary:
 			(fill as Dictionary)["path"] = _resolved_media(

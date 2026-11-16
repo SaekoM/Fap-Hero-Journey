@@ -1443,6 +1443,29 @@ public partial class FunscriptPlayer : Node
         _SendFillerCommand(); // fire immediately so there's no leading silence
     }
 
+    // Moves the stroke itself for a mini-game's tap, over `durationMs`: `position` is 0-100 of the player's own
+    // stroke range. For a filler at rest (lo == hi), whose own commands only say "stay"; a filler that is stroking
+    // would overrule it at its next half cycle. Linear strokers only, serial or Buttplug.
+    public void MoveFillerStroke(int position, int durationMs)
+    {
+        if (!_fillerActive || _playing)
+            return;
+        double target = _rangeMin + (_rangeMax - _rangeMin) * Math.Clamp(position, 0, 100) / 100.0;
+        uint dur = (uint)Math.Max(1, durationMs);
+        if (_strokeBackend == StrokeBackend.Serial)
+        {
+            var serial = _serial;
+            if (serial != null && serial.SerialConnected)
+                serial.SendLinear(dur, target / 100.0);
+        }
+        else if (_strokeBackend == StrokeBackend.Buttplug)
+        {
+            var bp = _buttplug;
+            if (bp != null && bp.BpConnected && _strokeDeviceIndex >= 0)
+                bp.SendLinear(_strokeDeviceIndex, dur, target / 100.0);
+        }
+    }
+
     // Moves one secondary axis for a mini-game, over `durationMs`. Serial only, like all synthesised motion: restim
     // maps these axes to its carrier and pulse settings. The player's window for the axis applies. Only while a game's
     // stroke runs, so a late call can't strand an axis after StopFiller has sent it home, or fight a round's script.

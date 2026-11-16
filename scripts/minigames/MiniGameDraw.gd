@@ -83,6 +83,21 @@ static func well_edge(canvas: CanvasItem, rect: Rect2, style: MiniGameStyle) -> 
 
 # ── Slabs ────────────────────────────────────────────────────────────────────
 
+# ── Pictures ─────────────────────────────────────────────────────────────────
+
+
+# The largest part of a picture of `picture_size`, taken from its middle, that has the shape of `shape`. Drawing
+# that part fills the shape without stretching the picture.
+static func centre_crop(picture_size: Vector2, shape: Vector2) -> Rect2:
+	if picture_size.x <= 0.0 or picture_size.y <= 0.0 or shape.x <= 0.0 or shape.y <= 0.0:
+		return Rect2(Vector2.ZERO, picture_size)
+	var kept: Vector2 = picture_size
+	if picture_size.aspect() > shape.aspect():
+		kept.x = picture_size.y * shape.aspect()
+	else:
+		kept.y = picture_size.x / shape.aspect()
+	return Rect2((picture_size - kept) / 2.0, kept)
+
 
 # A solid piece in `colour`.
 static func slab(canvas: CanvasItem, rect: Rect2, colour: Color, style: MiniGameStyle) -> void:

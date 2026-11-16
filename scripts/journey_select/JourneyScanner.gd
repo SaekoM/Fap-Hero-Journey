@@ -634,6 +634,15 @@ static func parse_graph_for_editor(path: String, folder: String) -> Dictionary:
 # meta block. The nested rounds/forks/shops/storyboards arrays are intentionally empty
 # (graph journeys carry structure in start/nodes); the map/catalogue switch to the graph
 # in Phase 3, at which point those consumers stop reading the nested arrays.
+# Parses the mini-game library and resolves each game's pictures (relative saved path → absolute), so the game
+# can load them directly.
+static func _journey_minigames_resolved(data: Dictionary, base: String) -> Array:
+	return MiniGameLibrary.library_with_image_paths(
+		MiniGameLibrary.parse_library(data.get("MiniGames", [])),
+		func(path: String) -> String: return _resolved_media(path, base)
+	)
+
+
 # Parses the journey's custom items and resolves each item's icon path (relative pooled path →
 # absolute), so the runtime (inventory / shop) can load it directly.
 static func _journey_items_resolved(data: Dictionary, base: String) -> Array:
@@ -774,8 +783,8 @@ static func _graph_meta(data: Dictionary, path: String, folder: String) -> Dicti
 		# builder's item dropdowns. Parsed to the runtime (snake-case) shape, image paths resolved.
 		"items": _journey_items_resolved(data, path),
 		# The mini-game library: each definition set up once and referenced by id from mini-game nodes.
-		# Holds no media yet, so nothing to resolve.
-		"minigames": MiniGameLibrary.parse_library(data.get("MiniGames", [])),
+		# A game's pictures are resolved against the journey's folder.
+		"minigames": _journey_minigames_resolved(data, path),
 		# The style every mini-game in the journey takes unless it has its own; {} = the app's own.
 		"game_style": MiniGameStyle.normalize(data.get("GameStyle", {})),
 		# Storyboard cast — referenced by each storyboard line's `stage`. Each character carries its own

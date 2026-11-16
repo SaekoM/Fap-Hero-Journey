@@ -28,6 +28,24 @@ const GAUGE_TILT_REACH: float = 40.0
 const STACK_ROLL_SAFE_REACH: float = 8.0
 const STACK_ROLL_RISKY_REACH: float = 35.0
 
+# Shell Game's sway and roll follow the marked card along the table: this far to either side at the table's ends.
+const CARD_FOLLOW_REACH: float = 38.0
+
+# Echo's twist flicks to one side on each beat, and to the other on the next.
+const BEAT_FLICK_REACH: float = 30.0
+const BEAT_FLICK_OUT_MS: int = 60
+const BEAT_FLICK_BACK_MS: int = 90
+
+# Memory Pairs leans toward the card just turned: sideways for its column and tilt for its row.
+const GRID_LEAN_REACH: float = 30.0
+
+# Slide Puzzle leans the way a tile slid, then comes back; solved, the twist sweeps from side to side.
+const SLIDE_LEAN_REACH: float = 26.0
+const SLIDE_LEAN_OUT_MS: int = 120
+const SLIDE_LEAN_BACK_MS: int = 200
+const SOLVED_SWEEP_REACH: float = 40.0
+const SOLVED_SWEEP_STEP_MS: Array[int] = [180, 300, 180]
+
 # One-off movements, as [{positions, ms}] steps: go to `positions` over `ms`, then the next step.
 const NOD_REACH: float = 25.0
 const NOD_DOWN_MS: int = 140
@@ -82,6 +100,74 @@ static func stack_roll(wave: float, risk: float) -> Dictionary:
 	return {ROLL: CENTRE + reach * clampf(wave, -1.0, 1.0)}
 
 
+# The lean toward Shell Game's marked card. `along_table` is where the card is, 0 at the table's left end to 1 at
+# its right; the middle of the table is centred. Sway shifts toward the card and roll goes the opposite way along
+# its own range (the owner's choice), so the two move together. A device without one of them does the other alone.
+static func card_follow(along_table: float) -> Dictionary:
+	var sway: float = sideways_position(
+		CARD_FOLLOW_REACH * (2.0 * clampf(along_table, 0.0, 1.0) - 1.0)
+	)
+	return {SWAY: sway, ROLL: 2.0 * CENTRE - sway}
+
+
+# The twist flick for beat number `beat` of an Echo rhythm, counted from 0: out to one side and back to centre,
+# to alternate sides beat by beat. The player's own taps flick the same way.
+static func beat_flick(beat: int) -> Array[Dictionary]:
+	var side: float = 1.0 if beat % 2 == 0 else -1.0
+	return [
+		{"positions": {TWIST: CENTRE + side * BEAT_FLICK_REACH}, "ms": BEAT_FLICK_OUT_MS},
+		{"positions": {TWIST: CENTRE}, "ms": BEAT_FLICK_BACK_MS},
+	]
+
+
+# The lean toward a place on Memory Pairs' grid, given as shares of its width and height: (0, 0) is the top left
+# card and (1, 1) the bottom right. Sideways follows the column and the tilt the row, rising for the top row; the
+# middle of the grid is centred.
+static func grid_lean(column_share: float, row_share: float, has_sway: bool) -> Dictionary:
+	var toward_right: float = 2.0 * clampf(column_share, 0.0, 1.0) - 1.0
+	return {
+		sideways_axis(has_sway): sideways_position(GRID_LEAN_REACH * toward_right),
+		PITCH: CENTRE + GRID_LEAN_REACH * (1.0 - 2.0 * clampf(row_share, 0.0, 1.0)),
+	}
+
+
+# The lean for a Slide Puzzle tile that slid `direction` (a unit step, y down as on screen): sideways for left and
+# right, tilt for up and down, rising for up; out and back to centre.
+static func slide_lean(direction: Vector2i, has_sway: bool) -> Array[Dictionary]:
+	var axis: String = PITCH
+	var leaning: float = CENTRE - SLIDE_LEAN_REACH * direction.y
+	if direction.x != 0:
+		axis = sideways_axis(has_sway)
+		leaning = sideways_position(SLIDE_LEAN_REACH * direction.x)
+	return [
+		{"positions": {axis: leaning}, "ms": SLIDE_LEAN_OUT_MS},
+		{"positions": {axis: CENTRE}, "ms": SLIDE_LEAN_BACK_MS},
+	]
+
+
+# A solved Slide Puzzle: the twist sweeps to one side, across to the other and home, and then a nod.
+static func solved_flourish() -> Array[Dictionary]:
+	var steps: Array[Dictionary] = [
+		{"positions": {TWIST: CENTRE + SOLVED_SWEEP_REACH}, "ms": SOLVED_SWEEP_STEP_MS[0]},
+		{"positions": {TWIST: CENTRE - SOLVED_SWEEP_REACH}, "ms": SOLVED_SWEEP_STEP_MS[1]},
+		{"positions": {TWIST: CENTRE}, "ms": SOLVED_SWEEP_STEP_MS[2]},
+	]
+	steps.append_array(WIN_NOD)
+	return steps
+
+
+# The axis a sideways movement goes to: sway, or roll on a device without it.
+static func sideways_axis(has_sway: bool) -> String:
+	return SWAY if has_sway else ROLL
+
+
+# The sideways axis's position for a lean of `toward_right` toward the right of the screen, negative for the left.
+# A device reads a position under the centre as the player's right (found on the owner's device, on sway), so the
+# right of the screen is the low end of the axis.
+static func sideways_position(toward_right: float) -> float:
+	return CENTRE - toward_right
+
+
 # A nod from wherever the tilt already is, ending back there: away from the nearer end, so it's never cut short.
 static func nod_from(pitch: float) -> Array[Dictionary]:
 	var nod_to: float = pitch + NOD_REACH if pitch <= CENTRE else pitch - NOD_REACH
@@ -101,7 +187,7 @@ static func moves_ms(steps: Array) -> int:
 
 # A short shake from side to side, on whichever sideways axis the device has: sway, or roll without it.
 static func wrong_try_jolt(has_sway: bool) -> Array[Dictionary]:
-	var axis: String = SWAY if has_sway else ROLL
+	var axis: String = sideways_axis(has_sway)
 	return [
 		{"positions": {axis: CENTRE + WRONG_TRY_JOLT_REACH}, "ms": WRONG_TRY_JOLT_STEP_MS[0]},
 		{"positions": {axis: CENTRE - WRONG_TRY_JOLT_REACH}, "ms": WRONG_TRY_JOLT_STEP_MS[1]},

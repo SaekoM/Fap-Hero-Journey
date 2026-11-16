@@ -17,12 +17,15 @@ const MIN_HALF_CYCLE_MS: int = 50
 var _walk_tween: Tween = null
 # A one-off movement of the secondary axes in progress (play_axis_moves).
 var _axis_moves_tween: Tween = null
+# The serial and Buttplug half of a rhythm of notes in progress (play_notes), or of one stroke (stroke_once).
+var _notes_tween: Tween = null
 
 
 ## Starts the stroke on every connected device. `lo`/`hi` are 0-100 positions (either order),
 ## `half_cycle_ms` is one stroke in one direction.
 func start(lo: int, hi: int, half_cycle_ms: int) -> void:
 	_end_walk()
+	_end_notes()
 	var half: int = maxi(MIN_HALF_CYCLE_MS, half_cycle_ms)
 	var bottom: int = clampi(mini(lo, hi), 0, 100)
 	var top: int = clampi(maxi(lo, hi), 0, 100)
@@ -36,6 +39,7 @@ func start(lo: int, hi: int, half_cycle_ms: int) -> void:
 ## Re-aims a running stroke without restarting it, for a live edit while testing.
 func set_params(lo: int, hi: int, half_cycle_ms: int) -> void:
 	_end_walk()
+	_end_notes()
 	var half: int = maxi(MIN_HALF_CYCLE_MS, half_cycle_ms)
 	var bottom: int = clampi(mini(lo, hi), 0, 100)
 	var top: int = clampi(maxi(lo, hi), 0, 100)
@@ -77,6 +81,40 @@ func _steer_along(time_ms: float, points: Array) -> void:
 	)
 
 
+## Moves a resting stroke (start(0, 0, ...)) to `position`, 0-100, over `duration_ms`. Serial and Buttplug strokers
+## only. A Handy on WiFi takes a script per change, which can't land in time for one move; it gets whole rhythms
+## instead (play_notes).
+func move_stroke(position: int, duration_ms: int) -> void:
+	FunscriptPlayer.MoveFillerStroke(position, duration_ms)
+
+
+## One stroke on a resting stroke, begun now: up to `height` over `rise_ms`, then down to the bottom over `fall_ms`.
+## A new one replaces one still playing, from wherever it has got to. Serial and Buttplug strokers only, as
+## move_stroke.
+func stroke_once(height: int, rise_ms: int, fall_ms: int) -> void:
+	_end_notes()
+	move_stroke(height, rise_ms)
+	_notes_tween = create_tween()
+	_notes_tween.tween_interval(rise_ms / 1000.0)
+	_notes_tween.tween_callback(move_stroke.bind(0, fall_ms))
+
+
+## A rhythm of notes on a resting stroke: the stroke reaches the bottom at each of `times_ms` from now (rising),
+## and its top halfway through the wait before each (HandyPoints.notes). A Handy gets it as one script; serial and
+## Buttplug strokers get each move as it falls due. A new stroke, or a new rhythm, replaces one still playing.
+func play_notes(times_ms: Array) -> void:
+	_end_notes()
+	var points: Array = HandyPoints.notes(times_ms)
+	if points.size() < 2:
+		return
+	_notes_tween = create_tween()
+	for index: int in range(1, points.size()):
+		var move_ms: int = int(points[index]["t"]) - int(points[index - 1]["t"])
+		_notes_tween.tween_callback(move_stroke.bind(int(points[index]["x"]), move_ms))
+		_notes_tween.tween_interval(move_ms / 1000.0)
+	HandyService.start_filler_notes(points)
+
+
 ## Moves secondary axes, {axis: position}, over `duration_ms`. Serial only: every other device ignores this.
 func move_axes(positions: Dictionary, duration_ms: int) -> void:
 	for axis: String in positions:
@@ -96,6 +134,7 @@ func play_axis_moves(steps: Array) -> void:
 ## Ends the stroke with every device gliding back to the middle.
 func ease_out() -> void:
 	_end_walk()
+	_end_notes()
 	_end_axis_moves()
 	FunscriptPlayer.StopFiller()  # already eases to neutral
 	HandyService.ease_filler_home()
@@ -106,6 +145,7 @@ func ease_out() -> void:
 ## the stroke — a stop is the one call that must never be skipped on a guess about what is running.
 func stop() -> void:
 	_end_walk()
+	_end_notes()
 	_end_axis_moves()
 	FunscriptPlayer.StopFiller()
 	HandyService.stop_filler()
@@ -116,6 +156,12 @@ func _end_axis_moves() -> void:
 	if _axis_moves_tween != null:
 		_axis_moves_tween.kill()
 		_axis_moves_tween = null
+
+
+func _end_notes() -> void:
+	if _notes_tween != null:
+		_notes_tween.kill()
+		_notes_tween = null
 
 
 func _end_walk() -> void:

@@ -14,6 +14,10 @@ const WALK_STROKE_LENGTH: int = 26
 const WALK_STEP_PER_STROKE: int = 6
 # How long the slowest strokes run on after the slowdown, until a new stroke replaces them.
 const WALK_TAIL_MS: int = 6000
+# A note's upstroke keeps one speed: this long a rise covers the whole range, and no stroke is shorter than the
+# shortest.
+const NOTE_FULL_RISE_MS: int = 350
+const NOTE_SHORTEST_STROKE: int = 12
 
 
 # Vector2(at_ms, pos) → [{t:int ms, x:int 0-100}], clamped and int-coerced.
@@ -112,6 +116,33 @@ static func cycle_time_at(pos: int, rising: bool, bottom: int, top: int, half_cy
 	var along_stroke: float = clampf(float(pos - bottom) / float(top - bottom), 0.0, 1.0)
 	var time_up: int = roundi(along_stroke * half_cycle_ms)
 	return time_up if rising else (half_cycle_ms * 2 - time_up) % (half_cycle_ms * 2)
+
+
+# How high the stroke rises ahead of a note, given `rise_ms` to rise in. The rise keeps one speed, so a longer wait
+# is a longer stroke, up to the whole range.
+static func note_height(rise_ms: int) -> int:
+	return clampi(roundi(100.0 * rise_ms / NOTE_FULL_RISE_MS), NOTE_SHORTEST_STROKE, 100)
+
+
+# A rhythm of notes from the bottom of the stroke. The stroke reaches the bottom at each note's time, one of
+# `times_ms` (rising), and its top halfway through the wait before it, so it rises and falls evenly, as a scripted
+# video's strokes do. The first note needs its time to be later than 0, to have a wait to stroke in; a note with no
+# wait before it is left out.
+static func notes(times_ms: Array) -> Array:
+	var points: Array = [{"t": 0, "x": 0}]
+	for time_ms: int in times_ms:
+		var wait_ms: int = time_ms - int((points[-1] as Dictionary)["t"])
+		if wait_ms < 2:
+			continue
+		var rise_ms: int = rise_ms_in(wait_ms)
+		points.append({"t": time_ms - wait_ms + rise_ms, "x": note_height(rise_ms)})
+		points.append({"t": time_ms, "x": 0})
+	return points
+
+
+# How long the upstroke takes in a wait of `wait_ms` between two notes: half of it, the downstroke taking the rest.
+static func rise_ms_in(wait_ms: int) -> int:
+	return wait_ms / 2
 
 
 # Small quick strokes whose band walks up the 0-100 range and back down, from `from_pos`. Each stroke takes

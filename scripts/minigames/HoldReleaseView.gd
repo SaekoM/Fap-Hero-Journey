@@ -118,22 +118,22 @@ func _end_hold() -> void:
 	var accuracy: float = hold_game.release(int(_held_ms))
 	_gauge.ghost = level
 	if level < bottom:
-		_land_turn(accuracy, "TOO EARLY", false)
+		_land_turn(accuracy, _word("too_early"), false)
 	elif level <= top:
-		_land_turn(accuracy, "IN THE ZONE", true)
+		_land_turn(accuracy, _word("in_zone"), true)
 	elif _gauge.has_burst():
-		_land_turn(accuracy, "BURST", false, _gauge.art.play_fail_sound)
+		_land_turn(accuracy, _word("burst"), false, _gauge.art.play_fail_sound)
 	elif just_over:
-		_land_turn(accuracy, "JUST OVER", false, UISound.gauge_near_miss)
+		_land_turn(accuracy, _word("just_over"), false, UISound.gauge_near_miss)
 	else:
-		_land_turn(accuracy, "OVERFILLED", false)
+		_land_turn(accuracy, _word("overfilled"), false)
 	if not hold_game.is_finished():
 		_drain_for_next(hold_game)
 
 
 func _dead_on_word(accuracy: float) -> String:
 	if accuracy >= HoldReleaseGame.ON_THE_EDGE_ACCURACY:
-		return "ON THE EDGE"
+		return _word("on_edge")
 	return super(accuracy)
 
 
@@ -142,7 +142,7 @@ func _celebrate_dead_on(accuracy: float) -> void:
 		super(accuracy)
 		return
 	UISound.win_sting(ON_THE_EDGE_STING_PITCH, true)
-	MiniGameFx.burst(_gauge, _gauge.impact_point(), ON_THE_EDGE_BURST_STRENGTH)
+	MiniGameFx.burst(_gauge, _gauge.impact_point(), ON_THE_EDGE_BURST_STRENGTH, _style)
 
 
 # The gauge drains and the zone slides to where the next hold needs it, so nothing jumps.

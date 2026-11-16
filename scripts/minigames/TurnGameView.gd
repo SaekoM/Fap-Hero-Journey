@@ -110,6 +110,11 @@ func _build() -> void:
 	add_child(_hint)
 
 
+# One of this game's words: the creator's if they changed it, otherwise the app's own (MiniGameWords).
+func _word(key: String) -> String:
+	return MiniGameWords.word(_definition, key)
+
+
 func _label(color: Color, font_size: int) -> Label:
 	var label: Label = Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -158,16 +163,21 @@ func _celebration_nod() -> Array[Dictionary]:
 	return MiniGameAxes.WIN_NOD
 
 
+# The game character's moment for a turn that landed on target, and for one that didn't.
+func _turn_moment(on_target: bool) -> String:
+	return "hit" if on_target else "miss"
+
+
 # What a dead-on turn is called.
 func _dead_on_word(_accuracy: float) -> String:
-	return "DEAD ON"
+	return _word("dead_on")
 
 
 # A dead-on turn's sound and burst, bigger the closer it was.
 func _celebrate_dead_on(accuracy: float) -> void:
 	UISound.win_sting(DEAD_ON_STING_PITCH, false)
 	var closeness: float = inverse_lerp(TurnScoreGame.DEAD_ON_ACCURACY, 1.0, accuracy)
-	MiniGameFx.burst(_stage, _stage.impact_point(), closeness)
+	MiniGameFx.burst(_stage, _stage.impact_point(), closeness, _style)
 
 
 # ── Input and clock ──────────────────────────────────────────────────────────
@@ -271,7 +281,7 @@ func _land_turn(
 	_float_percent("%d%%" % roundi(accuracy * 100.0), colour)
 	# The last turn gets the game's ending instead.
 	if _character != null and not _game.is_finished():
-		_character.show_moment("hit" if on_target else "miss")
+		_character.show_moment(_turn_moment(on_target))
 
 
 # The turn's percent rises from where it landed and fades.
@@ -348,17 +358,19 @@ func _land_result() -> void:
 	else:
 		var pitch: float = lerpf(TIER_STING_PITCH_LOW, TIER_STING_PITCH_HIGH, strength)
 		UISound.win_sting(pitch, strength >= 1.0)
-		MiniGameFx.burst(_stage, _stage.size / 2.0, strength)
+		MiniGameFx.burst(_stage, _stage.size / 2.0, strength, _style)
 
 
 # Every turn dead on: the jackpot's sound, a banner and the biggest bursts.
 func _celebrate_flawless() -> void:
 	UISound.jackpot_sting()
-	MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0)
+	MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0, _style)
 	var second_burst: Tween = create_tween()
 	second_burst.tween_interval(FLAWLESS_SECOND_BURST_SECS)
-	second_burst.tween_callback(func() -> void: MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0))
-	MiniGameFx.show_banner(self, "FLAWLESS", FLAWLESS_HOLD_SECS)
+	second_burst.tween_callback(
+		func() -> void: MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0, _style)
+	)
+	MiniGameFx.show_banner(self, _word("flawless"), FLAWLESS_HOLD_SECS)
 
 
 func _react_to_tier(strength: float) -> void:

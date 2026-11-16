@@ -68,7 +68,11 @@ func play_impact(accuracy: float, on_target: bool) -> void:
 func play_burst() -> void:
 	burst = 0.0
 	create_tween().tween_property(self, "burst", 1.0, BURST_SECS)
-	if art.sprays_on_failure():
+	if not art.sprays_on_failure():
+		return
+	if art.takes_style():
+		MiniGameFx.scatter(self, impact_point(), art.spray_colour(self), style)
+	else:
 		MiniGameFx.spray(self, impact_point(), art.spray_colour(self), art.spray_gravity())
 
 

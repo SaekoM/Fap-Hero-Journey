@@ -100,6 +100,46 @@ const PART_CHOICES: Dictionary = {
 	PART_SOUNDS: SOUND_SETS,
 }
 
+# What each choice is called in the builder.
+const MATERIAL_NAMES: Dictionary = {
+	MATERIAL_FLAT: "Flat",
+	MATERIAL_ROUGH: "Rough",
+	MATERIAL_BEVELLED: "Bevelled",
+	MATERIAL_GLOWING: "Glowing",
+	MATERIAL_DRAWN: "Drawn",
+	MATERIAL_GLOSSY: "Glossy",
+}
+const FRAME_NAMES: Dictionary = {
+	FRAME_PLAIN: "Plain",
+	FRAME_NOTCHED: "Notched",
+	FRAME_DOUBLE: "Double line",
+	FRAME_BRACKETS: "Corner brackets",
+	FRAME_THIN: "Thin",
+}
+const PARTICLE_NAMES: Dictionary = {
+	PARTICLES_SPARKS: "Sparks",
+	PARTICLES_SHARDS: "Shards",
+	PARTICLES_MOTES: "Motes",
+	PARTICLES_PETALS: "Petals",
+	PARTICLES_BUBBLES: "Bubbles",
+	PARTICLES_EMBERS: "Embers",
+}
+const SOUND_SET_NAMES: Dictionary = {
+	SOUNDS_APP: "The app's own",
+	SOUNDS_LOW: "Low",
+	SOUNDS_BRIGHT: "Bright",
+	SOUNDS_SQUARE: "Square",
+	SOUNDS_SOFT: "Soft",
+	SOUNDS_HIGH: "High",
+}
+const PART_CHOICE_NAMES: Dictionary = {
+	PART_PALETTE: PRESET_NAMES,
+	PART_MATERIAL: MATERIAL_NAMES,
+	PART_FRAME: FRAME_NAMES,
+	PART_PARTICLES: PARTICLE_NAMES,
+	PART_SOUNDS: SOUND_SET_NAMES,
+}
+
 # The five parts each preset is made of. The app's own is how games looked before styles.
 const PRESET_PARTS: Dictionary = {
 	PRESET_APP:
@@ -194,6 +234,11 @@ static func normalize(raw: Variant) -> Dictionary:
 		var choice: String = str((raw as Dictionary).get(part, ""))
 		style[part] = choice if choice in PART_CHOICES[part] else PRESET_PARTS[PRESET_APP][part]
 	return style
+
+
+# What `choice` of `part` is called in the builder.
+static func part_choice_name(part: String, choice: String) -> String:
+	return str((PART_CHOICE_NAMES[part] as Dictionary).get(choice, choice))
 
 
 # The five parts a stored style comes to; the app's own for {}.
@@ -296,7 +341,24 @@ func _opaque_surface() -> Color:
 
 
 func _darkened(colour: Color, minimum_contrast: float) -> Color:
-	var ground: Color = _opaque_surface()
+	return _towards_black(colour, _opaque_surface(), minimum_contrast)
+
+
+# `colour` made to stand out on `ground` by at least `minimum_contrast`, whichever of the two is the lighter: lifted
+# towards white on a dark ground (UITheme.readable), taken towards black on a light one.
+static func readable_on(colour: Color, ground: Color, minimum_contrast: float) -> Color:
+	var opaque: Color = Color(ground.r, ground.g, ground.b, 1.0)
+	if is_light_colour(opaque):
+		return _towards_black(colour, opaque, minimum_contrast)
+	return UITheme.readable(colour, opaque, minimum_contrast)
+
+
+# Whether black shows better on `colour` than white does.
+static func is_light_colour(colour: Color) -> bool:
+	return UITheme.contrast_ratio(colour, Color.BLACK) > UITheme.contrast_ratio(colour, Color.WHITE)
+
+
+static func _towards_black(colour: Color, ground: Color, minimum_contrast: float) -> Color:
 	var drawn: Color = ground.lerp(Color(colour.r, colour.g, colour.b, 1.0), colour.a)
 	var lowered: Color = drawn
 	var step: int = 0

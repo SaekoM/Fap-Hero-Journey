@@ -40,7 +40,7 @@ func _on_press_in_play() -> void:
 	var bar_game: StopTheBarGame = _game
 	var accuracy: float = bar_game.stop(int(_sweep_elapsed_ms))
 	_track.trail = PackedFloat32Array()
-	_land_turn(accuracy, "IN THE ZONE" if accuracy > 0.0 else "MISSED", accuracy > 0.0)
+	_land_turn(accuracy, _word("in_zone") if accuracy > 0.0 else _word("missed"), accuracy > 0.0)
 	if not bar_game.is_finished():
 		_glide_zone_to_next(bar_game)
 

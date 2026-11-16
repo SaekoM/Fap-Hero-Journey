@@ -62,6 +62,12 @@ static func art_for(style: String) -> GaugeArt:
 	return TubeGaugeArt.new()
 
 
+# Whether the container is drawn in the journey's style. The drawn objects (tube, bottle, thermometer, dial, heart)
+# keep their own colours and the way each one fails.
+func takes_style() -> bool:
+	return false
+
+
 func draw_gauge(_stage: HoldGaugeStage) -> void:
 	pass
 

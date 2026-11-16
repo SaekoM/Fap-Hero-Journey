@@ -10,8 +10,17 @@ const FAIL_OUTLINE_SWELL: float = 14.0
 const FAIL_OUTLINE_WIDTH: float = 3.0
 
 
+func takes_style() -> bool:
+	return true
+
+
 func _is_liquid() -> bool:
 	return false
+
+
+# What flies out when it overfills, in the style's own particles.
+func spray_colour(stage: HoldGaugeStage) -> Color:
+	return _danger_colour(stage)
 
 
 func _fill_colour(stage: HoldGaugeStage) -> Color:

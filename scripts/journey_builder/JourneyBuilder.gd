@@ -76,6 +76,10 @@ var _after_save: Callable = Callable()
 var _open_child_btn: Button = null
 var _open_child_id: String = ""
 const CAUSE_SETTING_MEDIA_MISSING: String = "setting_media_missing"
+# A mini-game's own picture is stored still, no larger than this.
+const GAME_IMAGE_CAP: Vector2i = Vector2i(1024, 1024)
+# What a mini-game's picture may be. A GIF keeps its first frame.
+const GAME_IMAGE_EXTENSIONS: Array[String] = ["png", "jpg", "jpeg", "webp", "gif"]
 const CAUSE_SHOP_SLOTS_SHORT: String = "shop_slots_short"
 const CAUSE_LAYOUT_STALE: String = "layout_stale"
 const CAUSE_MINIGAME_INVALID: String = "minigame_invalid"
@@ -406,6 +410,13 @@ func _setup_graph_view() -> void:
 
 # Rebuilds the graph view from _graph_model. Called after a structural change.
 # {definition id: {name, kind}} for the canvas, from the live library.
+# The mini-game style this journey plays with: its own, or in a rendition with none of its own, its parent's.
+func game_style_in_effect() -> Dictionary:
+	if _rendition_mode and _journey_game_style.is_empty():
+		return _rendition_parent_game_style
+	return _journey_game_style
+
+
 func _minigame_lookup() -> Dictionary:
 	return MiniGameLibrary.name_lookup(_journey_minigames)
 
@@ -6054,6 +6065,10 @@ func _write_rendition_pack() -> Dictionary:
 	)
 	var items: Array = _pool_items_for_save(_rendition_owned_items(), paths["abs_dir"])
 	var item_images: Array = _rendition_item_image_fills(paths["abs_dir"])
+	# Only the rendition's own games: a base game's pictures stay in the base's folder.
+	var minigames: Array = await _store_minigame_images_for_save(
+		_rendition_owned_minigames(), paths, modal
+	)
 	if modal:
 		modal.queue_free()
 	if _save_aborted:
@@ -6076,7 +6091,7 @@ func _write_rendition_pack() -> Dictionary:
 		"counters": _rendition_owned_counters(),
 		"flags": _rendition_owned_flags(),
 		"items": items,
-		"minigames": _rendition_owned_minigames(),
+		"minigames": minigames,
 		"game_style": _journey_game_style,
 		"item_images": item_images,
 	}
@@ -6103,6 +6118,102 @@ func _ids_of(list: Array, key: String = "id") -> Dictionary:
 		if e is Dictionary and str((e as Dictionary).get(key, "")) != "":
 			ids[str((e as Dictionary).get(key, ""))] = true
 	return ids
+
+
+# The mini-game library as saved: each game's pictures stored in this save's folder and its paths made
+# journey-relative. A picture is stored still (an animated one keeps its first frame), and one used by several
+# games, or already stored as the journey's cover, is kept once.
+func _store_minigame_images_for_save(library: Array, paths: Dictionary, modal: Control) -> Array:
+	var stored: Dictionary = {}  # the creator's file → its journey-relative path
+	for raw: Variant in library:
+		if not (raw is Dictionary):
+			continue
+		var definition: Dictionary = raw
+		var pictures: Array[String] = MiniGameLibrary.image_paths(definition)
+		for number: int in pictures.size():
+			var source: String = pictures[number]
+			if stored.has(source):
+				continue
+			stored[source] = await _store_journey_image(
+				source,
+				paths["abs_dir"],
+				paths["abs_media_dir"],
+				"game_%s_%d" % [str(definition.get("id", "")), number],
+				paths["copied_images"],
+				GAME_IMAGE_CAP,
+				modal,
+				true
+			)
+	return MiniGameLibrary.library_with_image_paths(
+		library, func(path: String) -> String: return str(stored.get(path, ""))
+	)
+
+
+# A game's picture whose file has moved or gone since it was picked. Blocks the save, as a missing item image
+# does: storing nothing would quietly put a built-in shape where the creator meant a picture.
+func _collect_minigame_image_issues(issues: Array, library: Array) -> void:
+	for raw: Variant in library:
+		if not (raw is Dictionary):
+			continue
+		var definition: Dictionary = raw
+		var game_name: String = str(definition.get("name", "")).strip_edges()
+		for picture: String in MiniGameLibrary.image_paths(definition):
+			if _save_source_exists(picture):
+				continue
+			(
+				issues
+				. append(
+					{
+						"cause": CAUSE_MISSING_SOURCE,
+						"item": 'Mini-game "%s"' % (game_name if game_name != "" else "(unnamed)"),
+						"detail": "A picture no longer exists at: %s" % picture,
+						"hint": "Pick the picture again in the game's editor, or remove it.",
+					}
+				)
+			)
+
+
+# The still pictures already in this journey that a game could use, as [{label, path}]: the cover, each cast
+# portrait and each setting's backdrop. Animated ones are left out, because a game shows only stills.
+func journey_images_for_games() -> Array:
+	var images: Array = []
+	if _cover_path != "":
+		images.append({"label": "The cover", "path": _cover_path})
+	for raw: Variant in _journey_characters:
+		if not (raw is Dictionary):
+			continue
+		var character_name: String = str((raw as Dictionary).get("name", "")).strip_edges()
+		for portrait: Variant in (raw as Dictionary).get("portraits", []):
+			if portrait is Dictionary:
+				var portrait_name: String = (
+					str((portrait as Dictionary).get("name", "")).strip_edges()
+				)
+				(
+					images
+					. append(
+						{
+							"label": ("%s — %s" % [character_name, portrait_name]).strip_edges(),
+							"path": str((portrait as Dictionary).get("path", "")),
+						}
+					)
+				)
+	for raw: Variant in _journey_settings:
+		if not (raw is Dictionary):
+			continue
+		var setting_name: String = str((raw as Dictionary).get("name", "")).strip_edges()
+		var backdrops: Array = (raw as Dictionary).get("backgrounds", [])
+		for number: int in backdrops.size():
+			if backdrops[number] is Dictionary:
+				var label: String = setting_name if setting_name != "" else "A setting"
+				if backdrops.size() > 1:
+					label += " (%d)" % (number + 1)
+				images.append(
+					{"label": label, "path": str((backdrops[number] as Dictionary).get("path", ""))}
+				)
+	return images.filter(
+		func(image: Dictionary) -> bool:
+			return str(image["path"]).get_extension().to_lower() in GAME_IMAGE_EXTENSIONS
+	)
 
 
 # Custom items as saved: each icon (and an override's scripts) pooled into `abs_dir`, so the Items
@@ -6395,6 +6506,7 @@ func _validate_rendition_presave() -> bool:
 func _collect_rendition_presave_issues() -> Array:
 	_badge_pass_active = false  # a save is never answered from the badge cache (see _save_source_exists)
 	var issues: Array = []
+	_collect_minigame_image_issues(issues, _rendition_owned_minigames())
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var ordinals: Dictionary = JourneyGraph.type_ordinals(nodes)
 	for id: String in nodes:
@@ -6949,6 +7061,9 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 		_journey_characters, paths, modal
 	)
 	var settings_for_save: Array = await _pool_settings_for_save(_journey_settings, paths, modal)
+	var minigames_for_save: Array = await _store_minigame_images_for_save(
+		_journey_minigames, paths, modal
+	)
 
 	# The journey's own score — several tracks, shuffled at runtime.
 	var journey_bgm_out: Array = []
@@ -6985,7 +7100,7 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 		"Items": JourneyData.coerce_journey_items(items_for_save),
 		"Characters": JourneyData.coerce_journey_characters(characters_for_save),
 		"Settings": JourneyData.coerce_journey_settings(settings_for_save),
-		"MiniGames": MiniGameLibrary.parse_library(_journey_minigames),
+		"MiniGames": MiniGameLibrary.parse_library(minigames_for_save),
 		"Bgm": journey_bgm_out,
 		"BgmVolume": clampf(_journey_bgm_volume, 0.0, 1.0),
 	}
@@ -6997,7 +7112,10 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 		JourneyData.content_min_version(
 			_kept_wide_codec,
 			JourneyData.graph_has_minigames(_graph_model),
-			JourneyData.graph_needs_newer_build(_graph_model, _journey_minigames)
+			JourneyData.graph_needs_newer_build(_graph_model, _journey_minigames),
+			JourneyData.graph_places_a_game_of(
+				_graph_model, _journey_minigames, MiniGameLibrary.KINDS_FROM_0_9_4
+			)
 		)
 	)
 	_journey_id = str(result["JourneyId"])
@@ -8673,6 +8791,7 @@ func _collect_settings_library_issues(issues: Array) -> void:
 func _collect_presave_issues_graph() -> Array:
 	var issues: Array = []
 	_collect_settings_library_issues(issues)
+	_collect_minigame_image_issues(issues, _journey_minigames)
 	_collect_journey_meta_issues(issues)
 
 	var nodes: Dictionary = _graph_model.get("nodes", {})
@@ -9549,6 +9668,10 @@ func _save_check_minigame(data: Dictionary, ctx: String, issues: Array) -> void:
 		detail = "Plays a game that is no longer in the journey's mini-game library."
 	elif not MiniGameLibrary.HOST_NODE in MiniGameLibrary.KIND_HOSTS[definition["kind"]]:
 		detail = "Plays a game that only runs during a boss encounter, not between rounds."
+	var hint: String = "Pick a game for this node in its side panel, or delete the node."
+	if detail == "" and MiniGameLibrary.lacks_its_picture(definition):
+		detail = "Plays a Slide Puzzle that has no picture to cut into tiles."
+		hint = "Add a PICTURE in the game's editor (JOURNEY INFO → MANAGE MINI-GAMES)."
 	if detail != "":
 		(
 			issues
@@ -9557,7 +9680,7 @@ func _save_check_minigame(data: Dictionary, ctx: String, issues: Array) -> void:
 					"cause": CAUSE_MINIGAME_INVALID,
 					"item": ctx,
 					"detail": detail,
-					"hint": "Pick a game for this node in its side panel, or delete the node.",
+					"hint": hint,
 				}
 			)
 		)

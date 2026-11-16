@@ -185,3 +185,106 @@ func test_a_turn_view_hands_its_style_to_its_lamps_stage_and_meter() -> void:
 	assert_object(view._stage.style).is_same(stone)
 	assert_object(view._meter.style).is_same(stone)
 	assert_bool(view._accent.is_equal_approx(stone.accent)).is_true()
+
+
+# ── Buttons ──────────────────────────────────────────────────────────────────
+
+
+func _styled_button(colour: Color, style: MiniGameStyle) -> Button:
+	var button: Button = auto_free(Button.new())
+	button.text = "Spin"
+	MiniGamePanel.style_button(button, colour, style)
+	return button
+
+
+func _box(button: Button, state: String) -> StyleBoxFlat:
+	return button.get_theme_stylebox(state) as StyleBoxFlat
+
+
+# With no style, a game's button is the app's own button, state for state.
+func test_the_apps_own_button_is_the_one_games_always_had() -> void:
+	var styled: Button = _styled_button(UITheme.MINIGAME, MiniGameStyle.app_style())
+	var plain: Button = auto_free(Button.new())
+	plain.text = "Spin"
+	UITheme.style_button(plain, UITheme.MINIGAME)
+	assert_str(styled.text).is_equal(plain.text)
+	for state: String in ["normal", "hover", "pressed"]:
+		var styled_box: StyleBoxFlat = _box(styled, state)
+		var plain_box: StyleBoxFlat = _box(plain, state)
+		assert_bool(styled_box.bg_color.is_equal_approx(plain_box.bg_color)).is_true()
+		assert_bool(styled_box.border_color.is_equal_approx(plain_box.border_color)).is_true()
+	for colour_name: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		var styled_colour: Color = styled.get_theme_color(colour_name)
+		assert_bool(styled_colour.is_equal_approx(plain.get_theme_color(colour_name))).is_true()
+
+
+# The lesser button and the dial's arrows keep the purples they always had under the app's own style.
+func test_the_apps_own_lesser_buttons_keep_their_purples() -> void:
+	var style: MiniGameStyle = MiniGameStyle.app_style()
+	assert_bool(style.second.is_equal_approx(UITheme.PURPLE_BRIGHT)).is_true()
+	assert_bool(style.edge_light.is_equal_approx(UITheme.PURPLE_MID)).is_true()
+
+
+func test_a_styled_button_sits_on_the_palettes_surfaces() -> void:
+	var stone: MiniGameStyle = _style_of(MiniGameStyle.PRESET_STONE)
+	var button: Button = _styled_button(stone.accent, stone)
+	assert_str(button.text).is_equal("SPIN")
+	assert_bool(_box(button, "normal").bg_color.is_equal_approx(stone.surface_deep)).is_true()
+	assert_bool(_box(button, "pressed").bg_color.is_equal_approx(stone.accent)).is_true()
+	var hovered: Color = MiniGamePanel.button_hover_fill(stone.accent, stone)
+	assert_bool(_box(button, "hover").bg_color.is_equal_approx(hovered)).is_true()
+
+
+# On every palette, in each state, a button's words can be read on its fill and its edge shows on the panel.
+func test_a_styled_button_can_be_read_in_every_state() -> void:
+	for preset: String in MiniGameStyle.PRESETS:
+		var style: MiniGameStyle = _style_of(preset)
+		for colour: Color in [style.accent, style.second, style.edge_light]:
+			var button: Button = _styled_button(colour, style)
+			var words: Dictionary = {
+				"normal": "font_color", "hover": "font_hover_color", "pressed": "font_pressed_color"
+			}
+			for state: String in words:
+				var fill: Color = Color(_box(button, state).bg_color, 1.0)
+				var contrast: float = UITheme.contrast_ratio(
+					button.get_theme_color(words[state]), fill
+				)
+				assert_bool(contrast >= UITheme.MIN_UI_CONTRAST).is_true()
+
+
+func test_a_button_takes_its_frames_corners() -> void:
+	var notched: StyleBoxFlat = MiniGamePanel.button_box(
+		Color.WHITE, Color.BLACK, _custom_frame(MiniGameStyle.FRAME_NOTCHED)
+	)
+	assert_int(notched.corner_detail).is_equal(1)
+	var brackets: StyleBoxFlat = MiniGamePanel.button_box(
+		Color.WHITE, Color.BLACK, _custom_frame(MiniGameStyle.FRAME_BRACKETS)
+	)
+	assert_int(brackets.corner_radius_top_left).is_equal(0)
+	var thin: StyleBoxFlat = MiniGamePanel.button_box(
+		Color.WHITE, Color.BLACK, _custom_frame(MiniGameStyle.FRAME_THIN)
+	)
+	assert_int(thin.border_width_left).is_equal(MiniGamePanel.THIN_BORDER_WIDTH)
+
+
+func test_only_the_glowing_material_gives_a_button_a_glow() -> void:
+	for material: String in MiniGameStyle.MATERIALS:
+		var style: MiniGameStyle = MiniGameStyle.resolve(
+			{"preset": MiniGameStyle.PRESET_CUSTOM, "material": material},
+			{},
+			UITheme.COLOUR_MODE_OFF
+		)
+		var box: StyleBoxFlat = MiniGamePanel.button_box(Color.WHITE, Color.BLACK, style)
+		assert_bool(box.shadow_size > 0).is_equal(material == MiniGameStyle.MATERIAL_GLOWING)
+
+
+func test_readable_on_works_on_light_and_dark_grounds() -> void:
+	var cream: Color = Color.html("#efe6d2")
+	var night: Color = Color.html("#07080f")
+	for colour: Color in [UITheme.AMBER, UITheme.WHITE_SOFT, Color.html("#3b3329")]:
+		for ground: Color in [cream, night]:
+			var shown: Color = MiniGameStyle.readable_on(colour, ground, UITheme.MIN_TEXT_CONTRAST)
+			(
+				assert_bool(UITheme.contrast_ratio(shown, ground) >= UITheme.MIN_TEXT_CONTRAST)
+				. is_true()
+			)

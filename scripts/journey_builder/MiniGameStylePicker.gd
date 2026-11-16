@@ -1,0 +1,287 @@
+class_name MiniGameStylePicker
+extends VBoxContainer
+
+# Picks a mini-game style (MiniGameStyle): a preset, or CUSTOM with each of its five parts, beside a live sample of
+# what it gives. The same picker sets a journey's style and a single game's.
+#
+# Where the thing being styled can go without a style of its own (a game takes the journey's, a rendition its
+# parent's), the first choice is that, named by `inherit_label`, and it stores {}. A base journey has no such choice:
+# there, the app's own stores {}, so a journey that never picks a style saves exactly as it did before styles.
+
+signal changed(style: Dictionary)
+
+# The choice that stores no style: take whatever is inherited.
+const OPTION_INHERIT: String = ""
+const PART_LABELS: Dictionary = {
+	MiniGameStyle.PART_PALETTE: "PALETTE",
+	MiniGameStyle.PART_MATERIAL: "MATERIAL",
+	MiniGameStyle.PART_FRAME: "PANEL FRAME",
+	MiniGameStyle.PART_PARTICLES: "PARTICLES",
+	MiniGameStyle.PART_SOUNDS: "SOUNDS",
+}
+const PART_TIPS: Dictionary = {
+	MiniGameStyle.PART_PALETTE: "The colours of the game's panel, its text and its buttons.",
+	MiniGameStyle.PART_MATERIAL:
+	"How the plain looks are drawn: tracks, fills, lamps, tokens and rings. The drawn objects keep their own.",
+	MiniGameStyle.PART_FRAME: "The border of the game's panel and the corners of its buttons.",
+	MiniGameStyle.PART_PARTICLES: "What a burst throws when something goes well.",
+	MiniGameStyle.PART_SOUNDS:
+	"The voice of the game's built-in sounds. Recordings, like the lock's latch, stay as they are.",
+}
+const LABEL_FONT_SIZE: int = 10
+const SAMPLE_HEIGHT: float = 104.0
+const SAMPLE_BURST_STRENGTH: float = 0.6
+
+var _stored: Dictionary = {}
+var _inherit_label: String = ""
+var _inherited: Dictionary = {}
+var _definition: Dictionary = {}
+var _options: Array[String] = []
+var _preset: OptionButton
+var _parts_box: VBoxContainer
+var _part_pickers: Dictionary = {}  # part -> OptionButton
+var _sample: Sample
+
+
+# `stored` is the style as saved. `inherit_label` names the choice that stores none ("" = there isn't one), and
+# `inherited` is the style that choice gives. `definition` is the game being styled, for its accent colour.
+func setup(
+	stored: Dictionary,
+	inherit_label: String = "",
+	inherited: Dictionary = {},
+	definition: Dictionary = {}
+) -> void:
+	_stored = MiniGameStyle.normalize(stored)
+	_inherit_label = inherit_label
+	_inherited = MiniGameStyle.normalize(inherited)
+	_definition = definition
+	add_theme_constant_override("separation", 6)
+	_build()
+	_show_stored()
+
+
+func _exit_tree() -> void:
+	UISound.use_the_apps_own_game_sounds()
+
+
+# ── What the choices mean ────────────────────────────────────────────────────
+
+
+# The choices in order: the inherited one if there is one, each preset, then custom.
+static func option_ids(has_inherit: bool) -> Array[String]:
+	var ids: Array[String] = []
+	if has_inherit:
+		ids.append(OPTION_INHERIT)
+	ids.append_array(MiniGameStyle.PRESETS)
+	ids.append(MiniGameStyle.PRESET_CUSTOM)
+	return ids
+
+
+# Which choice shows a stored style. No style is the inherited choice where there is one, else the app's own.
+static func option_of(stored: Dictionary, has_inherit: bool) -> String:
+	var style: Dictionary = MiniGameStyle.normalize(stored)
+	if style.is_empty():
+		return OPTION_INHERIT if has_inherit else MiniGameStyle.PRESET_APP
+	return str(style["preset"])
+
+
+# What a choice stores. `parts` are the five parts a custom style starts from: those of what was showing.
+static func style_for_option(option: String, has_inherit: bool, parts: Dictionary) -> Dictionary:
+	if option == OPTION_INHERIT:
+		return {}
+	if option == MiniGameStyle.PRESET_APP and not has_inherit:
+		return {}
+	if option != MiniGameStyle.PRESET_CUSTOM:
+		return MiniGameStyle.normalize({"preset": option})
+	var custom: Dictionary = parts.duplicate()
+	custom["preset"] = MiniGameStyle.PRESET_CUSTOM
+	return MiniGameStyle.normalize(custom)
+
+
+# The stored style that is in effect: the one chosen here, or the inherited one when none is.
+func effective_style() -> Dictionary:
+	return _stored if not _stored.is_empty() else _inherited
+
+
+func _has_inherit() -> bool:
+	return _inherit_label != ""
+
+
+# ── Building ─────────────────────────────────────────────────────────────────
+
+
+func _build() -> void:
+	_options = option_ids(_has_inherit())
+	_preset = OptionButton.new()
+	_preset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for option: String in _options:
+		_preset.add_item(_option_name(option))
+	UITheme.style_option_button(_preset)
+	_preset.item_selected.connect(_on_preset_selected)
+	add_child(_preset)
+
+	_parts_box = VBoxContainer.new()
+	_parts_box.add_theme_constant_override("separation", 4)
+	add_child(_parts_box)
+	for part: String in MiniGameStyle.PARTS:
+		_parts_box.add_child(_part_label(part))
+		var picker: OptionButton = OptionButton.new()
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for choice: String in MiniGameStyle.PART_CHOICES[part]:
+			picker.add_item(MiniGameStyle.part_choice_name(part, choice))
+		UITheme.style_option_button(picker)
+		picker.item_selected.connect(_on_part_selected.bind(part))
+		_parts_box.add_child(picker)
+		_part_pickers[part] = picker
+
+	_sample = Sample.new()
+	_sample.custom_minimum_size = Vector2(0.0, SAMPLE_HEIGHT)
+	_sample.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sample.tooltip_text = UITheme.wrap_tip(
+		"A sample of this style. Click it to see its burst and hear its sounds."
+	)
+	_sample.clicked.connect(_on_sample_clicked)
+	add_child(_sample)
+
+
+func _option_name(option: String) -> String:
+	if option == OPTION_INHERIT:
+		return _inherit_label
+	return str(MiniGameStyle.PRESET_NAMES[option])
+
+
+func _part_label(part: String) -> Label:
+	var label: Label = Label.new()
+	label.text = str(PART_LABELS[part])
+	label.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+	label.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
+	label.uppercase = true
+	# A Label ignores the mouse by default, so a tooltip on one would never be seen.
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	label.tooltip_text = UITheme.wrap_tip(str(PART_TIPS[part]))
+	return label
+
+
+# ── Showing and changing ─────────────────────────────────────────────────────
+
+
+func _show_stored() -> void:
+	_preset.selected = maxi(0, _options.find(option_of(_stored, _has_inherit())))
+	var is_custom: bool = str(_stored.get("preset", "")) == MiniGameStyle.PRESET_CUSTOM
+	_parts_box.visible = is_custom
+	var parts: Dictionary = MiniGameStyle.parts_of(effective_style())
+	for part: String in MiniGameStyle.PARTS:
+		var choices: Array = MiniGameStyle.PART_CHOICES[part]
+		(_part_pickers[part] as OptionButton).selected = maxi(0, choices.find(parts[part]))
+	refresh_sample()
+
+
+# Redraws the sample for what the picker shows now. Also for the editor to call when the game's accent colour
+# changes, which the sample is drawn in.
+func refresh_sample() -> void:
+	_sample.style = MiniGameStyle.resolve(
+		effective_style(), _game_without_its_stored_style(), UITheme.colour_mode
+	)
+	_sample.queue_redraw()
+	# So the voice is ready by the time the sample is clicked.
+	UISound.use_game_sound_set(_sample.style.sounds)
+
+
+# The game being styled, minus the style saved on it. A game's own style wins over whatever it is resolved with
+# (MiniGameStyle.chosen_for), and the saved one is only replaced after the picker reports a change, so with it left
+# in the sample would keep showing the choice before this one.
+func _game_without_its_stored_style() -> Dictionary:
+	var game: Dictionary = _definition.duplicate()
+	game.erase("style")
+	return game
+
+
+func _on_preset_selected(index: int) -> void:
+	var showing: Dictionary = MiniGameStyle.parts_of(effective_style())
+	_store(style_for_option(_options[index], _has_inherit(), showing))
+
+
+func _on_part_selected(index: int, part: String) -> void:
+	var custom: Dictionary = MiniGameStyle.parts_of(_stored)
+	custom[part] = MiniGameStyle.PART_CHOICES[part][index]
+	custom["preset"] = MiniGameStyle.PRESET_CUSTOM
+	_store(MiniGameStyle.normalize(custom))
+
+
+func _store(style: Dictionary) -> void:
+	_stored = style
+	_show_stored()
+	changed.emit(_stored.duplicate())
+
+
+func _on_sample_clicked() -> void:
+	MiniGameFx.burst(_sample, _sample.size / 2.0, SAMPLE_BURST_STRENGTH, _sample.style)
+	UISound.use_game_sound_set(_sample.style.sounds)
+	UISound.win_sting(1.0, false)
+
+
+# A small panel in the style: its frame, a track with a fill, lamps, an arc and a line of text.
+class Sample:
+	extends Control
+
+	signal clicked
+
+	const INSET: float = 14.0
+	const TRACK_HEIGHT: float = 20.0
+	const TRACK_FILLED: float = 0.6
+	const LAMP_RADIUS: float = 9.0
+	const LAMP_GAP: float = 26.0
+	const ARC_RADIUS: float = 16.0
+	const ARC_WIDTH: float = 9.0
+	const ARC_FROM: float = PI
+	const ARC_TO: float = TAU
+	const TEXT_FONT_SIZE: int = 13
+	const ROW_GAP: float = 12.0
+
+	var style: MiniGameStyle = MiniGameStyle.app_style()
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	func _gui_input(event: InputEvent) -> void:
+		var press: InputEventMouseButton = event as InputEventMouseButton
+		if press != null and press.pressed and press.button_index == MOUSE_BUTTON_LEFT:
+			clicked.emit()
+			accept_event()
+
+	func _draw() -> void:
+		draw_style_box(MiniGamePanel.stylebox(style), Rect2(Vector2.ZERO, size))
+		MiniGamePanel.draw_frame(self, style)
+		var font: Font = get_theme_font("font", "Label")
+		var left: float = INSET
+		var top: float = INSET
+		draw_string(
+			font,
+			Vector2(left, top + TEXT_FONT_SIZE),
+			"SAMPLE",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			TEXT_FONT_SIZE,
+			style.text_colour(style.accent)
+		)
+		var arc_centre: Vector2 = Vector2(size.x - INSET - ARC_RADIUS, top + ARC_RADIUS + 2.0)
+		MiniGameDraw.ring_segment(
+			self, arc_centre, ARC_RADIUS, ARC_WIDTH, ARC_FROM, ARC_TO, style.accent, style
+		)
+		var lamps_x: float = arc_centre.x - ARC_RADIUS - LAMP_GAP
+		MiniGameDraw.disc(
+			self, Vector2(lamps_x, arc_centre.y - 4.0), LAMP_RADIUS, style.glow, style
+		)
+		MiniGameDraw.disc(
+			self, Vector2(lamps_x - LAMP_GAP, arc_centre.y - 4.0), LAMP_RADIUS, style.accent, style
+		)
+		var track: Rect2 = Rect2(
+			left, size.y - INSET - TRACK_HEIGHT, size.x - 2.0 * INSET, TRACK_HEIGHT
+		)
+		MiniGameDraw.well(self, track, style)
+		var filled: Rect2 = Rect2(
+			track.position, Vector2(track.size.x * TRACK_FILLED, track.size.y)
+		)
+		MiniGameDraw.slab(self, filled, style.accent, style)
+		MiniGameDraw.well_edge(self, track, style)

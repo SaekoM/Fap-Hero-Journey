@@ -5538,6 +5538,13 @@ func _new_qte_game(event: Dictionary, knobs: Dictionary, duration_ms: int) -> Qu
 	)
 
 
+# A Quick-Time Event has no panel, but its bursts and sounds follow the game's style.
+func _qte_style(definition: Dictionary) -> MiniGameStyle:
+	return MiniGameStyle.resolve(
+		GameState.Journey.get("game_style", {}), definition, UITheme.colour_mode
+	)
+
+
 func _begin_qte(event: Dictionary) -> void:
 	var definition: Dictionary = _qte_definition(str(event.get("game", "")))
 	if definition.is_empty():
@@ -5549,6 +5556,8 @@ func _begin_qte(event: Dictionary) -> void:
 		return  # over the video it needs a length to play in; the editor flags this one
 	_dodged_attacks.erase(str(event.get("attack_id", "")))
 	var view: QuickTimeEventView = QuickTimeEventView.new()
+	view.style = _qte_style(definition)
+	view.words = definition.get("words", {})
 	add_child(view)
 	view.setup(
 		_new_qte_game(event, definition["knobs"], int(event["duration_ms"])),
@@ -5605,6 +5614,8 @@ func _begin_held_qte(event: Dictionary, definition: Dictionary) -> void:
 	_hold_round(true)
 	var knobs: Dictionary = definition["knobs"]
 	_held_qte = QuickTimeEventView.new()
+	_held_qte.style = _qte_style(definition)
+	_held_qte.words = definition.get("words", {})
 	add_child(_held_qte)
 	_held_qte.setup_held(
 		_new_qte_game(

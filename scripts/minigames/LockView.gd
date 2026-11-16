@@ -226,7 +226,7 @@ func _on_lock_gives_way() -> void:
 		UISound.jackpot_sting()
 	else:
 		UISound.win_sting(1.0, _light_strength >= 0.5)
-	MiniGameFx.burst(self, _art.reward_center(size), _light_strength)  # free of any clipping on the stage
+	MiniGameFx.burst(self, _art.reward_center(size), _light_strength, _art.style)  # free of any clipping on the stage
 
 
 func _on_finale_tween_finished() -> void:

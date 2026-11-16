@@ -15,6 +15,10 @@ const KINDS: Array[String] = [
 	StopTheBarGame.KIND,
 	HoldReleaseGame.KIND,
 	PushYourLuckGame.KIND,
+	ShellGame.KIND,
+	EchoGame.KIND,
+	MemoryPairsGame.KIND,
+	SlidePuzzleGame.KIND,
 ]
 
 # Which host each game can run on. MINIGAMES_DESIGN.md → "Placement — two hosts".
@@ -27,6 +31,10 @@ const KIND_HOSTS: Dictionary = {
 	StopTheBarGame.KIND: [HOST_NODE],
 	HoldReleaseGame.KIND: [HOST_NODE],
 	PushYourLuckGame.KIND: [HOST_NODE],
+	ShellGame.KIND: [HOST_NODE],
+	EchoGame.KIND: [HOST_NODE],
+	MemoryPairsGame.KIND: [HOST_NODE],
+	SlidePuzzleGame.KIND: [HOST_NODE],
 }
 
 # Skill games score 0–100 and the author draws tiers on the score; chance games end in named outcomes,
@@ -39,6 +47,22 @@ const CHANCE_KINDS: Array[String] = [DoubleOrNothingGame.KIND, PushYourLuckGame.
 const NEWER_KINDS: Array[String] = [
 	StopTheBarGame.KIND, HoldReleaseGame.KIND, PushYourLuckGame.KIND
 ]
+
+# Games added in 0.9.4, which an older build would likewise play as a Safe-Cracker: placing one raises the floor
+# again (JourneyData.JOURNEY_MIN_APP_VERSION_0_9_4_GAMES).
+const KINDS_FROM_0_9_4: Array[String] = [
+	ShellGame.KIND, EchoGame.KIND, MemoryPairsGame.KIND, SlidePuzzleGame.KIND
+]
+
+# The pictures a game's creator may give it, by kind, as [the definition's key, the most it holds]: a list of paths.
+# A path is wherever the creator's file is while the journey is being built, journey-relative once saved, and
+# absolute again once loaded. Everything that moves a journey's files (the save, a rendition, the package, the
+# loader) reads them through image_paths and with_image_paths, so a new kind only has to be listed here.
+const IMAGE_LISTS: Dictionary = {
+	MemoryPairsGame.KIND: ["faces", MemoryGlyphs.COUNT],
+	# One picture, held as a list of one so it moves with the rest.
+	SlidePuzzleGame.KIND: ["picture", 1],
+}
 
 const MAX_ATTEMPTS: int = 5
 
@@ -63,6 +87,10 @@ const GAME_CHARACTER_MOMENTS: Dictionary = {
 	StopTheBarGame.KIND: ["idle", "hit", "miss", "passed", "failed"],
 	HoldReleaseGame.KIND: ["idle", "hit", "miss", "passed", "failed"],
 	PushYourLuckGame.KIND: ["idle", "win", "bust", "banked"],
+	ShellGame.KIND: ["idle", "right", "wrong", "passed", "failed"],
+	EchoGame.KIND: ["idle", "in_time", "off", "passed", "failed"],
+	MemoryPairsGame.KIND: ["idle", "match", "mistake", "all_found", "failed"],
+	SlidePuzzleGame.KIND: ["idle", "solved", "failed"],
 }
 
 # The tiers a new Push Your Luck starts with: [id, name, lowest pot].
@@ -74,6 +102,8 @@ const DEFAULT_POT_TIERS: Array = [
 const DEFAULT_SKILL_TIERS: Array = [
 	["fail", "Fail", 0], ["pass", "Pass", 40], ["perfect", "Perfect", 90]
 ]
+# A Slide Puzzle is all or nothing, so a new one starts with the only two tiers a score can land in.
+const DEFAULT_PUZZLE_TIERS: Array = [["fail", "Fail", 0], ["solved", "Solved", 100]]
 
 
 static func is_chance(kind: String) -> bool:
@@ -109,6 +139,8 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 		"timeout_tier": str(raw.get("timeout_tier", "")),
 		# {} = the journey's own style (MiniGameStyle).
 		"style": MiniGameStyle.normalize(raw.get("style", {})),
+		# Only the words the creator changed (MiniGameWords).
+		"words": MiniGameWords.normalize(raw.get("words", {}), kind),
 	}
 	# The creator's own framing. Only a game with a screen of its own has an intro and a panel to colour.
 	if HOST_NODE in KIND_HOSTS[kind]:
@@ -124,6 +156,14 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 			definition["knobs"] = QuickTimeEventGame.normalize_knobs(raw_knobs)
 		StopTheBarGame.KIND:
 			definition["knobs"] = StopTheBarGame.normalize_knobs(raw_knobs)
+		ShellGame.KIND:
+			definition["knobs"] = ShellGame.normalize_knobs(raw_knobs)
+		EchoGame.KIND:
+			definition["knobs"] = EchoGame.normalize_knobs(raw_knobs)
+		MemoryPairsGame.KIND:
+			definition["knobs"] = MemoryPairsGame.normalize_knobs(raw_knobs)
+		SlidePuzzleGame.KIND:
+			definition["knobs"] = SlidePuzzleGame.normalize_knobs(raw_knobs)
 		PushYourLuckGame.KIND:
 			definition["knobs"] = PushYourLuckGame.normalize_knobs(raw_knobs)
 			var stack: String = str(raw.get("stack", StackArt.DEFAULT_STYLE))
@@ -149,6 +189,11 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 			definition["rungs"] = _normalize_rungs(raw.get("rungs", []))
 			definition["bust_rewards"] = normalize_rewards(raw.get("bust_rewards", {}), false)
 			definition["bust_result_text"] = str(raw.get("bust_result_text", "")).strip_edges()
+	if IMAGE_LISTS.has(kind):
+		var image_list: Array = IMAGE_LISTS[kind]
+		definition[image_list[0]] = _normalize_image_list(
+			raw.get(image_list[0], []), int(image_list[1])
+		)
 	if GAME_CHARACTER_MOMENTS.has(kind):
 		definition["game_character"] = _normalize_game_character(
 			raw.get("game_character", {}), kind
@@ -164,12 +209,77 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 		definition["timeout_tier"] = ""
 	else:
 		var raw_tiers: Array = raw.get("tiers", []) if raw.get("tiers") is Array else []
-		definition["tiers"] = _score_tiers(raw_tiers)
+		definition["tiers"] = _score_tiers(
+			raw_tiers, DEFAULT_PUZZLE_TIERS if kind == SlidePuzzleGame.KIND else DEFAULT_SKILL_TIERS
+		)
 		for tier: Dictionary in definition["tiers"]:
 			tier["rewards"] = normalize_rewards(tier["rewards"])
 		if not _tier_ids(definition["tiers"]).has(definition["timeout_tier"]):
 			definition["timeout_tier"] = ""  # "" = the lowest tier
 	return definition
+
+
+# ── Pictures ─────────────────────────────────────────────────────────────────
+
+
+# A stored list of picture paths made safe to use: no blanks, and no more than it holds.
+static func _normalize_image_list(raw: Variant, most: int) -> Array:
+	var paths: Array = []
+	if not raw is Array:
+		return paths
+	for entry: Variant in raw:
+		var path: String = str(entry).strip_edges()
+		if path != "" and paths.size() < most:
+			paths.append(path)
+	return paths
+
+
+# Every picture `definition` holds, in order.
+static func image_paths(definition: Dictionary) -> Array[String]:
+	var paths: Array[String] = []
+	var image_list: Array = IMAGE_LISTS.get(str(definition.get("kind", "")), [])
+	if image_list.is_empty():
+		return paths
+	var stored: Variant = definition.get(image_list[0], [])
+	if stored is Array:
+		for entry: Variant in stored:
+			if str(entry) != "":
+				paths.append(str(entry))
+	return paths
+
+
+# Whether `definition` is a game that can't be played without a picture, and has none: a Slide Puzzle has nothing
+# to cut into tiles. One placed on a node can't be saved like that.
+static func lacks_its_picture(definition: Dictionary) -> bool:
+	return (
+		str(definition.get("kind", "")) == SlidePuzzleGame.KIND
+		and image_paths(definition).is_empty()
+	)
+
+
+# A copy of `definition` with each picture's path replaced by what `new_path` (path -> String) returns for it.
+# A picture given "" is dropped.
+static func with_image_paths(definition: Dictionary, new_path: Callable) -> Dictionary:
+	var copy: Dictionary = definition.duplicate(true)
+	var image_list: Array = IMAGE_LISTS.get(str(definition.get("kind", "")), [])
+	if image_list.is_empty():
+		return copy
+	var moved: Array = []
+	for path: String in image_paths(definition):
+		var moved_to: String = str(new_path.call(path))
+		if moved_to != "":
+			moved.append(moved_to)
+	copy[image_list[0]] = moved
+	return copy
+
+
+# with_image_paths over a whole library.
+static func library_with_image_paths(library: Array, new_path: Callable) -> Array:
+	var out: Array = []
+	for definition: Variant in library:
+		if definition is Dictionary:
+			out.append(with_image_paths(definition as Dictionary, new_path))
+	return out
 
 
 # ── Tiers ────────────────────────────────────────────────────────────────────
@@ -182,8 +292,8 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 # Sorted lowest first; the lowest tier always starts at 0, so every score lands in exactly one tier and
 # there are no gaps to fall through. A tier on a score another already starts at moves up to the next
 # free one, rather than vanishing along with its rewards; one that can't fit under 100 is dropped.
-static func _score_tiers(raw_tiers: Array) -> Array:
-	return _threshold_tiers(raw_tiers, "min_score", 100, DEFAULT_SKILL_TIERS)
+static func _score_tiers(raw_tiers: Array, defaults: Array = DEFAULT_SKILL_TIERS) -> Array:
+	return _threshold_tiers(raw_tiers, "min_score", 100, defaults)
 
 
 static func _threshold_tiers(raw_tiers: Array, key: String, highest: int, defaults: Array) -> Array:
@@ -374,7 +484,7 @@ static func accent_color(definition: Dictionary) -> Color:
 	return Color.html(accent) if accent != "" else UITheme.MINIGAME
 
 
-# A game's optional character: {character, placement, moments: {moment: {portrait, transition}}}. Character
+# A game's optional character: {character, placement, moments: {moment: {portrait, transition, lines}}}. Character
 # and placement are ids from CAST; a blank placement or portrait means the character's first one. Moments
 # are rebuilt from the game's own list, so each game always has exactly its own. No character → {}.
 static func _normalize_game_character(raw: Variant, kind: String) -> Dictionary:
@@ -393,6 +503,10 @@ static func _normalize_game_character(raw: Variant, kind: String) -> Dictionary:
 			GameCharacterView.DEFAULT_TRANSITION
 		)
 		moments[moment] = {"portrait": str(entry.get("portrait", "")), "transition": transition}
+		# Only a moment with something to say stores its lines, so a character with none saves as it always did.
+		var lines: Array = GameCharacterView.normalize_lines(entry.get("lines", []))
+		if not lines.is_empty():
+			moments[moment]["lines"] = lines
 	return {
 		"character": character,
 		"placement": str(src.get("placement", "")).strip_edges(),
@@ -504,14 +618,23 @@ static func _all_changes(library: Array) -> Array:
 
 
 # The tiers of a skill game that no score can land in, given its knobs. The scores of Quick-Time Event, Stop
-# the Bar and Hold & Release move in fine steps, so only a Safe-Cracker's can have gaps; and a chance game's tiers are the ways it can
-# end.
+# the Bar and Hold & Release move in fine steps, so only a Safe-Cracker's, a Shell Game's and a Memory Pairs' can have gaps; and a
+# chance game's tiers are the ways it can end.
 static func unreachable_tiers(definition: Dictionary) -> Array:
-	if str(definition.get("kind", "")) == PushYourLuckGame.KIND:
-		return _unreachable_pot_tiers(definition)
-	if str(definition.get("kind", "")) != SafeCrackerGame.KIND:
-		return []
-	var scores: Dictionary = SafeCrackerGame.reachable_scores(definition["knobs"])
+	var scores: Dictionary = {}
+	match str(definition.get("kind", "")):
+		PushYourLuckGame.KIND:
+			return _unreachable_pot_tiers(definition)
+		SafeCrackerGame.KIND:
+			scores = SafeCrackerGame.reachable_scores(definition["knobs"])
+		ShellGame.KIND:
+			scores = ShellGame.reachable_scores(definition["knobs"])
+		MemoryPairsGame.KIND:
+			scores = MemoryPairsGame.reachable_scores(definition["knobs"])
+		SlidePuzzleGame.KIND:
+			scores = SlidePuzzleGame.reachable_scores(definition["knobs"])
+		_:
+			return []
 	var tiers: Array = definition["tiers"]
 	var out: Array = []
 	for i in tiers.size():

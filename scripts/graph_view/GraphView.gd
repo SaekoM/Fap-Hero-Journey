@@ -167,6 +167,10 @@ const MINIGAME_KIND_LABELS: Dictionary = {
 	StopTheBarGame.KIND: "STOP THE BAR",
 	HoldReleaseGame.KIND: "HOLD & RELEASE",
 	PushYourLuckGame.KIND: "PUSH YOUR LUCK",
+	ShellGame.KIND: "SHELL GAME",
+	EchoGame.KIND: "ECHO",
+	MemoryPairsGame.KIND: "MEMORY PAIRS",
+	SlidePuzzleGame.KIND: "SLIDE PUZZLE",
 }
 var _state_marks: Dictionary = {}
 var _state_focus: String = ""

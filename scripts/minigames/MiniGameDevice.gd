@@ -9,6 +9,9 @@ const NOT_RUNNING: int = -1
 # A stream of axis positions is sent no faster than this, each move a little longer so the device keeps gliding.
 const AXIS_STREAM_INTERVAL_MS: int = 33
 const AXIS_STREAM_MOVE_MS: int = 50
+# A resting device is a stroke with no length, so it stays ready for taps. Its half cycle only says how seldom the
+# device is told again to stay where it is.
+const REST_HALF_CYCLE_MS: int = 60000
 
 var _lo: int = NOT_RUNNING
 var _hi: int = NOT_RUNNING
@@ -36,6 +39,33 @@ func hold(lo: int, hi: int, half_cycle_ms: int) -> void:
 		DeviceFiller.set_params(lo, hi, half_cycle_ms)
 	else:
 		DeviceFiller.start(lo, hi, half_cycle_ms)
+
+
+# Running but still, at the bottom of the stroke: where notes are played from (play_notes, stroke_once).
+func rest() -> void:
+	hold(0, 0, REST_HALF_CYCLE_MS)
+
+
+# Moves the resting stroke to `position`, 0-100, over `duration_ms`. Serial and Buttplug strokers only: a WiFi Handy
+# can't answer a single move in time.
+func move_stroke(position: int, duration_ms: int) -> void:
+	if is_running():
+		DeviceFiller.move_stroke(position, duration_ms)
+
+
+# One stroke from rest, begun now: up to `height` over `rise_ms`, then down to the bottom over `fall_ms`. Serial and
+# Buttplug strokers only, as move_stroke.
+func stroke_once(height: int, rise_ms: int, fall_ms: int) -> void:
+	if is_running():
+		DeviceFiller.stroke_once(height, rise_ms, fall_ms)
+
+
+# A rhythm of notes: the stroke reaches the bottom at each of `times_ms` from now, and its top halfway through the
+# wait before each. Known ahead, so a WiFi Handy gets it too, as one script.
+func play_notes(times_ms: Array) -> void:
+	if is_running():
+		_requests += 1
+		DeviceFiller.play_notes(times_ms)
 
 
 # Small strokes walking up and down the range, slowing from `fastest_ms` to `slowest_ms` over `secs`, then

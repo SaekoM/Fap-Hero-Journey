@@ -203,6 +203,11 @@ static func enumerate_assets(journey_data: Dictionary, cover_rel: String = "") -
 	for item: Variant in journey_data.get("Items", []):
 		if item is Dictionary:
 			_note(roles, str((item as Dictionary).get("Image", "")), ROLE_IMAGE)
+	# A mini-game's own pictures (Memory Pairs' card faces): author art, like an item's icon.
+	for game: Variant in journey_data.get("MiniGames", []):
+		if game is Dictionary:
+			for picture: String in MiniGameLibrary.image_paths(game as Dictionary):
+				_note(roles, picture, ROLE_IMAGE)
 	for chr: Variant in journey_data.get("Characters", []):
 		if chr is Dictionary:
 			for por: Variant in (chr as Dictionary).get("Portraits", []):

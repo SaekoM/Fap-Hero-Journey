@@ -1607,12 +1607,20 @@ const JOURNEY_MIN_APP_VERSION_NEWER_GAMES: String = "0.9.3"
 # Older builds show a fork's choices as one row of cards that fits this many.
 const OLDER_BUILDS_FORK_CHOICES: int = 4
 
+# The floor a journey needs once it places a game added in 0.9.4 (MiniGameLibrary.KINDS_FROM_0_9_4).
+const JOURNEY_MIN_APP_VERSION_0_9_4_GAMES: String = "0.9.4"
+
 
 # The MinVersion a save should stamp: the highest floor any of the journey's content needs, or "" for
 # the standing one. Each floor is newer than the one before it, so the newest that applies wins.
 static func content_min_version(
-	keeps_wide_codecs: bool, places_minigames: bool, needs_newer_build: bool = false
+	keeps_wide_codecs: bool,
+	places_minigames: bool,
+	needs_newer_build: bool = false,
+	places_0_9_4_games: bool = false
 ) -> String:
+	if places_0_9_4_games:
+		return JOURNEY_MIN_APP_VERSION_0_9_4_GAMES
 	if needs_newer_build:
 		return JOURNEY_MIN_APP_VERSION_NEWER_GAMES
 	if places_minigames:
@@ -1645,6 +1653,18 @@ static func graph_needs_newer_build(graph: Dictionary, library: Array) -> bool:
 			continue
 		var definition: Dictionary = MiniGameLibrary.find(library, str(data.get("game", "")))
 		if str(definition.get("kind", "")) in MiniGameLibrary.NEWER_KINDS:
+			return true
+	return false
+
+
+# Whether a mini-game node in the graph plays a game of one of `kinds`.
+static func graph_places_a_game_of(graph: Dictionary, library: Array, kinds: Array) -> bool:
+	for node: Variant in (graph.get("nodes", {}) as Dictionary).values():
+		if not (node is Dictionary) or str((node as Dictionary).get("type", "")) != "minigame":
+			continue
+		var data: Dictionary = (node as Dictionary).get("data", {})
+		var definition: Dictionary = MiniGameLibrary.find(library, str(data.get("game", "")))
+		if str(definition.get("kind", "")) in kinds:
 			return true
 	return false
 

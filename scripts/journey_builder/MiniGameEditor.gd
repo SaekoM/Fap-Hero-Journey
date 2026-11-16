@@ -17,6 +17,10 @@ const KIND_NAMES: Dictionary = {
 	StopTheBarGame.KIND: "Stop the Bar",
 	HoldReleaseGame.KIND: "Hold & Release",
 	PushYourLuckGame.KIND: "Push Your Luck",
+	ShellGame.KIND: "Shell Game",
+	EchoGame.KIND: "Echo",
+	MemoryPairsGame.KIND: "Memory Pairs",
+	SlidePuzzleGame.KIND: "Slide Puzzle",
 }
 # The games a node can host, in the order the builder offers them. Quick-Time Event runs on a boss
 # timeline instead (phase 3).
@@ -26,8 +30,16 @@ const NODE_KINDS: Array[String] = [
 	StopTheBarGame.KIND,
 	HoldReleaseGame.KIND,
 	PushYourLuckGame.KIND,
+	ShellGame.KIND,
+	EchoGame.KIND,
+	MemoryPairsGame.KIND,
+	SlidePuzzleGame.KIND,
 ]
+# A mini-game is meant to be over within this (owner, 2026-11-12).
+const QUICK_GAME_SECS: int = 300
 const INTRO_FIELD_HEIGHT: float = 72.0
+const LINES_FIELD_HEIGHT: float = 58.0
+const WORD_LABEL_WIDTH: float = 190.0
 const QTE_KEY_COLUMNS: int = 11
 const QTE_KEY_BUTTON_SIZE: float = 34.0
 const LIBRARY_KINDS: Array[String] = [
@@ -36,12 +48,20 @@ const LIBRARY_KINDS: Array[String] = [
 	StopTheBarGame.KIND,
 	HoldReleaseGame.KIND,
 	PushYourLuckGame.KIND,
+	ShellGame.KIND,
+	EchoGame.KIND,
+	MemoryPairsGame.KIND,
+	SlidePuzzleGame.KIND,
 	QuickTimeEventGame.KIND,
 ]
 # How far above the current top a new pot tier starts.
 const POT_TIER_STEP: int = 20
-# The ＋ buttons that add a game wrap into rows, so the list of games can grow without squeezing them.
-const LIBRARY_ADD_COLUMNS: int = 2
+# The type a new game starts as. Its editor opens on GAME TYPE, where the creator picks what it really is.
+const NEW_GAME_KIND: String = SafeCrackerGame.KIND
+# What a game keeps when its type changes: everything that isn't about how one particular game plays.
+const KEPT_ACROSS_TYPES: Array[String] = [
+	"id", "name", "attempts", "retry_cost", "retry_when", "intro_text", "accent_color", "style"
+]
 
 # What each game-character moment is called in the editor.
 const MOMENT_LABELS: Dictionary = {
@@ -56,6 +76,13 @@ const MOMENT_LABELS: Dictionary = {
 	"miss": "MISSED",
 	"passed": "PASSED",
 	"banked": "ON BANKING",
+	"right": "RIGHT PICK",
+	"in_time": "IN TIME",
+	"off": "OFF THE BEAT",
+	"match": "A MATCH",
+	"mistake": "A MISTAKE",
+	"all_found": "ALL FOUND",
+	"solved": "SOLVED",
 }
 
 const LIBRARY_MODAL_SIZE: Vector2i = Vector2i(600, 560)
@@ -65,6 +92,10 @@ var _owner: JourneyBuilder
 var _panel: BuilderSidePanel
 var _manage_btn: Button = null
 var _library_list: VBoxContainer = null  # the open library modal's rows, else null
+# {"<game id>|<type>": definition}: each game as it was left under a type it has since been changed from, so
+# changing back restores it. Kept for the builder session only.
+var _left_as_type: Dictionary = {}
+var _game_style_picker: MiniGameStylePicker = null  # the open game editor's STYLE picker, else null or freed
 
 
 func _init(owner: JourneyBuilder, panel: BuilderSidePanel) -> void:
@@ -102,7 +133,34 @@ func make_library_section() -> Control:
 	_manage_btn.pressed.connect(open_library)
 	_update_manage_label()
 	box.add_child(_manage_btn)
+	(
+		box
+		. add_child(
+			(
+				_panel
+				. _side_field_label(
+					"GAME STYLE",
+					(
+						"How every mini-game in this journey looks and sounds, unless a game has a style of its own. "
+						+ "The plain looks take all of it; a drawn object such as a safe keeps its own colours."
+					)
+				)
+			)
+		)
+	)
+	var style_picker: MiniGameStylePicker = MiniGameStylePicker.new()
+	box.add_child(style_picker)
+	# A rendition can go without a style of its own and play with what it is built on.
+	var inherit_label: String = "The parent's style" if _owner._rendition_mode else ""
+	style_picker.setup(
+		_owner._journey_game_style, inherit_label, _owner._rendition_parent_game_style
+	)
+	style_picker.changed.connect(_on_journey_style_changed)
 	return box
+
+
+func _on_journey_style_changed(style: Dictionary) -> void:
+	_owner._journey_game_style = style
 
 
 func _update_manage_label() -> void:
@@ -132,18 +190,13 @@ func open_library() -> void:
 	scroll.add_child(_library_list)
 	_rebuild_library_list()
 
-	var add_row: GridContainer = GridContainer.new()
-	add_row.columns = LIBRARY_ADD_COLUMNS
-	add_row.add_theme_constant_override("h_separation", 8)
-	add_row.add_theme_constant_override("v_separation", 8)
-	for kind: String in LIBRARY_KINDS:
-		var add_btn: Button = Button.new()
-		add_btn.text = "＋ " + KIND_NAMES[kind]
-		add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITheme.style_button(add_btn, UITheme.PURPLE_MID)
-		add_btn.pressed.connect(func() -> void: open_definition(add_definition(kind)))
-		add_row.add_child(add_btn)
-	vbox.add_child(add_row)
+	# One button, whatever the game: its type is picked inside its editor.
+	var add_btn: Button = Button.new()
+	add_btn.text = "＋ NEW MINI-GAME"
+	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(add_btn, UITheme.PURPLE_MID)
+	add_btn.pressed.connect(func() -> void: open_definition(add_definition(NEW_GAME_KIND)))
+	vbox.add_child(add_btn)
 
 	var close_btn: Button = Button.new()
 	close_btn.text = "DONE"
@@ -300,7 +353,7 @@ func open_definition(index: int, on_closed: Callable = Callable()) -> void:
 	var definition: Dictionary = library[index]
 	var vp: Vector2 = _owner.get_viewport_rect().size
 	var parts: Dictionary = UITheme.build_centered_modal(
-		"MINI-GAME — " + str(KIND_NAMES.get(definition["kind"], "")).to_upper(),
+		"MINI-GAME",
 		UITheme.MINIGAME,
 		Vector2i(mini(820, int(vp.x * 0.9)), mini(940, int(vp.y * 0.92)))
 	)
@@ -366,6 +419,7 @@ static func _renormalize(definition: Dictionary) -> void:
 
 
 func _fill_definition(body: VBoxContainer, definition: Dictionary, rebuild: Callable) -> void:
+	_add_type_picker(body, definition, rebuild)
 	body.add_child(_panel._side_field_label("NAME"))
 	var name_edit: LineEdit = LineEdit.new()
 	name_edit.text = str(definition["name"])
@@ -375,6 +429,7 @@ func _fill_definition(body: VBoxContainer, definition: Dictionary, rebuild: Call
 	body.add_child(name_edit)
 	if MiniGameLibrary.HOST_NODE in MiniGameLibrary.KIND_HOSTS[definition["kind"]]:
 		_add_framing(body, definition)
+	_add_style(body, definition)
 
 	body.add_child(_panel._side_divider_line())
 	match str(definition["kind"]):
@@ -388,8 +443,19 @@ func _fill_definition(body: VBoxContainer, definition: Dictionary, rebuild: Call
 			_add_hold_release_knobs(body, definition)
 		PushYourLuckGame.KIND:
 			_add_push_your_luck_knobs(body, definition)
+		ShellGame.KIND:
+			_add_shell_game_knobs(body, definition)
+		EchoGame.KIND:
+			_add_echo_knobs(body, definition, rebuild)
+		MemoryPairsGame.KIND:
+			_add_memory_pairs_knobs(body, definition)
+		SlidePuzzleGame.KIND:
+			_add_slide_puzzle_knobs(body, definition)
 		QuickTimeEventGame.KIND:
 			_add_quick_time_event_knobs(body, definition)
+
+	body.add_child(_panel._side_divider_line())
+	_add_words(body, definition)
 
 	# A game over a playing round has no screen for a character to stand beside, and no time for a retry.
 	if MiniGameLibrary.HOST_NODE in MiniGameLibrary.KIND_HOSTS[definition["kind"]]:
@@ -406,6 +472,148 @@ func _fill_definition(body: VBoxContainer, definition: Dictionary, rebuild: Call
 		_add_ladder(body, definition, rebuild)
 	else:
 		_add_score_tiers(body, definition, rebuild)
+
+
+# ── Game type ────────────────────────────────────────────────────────────────
+
+
+# Which game this is. Changing it keeps the game's name, framing, style, attempts and character, and gives it the
+# new type's own settings; going back to a type restores the settings it was left with.
+func _add_type_picker(body: VBoxContainer, definition: Dictionary, rebuild: Callable) -> void:
+	var game_id: String = str(definition["id"])
+	var offered: Array[String] = types_offered(
+		str(definition["kind"]), _uses_on_nodes(game_id), _uses_on_encounters(game_id)
+	)
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_field_label(
+					"GAME TYPE",
+					(
+						"Which game this is. Changing it keeps the name, intro, colour, style, attempts and character, "
+						+ "and swaps in the new type's own settings. Switch back and the old settings return."
+					)
+				)
+			)
+		)
+	)
+	var picker: OptionButton = OptionButton.new()
+	for kind: String in offered:
+		picker.add_item(str(KIND_NAMES[kind]))
+	picker.selected = maxi(0, offered.find(str(definition["kind"])))
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.disabled = offered.size() < 2
+	UITheme.style_option_button(picker)
+	picker.item_selected.connect(
+		func(i: int) -> void:
+			_change_type(definition, offered[i])
+			rebuild.call()
+	)
+	body.add_child(picker)
+	var why_limited: String = why_types_are_limited(
+		_uses_on_nodes(game_id), _uses_on_encounters(game_id)
+	)
+	if why_limited != "":
+		body.add_child(_panel._side_hint(why_limited))
+
+
+# The types a game may become, given where it is already played. One a boss encounter plays has to stay a game that
+# runs over a round, and one a mini-game node plays has to stay a game with a screen of its own, or those places
+# would be left playing something they can't. The type it already is is always offered.
+static func types_offered(
+	current: String, uses_on_nodes: int, uses_on_encounters: int
+) -> Array[String]:
+	var offered: Array[String] = []
+	for kind: String in LIBRARY_KINDS:
+		var hosts: Array = MiniGameLibrary.KIND_HOSTS[kind]
+		var fits_nodes: bool = uses_on_nodes == 0 or MiniGameLibrary.HOST_NODE in hosts
+		var fits_encounters: bool = uses_on_encounters == 0 or MiniGameLibrary.HOST_MOMENT in hosts
+		if kind == current or (fits_nodes and fits_encounters):
+			offered.append(kind)
+	return offered
+
+
+static func why_types_are_limited(uses_on_nodes: int, uses_on_encounters: int) -> String:
+	if uses_on_encounters > 0:
+		return "A boss encounter plays this game, so it has to stay a game that runs during a round."
+	if uses_on_nodes > 0:
+		return "A mini-game node plays this game, so it can't become a Quick-Time Event."
+	return ""
+
+
+# `definition` as a game of `kind`: what isn't about one particular game is kept, and the rest is the new type's
+# own. `remembered` is that game as it was last left as `kind`, if it has been one before in this session; its
+# settings come back.
+static func as_type(
+	definition: Dictionary, kind: String, remembered: Dictionary = {}
+) -> Dictionary:
+	var old_kind: String = str(definition.get("kind", ""))
+	if kind == old_kind:
+		return MiniGameLibrary.normalize_definition(definition)
+	var raw: Dictionary = remembered.duplicate(true)
+	if raw.is_empty():
+		raw = MiniGameLibrary.NEW_GAME_LOOKS.get(kind, {}).duplicate(true)
+		# Tiers the creator set up carry between two games scored 0 to 100. Untouched ones give way to the new
+		# type's own: a Slide Puzzle's are not a Safe-Cracker's.
+		var both_scored: bool = (
+			not MiniGameLibrary.is_chance(old_kind) and not MiniGameLibrary.is_chance(kind)
+		)
+		var untouched: Array = MiniGameLibrary.normalize_definition({"kind": old_kind})["tiers"]
+		if both_scored and definition.get("tiers", []) != untouched:
+			raw["tiers"] = (definition["tiers"] as Array).duplicate(true)
+			raw["timeout_tier"] = definition.get("timeout_tier", "")
+	raw["kind"] = kind
+	for key: String in KEPT_ACROSS_TYPES:
+		if definition.has(key):
+			raw[key] = definition[key]
+	# A game still called after its old type is called after its new one.
+	var game_name: String = str(definition.get("name", "")).strip_edges()
+	if game_name == "" or game_name == str(KIND_NAMES.get(old_kind, "")):
+		raw["name"] = KIND_NAMES[kind]
+	raw["game_character"] = _character_across_types(
+		definition.get("game_character", {}), raw.get("game_character", {})
+	)
+	return MiniGameLibrary.normalize_definition(raw)
+
+
+# The game's character under a new type: still the same character in the same place. Their moments are the new
+# type's, as last set up if it has been that type before.
+static func _character_across_types(current: Variant, remembered: Variant) -> Dictionary:
+	if not (current is Dictionary) or (current as Dictionary).is_empty():
+		return {}
+	var block: Dictionary = (current as Dictionary).duplicate(true)
+	if remembered is Dictionary and not (remembered as Dictionary).is_empty():
+		block["moments"] = ((remembered as Dictionary).get("moments", {}) as Dictionary).duplicate(
+			true
+		)
+	return block
+
+
+# Turns the open game into one of `kind`, remembering how it was left as the type it is now.
+func _change_type(definition: Dictionary, kind: String) -> void:
+	var game_id: String = str(definition["id"])
+	var old_kind: String = str(definition["kind"])
+	_left_as_type["%s|%s" % [game_id, old_kind]] = definition.duplicate(true)
+	var changed: Dictionary = as_type(
+		definition, kind, _left_as_type.get("%s|%s" % [game_id, kind], {})
+	)
+	definition.clear()
+	definition.merge(changed)
+
+
+func _uses_on_nodes(game_id: String) -> int:
+	var count: int = 0
+	for node: Variant in (_owner._graph_model.get("nodes", {}) as Dictionary).values():
+		if node is Dictionary and str((node as Dictionary).get("type", "")) == "minigame":
+			if str(((node as Dictionary).get("data", {}) as Dictionary).get("game", "")) == game_id:
+				count += 1
+	return count
+
+
+func _uses_on_encounters(game_id: String) -> int:
+	return usage_count(game_id) - _uses_on_nodes(game_id)
 
 
 # ── Framing ──────────────────────────────────────────────────────────────────
@@ -454,15 +662,129 @@ func _add_framing(body: VBoxContainer, definition: Dictionary) -> void:
 	swatch.color = MiniGameLibrary.accent_color(definition)
 	swatch.visible = custom.button_pressed
 	swatch.color_changed.connect(
-		func(value: Color) -> void: definition["accent_color"] = value.to_html(false)
+		func(value: Color) -> void:
+			definition["accent_color"] = value.to_html(false)
+			_refresh_style_sample()
 	)
 	row.add_child(swatch)
 	custom.toggled.connect(
 		func(on: bool) -> void:
 			swatch.visible = on
 			definition["accent_color"] = swatch.color.to_html(false) if on else ""
+			_refresh_style_sample()
 	)
 	body.add_child(row)
+
+
+# The game's own words: its callouts, the names of its things and what its buttons say. Folded away until wanted,
+# because most games keep the app's.
+func _add_words(body: VBoxContainer, definition: Dictionary) -> void:
+	var toggle: Button = Button.new()
+	toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	toggle.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			(
+				"What this game's callouts, things and buttons are called, so they fit your journey: a trap can be "
+				+ "a CURSE. Leave a word empty to keep the app's. Every word is shown in capitals."
+			)
+		)
+	)
+	UITheme.style_button_subtle(toggle, UITheme.PURPLE_BRIGHT, 8, 4, 11)
+	body.add_child(toggle)
+	var fields: VBoxContainer = VBoxContainer.new()
+	fields.add_theme_constant_override("separation", 4)
+	fields.visible = false
+	body.add_child(fields)
+	var kind: String = str(definition["kind"])
+	for key: String in MiniGameWords.keys_for(kind):
+		fields.add_child(_make_word_row(definition, key, toggle, fields))
+	_refresh_words_toggle(toggle, fields, definition)
+	toggle.pressed.connect(_on_words_toggled.bind(toggle, fields, definition))
+
+
+func _on_words_toggled(toggle: Button, fields: Control, definition: Dictionary) -> void:
+	fields.visible = not fields.visible
+	_refresh_words_toggle(toggle, fields, definition)
+
+
+func _refresh_words_toggle(toggle: Button, fields: Control, definition: Dictionary) -> void:
+	toggle.text = "%s WORDS:  %s" % ["▾" if fields.visible else "▸", words_summary(definition)]
+
+
+# How many of a game's words its creator has changed, in a few words.
+static func words_summary(definition: Dictionary) -> String:
+	var changed: int = (definition.get("words", {}) as Dictionary).size()
+	if changed == 0:
+		return "the app's own"
+	return "1 changed" if changed == 1 else "%d changed" % changed
+
+
+# One word: the app's own as its label, and a field for the creator's, no longer than where it is drawn allows.
+func _make_word_row(
+	definition: Dictionary, key: String, toggle: Button, fields: Control
+) -> Control:
+	var kind: String = str(definition["kind"])
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var label: Label = _panel._side_field_label(
+		MiniGameWords.default_word(kind, key), MiniGameWords.where_shown(kind, key)
+	)
+	label.custom_minimum_size = Vector2(WORD_LABEL_WIDTH, 0.0)
+	label.clip_text = true
+	row.add_child(label)
+	var field: LineEdit = LineEdit.new()
+	field.text = str((definition.get("words", {}) as Dictionary).get(key, ""))
+	field.placeholder_text = MiniGameWords.default_word(kind, key)
+	field.max_length = MiniGameWords.limit(kind, key)
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.tooltip_text = UITheme.wrap_tip(MiniGameWords.where_shown(kind, key))
+	UITheme.style_line_edit(field)
+	field.text_changed.connect(_on_word_changed.bind(definition, key, toggle, fields))
+	row.add_child(field)
+	return row
+
+
+func _on_word_changed(
+	typed: String, definition: Dictionary, key: String, toggle: Button, fields: Control
+) -> void:
+	var words: Dictionary = (definition.get("words", {}) as Dictionary).duplicate()
+	words[key] = typed
+	definition["words"] = MiniGameWords.normalize(words, str(definition["kind"]))
+	_refresh_words_toggle(toggle, fields, definition)
+
+
+# This game's own style, for one that should stand apart from the rest of the journey's.
+func _add_style(body: VBoxContainer, definition: Dictionary) -> void:
+	var has_panel: bool = (
+		MiniGameLibrary.HOST_NODE in MiniGameLibrary.KIND_HOSTS[definition["kind"]]
+	)
+	var tip: String = (
+		"This game's own look and sound. Left on the journey's style, it follows GAME STYLE in JOURNEY INFO."
+		if has_panel
+		else "A game over a playing round has no panel, so only its bursts and its sounds follow a style."
+	)
+	body.add_child(_panel._side_field_label("STYLE", tip))
+	var picker: MiniGameStylePicker = MiniGameStylePicker.new()
+	_game_style_picker = picker
+	body.add_child(picker)
+	picker.setup(
+		definition.get("style", {}),
+		"The journey's style",
+		_owner.game_style_in_effect(),
+		definition
+	)
+	picker.changed.connect(_on_game_style_changed.bind(definition))
+
+
+func _on_game_style_changed(style: Dictionary, definition: Dictionary) -> void:
+	definition["style"] = style
+
+
+# The open game's style sample is drawn in the game's accent colour, so it follows a change to that.
+func _refresh_style_sample() -> void:
+	if is_instance_valid(_game_style_picker):
+		_game_style_picker.refresh_sample()
 
 
 # A one-line field for what the player reads when a game ends a given way, written straight into `target`.
@@ -655,6 +977,430 @@ func _add_hold_release_knobs(body: VBoxContainer, definition: Dictionary) -> voi
 		"By the last hold, the fill time and the zone are this much smaller, shrinking evenly from the first hold. 0 = off."
 	)
 	_add_show_tiers_toggle(body, knobs)
+
+
+func _add_shell_game_knobs(body: VBoxContainer, definition: Dictionary) -> void:
+	var knobs: Dictionary = definition["knobs"]
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_hint(
+					(
+						"One card is marked, every card turns face down, and they swap places. The player picks where "
+						+ "the marked card ended up, once a round. The score is the share of rounds they got right."
+					)
+				)
+			)
+		)
+	)
+	var ranges: Dictionary = ShellGame.KNOB_RANGES
+	var odds_hint: Label = _panel._side_hint("")
+	var refresh_hint: Callable = func(_value: int = 0) -> void:
+		odds_hint.text = shell_game_summary(definition)
+	body.add_child(_knob_row(knobs, "rounds", "ROUNDS", ranges, "", "", refresh_hint))
+	body.add_child(
+		_knob_row(
+			knobs,
+			"cards",
+			"CARDS",
+			ranges,
+			"",
+			"More cards are harder to follow, and harder to guess.",
+			refresh_hint
+		)
+	)
+	body.add_child(
+		_knob_row(knobs, "swaps", "SWAPS", ranges, "", "How many swaps a round has.", refresh_hint)
+	)
+	body.add_child(
+		_knob_row(
+			knobs,
+			"swap_ms",
+			"SWAP TIME",
+			ranges,
+			" ms",
+			"How long one swap takes. Lower is harder.",
+			refresh_hint
+		)
+	)
+	var double_swaps: CheckButton = CheckButton.new()
+	double_swaps.text = "TWO SWAPS AT ONCE"
+	double_swaps.button_pressed = bool(knobs["double_swaps"])
+	double_swaps.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"On: with 4 cards or more, two pairs sometimes swap at the same moment. With 3 cards it does nothing."
+		)
+	)
+	double_swaps.toggled.connect(func(on: bool) -> void: knobs["double_swaps"] = on)
+	body.add_child(double_swaps)
+	(
+		body
+		. add_child(
+			_knob_row(
+				knobs,
+				"harder_pct",
+				"GETS HARDER",
+				ranges,
+				"%",
+				"By the last round, a swap is this much quicker, speeding up evenly from the first round. 0 = off.",
+				refresh_hint
+			)
+		)
+	)
+	_add_show_tiers_toggle(body, knobs)
+	refresh_hint.call()
+	body.add_child(odds_hint)
+
+
+# How long a Shell Game takes with its settings, and how often a player who never watches would still get past its
+# lowest tier, so its creator can see what guessing is worth.
+static func shell_game_summary(definition: Dictionary) -> String:
+	var knobs: Dictionary = definition["knobs"]
+	var summary: String = "About %d seconds to play." % ShellGame.estimated_secs(knobs)
+	var tiers: Array = definition.get("tiers", [])
+	if tiers.size() < 2:
+		return summary
+	var tier_name: String = str(tiers[1].get("name", "")).strip_edges()
+	return (
+		"%s A player who only guesses reaches %s (%d%%) about %d times in 100."
+		% [
+			summary,
+			tier_name if tier_name != "" else "the second tier",
+			int(tiers[1]["min_score"]),
+			roundi(100.0 * ShellGame.blind_guess_chance(knobs, int(tiers[1]["min_score"]))),
+		]
+	)
+
+
+func _add_echo_knobs(body: VBoxContainer, definition: Dictionary, rebuild: Callable) -> void:
+	var knobs: Dictionary = definition["knobs"]
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_hint(
+					(
+						"A rhythm plays, and the player taps it back on one key. Only the time between their taps is "
+						+ "scored, so a late start costs nothing. The score is the average of every round."
+					)
+				)
+			)
+		)
+	)
+	var ranges: Dictionary = EchoGame.KNOB_RANGES
+	var length_hint: Label = _panel._side_hint("")
+	var refresh_hint: Callable = func(_value: int = 0) -> void:
+		length_hint.text = echo_summary(knobs)
+	body.add_child(
+		_panel._side_field_label(
+			"RHYTHMS", "Drawn at random for each play, or the ones you tap in, one per round."
+		)
+	)
+	var source: OptionButton = OptionButton.new()
+	source.add_item("Random — drawn fresh each play")
+	source.add_item("My own — rhythms I tap in")
+	source.selected = EchoGame.SOURCES.find(str(knobs["source"]))
+	UITheme.style_option_button(source)
+	# Rebuilt on a change, because the two kinds have different fields.
+	source.item_selected.connect(
+		func(i: int) -> void:
+			knobs["source"] = EchoGame.SOURCES[i]
+			rebuild.call()
+	)
+	body.add_child(source)
+	if str(knobs["source"]) == EchoGame.SOURCE_AUTHORED:
+		var list: EchoRhythmList = EchoRhythmList.new()
+		body.add_child(list)
+		list.setup(knobs)
+		list.changed.connect(refresh_hint)
+	else:
+		_add_random_rhythm_knobs(body, knobs, refresh_hint)
+	body.add_child(
+		_knob_row(
+			knobs,
+			"replays",
+			"REPLAYS",
+			ranges,
+			"",
+			"How many times the player may hear a rhythm again before they start tapping."
+		)
+	)
+	body.add_child(
+		_knob_row(
+			knobs,
+			"tolerance_ms",
+			"TOLERANCE",
+			ranges,
+			" ms",
+			"How far out a gap between two taps may be before it scores nothing. Lower is harder."
+		)
+	)
+	var show_rhythm: CheckButton = CheckButton.new()
+	show_rhythm.text = "KEEP THE BEATS ON SCREEN"
+	show_rhythm.button_pressed = bool(knobs["show_rhythm"])
+	show_rhythm.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"On: the rhythm's marks stay on the strip while the player taps, so it is read, not remembered. Off: they go once the rhythm has played."
+		)
+	)
+	show_rhythm.toggled.connect(func(on: bool) -> void: knobs["show_rhythm"] = on)
+	body.add_child(show_rhythm)
+	_add_show_tiers_toggle(body, knobs)
+	refresh_hint.call()
+	body.add_child(length_hint)
+
+
+func _add_random_rhythm_knobs(
+	body: VBoxContainer, knobs: Dictionary, refresh_hint: Callable
+) -> void:
+	var ranges: Dictionary = EchoGame.KNOB_RANGES
+	body.add_child(_knob_row(knobs, "rounds", "ROUNDS", ranges, "", "", refresh_hint))
+	body.add_child(
+		_knob_row(knobs, "beats", "BEATS", ranges, "", "How many taps a rhythm has.", refresh_hint)
+	)
+	body.add_child(_knob_row(knobs, "tempo_bpm", "TEMPO", ranges, " bpm", "", refresh_hint))
+	body.add_child(_panel._side_field_label("FEEL", "How uneven the gaps between beats are."))
+	var feel: OptionButton = OptionButton.new()
+	feel.add_item("Straight — every gap one beat")
+	feel.add_item("Mixed — short, even and long gaps")
+	feel.add_item("Syncopated — off the beat")
+	feel.selected = EchoGame.RHYTHM_KINDS.find(str(knobs["rhythm"]))
+	UITheme.style_option_button(feel)
+	feel.item_selected.connect(
+		func(i: int) -> void:
+			knobs["rhythm"] = EchoGame.RHYTHM_KINDS[i]
+			refresh_hint.call()
+	)
+	body.add_child(feel)
+	var grows: CheckButton = CheckButton.new()
+	grows.text = "GROWS EACH ROUND"
+	grows.button_pressed = bool(knobs["grows"])
+	grows.tooltip_text = UITheme.wrap_tip(
+		"On: each round is the last round's rhythm with one more beat on the end."
+	)
+	grows.toggled.connect(
+		func(on: bool) -> void:
+			knobs["grows"] = on
+			refresh_hint.call()
+	)
+	body.add_child(grows)
+
+
+# How long an Echo takes with its settings, with a warning once it is no longer a quick game.
+static func echo_summary(knobs: Dictionary) -> String:
+	var secs: int = EchoGame.estimated_secs(knobs)
+	var rounds: int = EchoGame.round_count(knobs)
+	var summary: String = (
+		"%s, about %d seconds to play." % ["1 round" if rounds == 1 else "%d rounds" % rounds, secs]
+	)
+	if secs > QUICK_GAME_SECS:
+		summary += " That is over five minutes: use fewer rounds or beats, or a quicker tempo."
+	return summary
+
+
+func _add_memory_pairs_knobs(body: VBoxContainer, definition: Dictionary) -> void:
+	var knobs: Dictionary = definition["knobs"]
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_hint(
+					(
+						"Cards lie face down, and the player turns two at a time: a match stays up. Each pair found is "
+						+ "an equal share of the score. A failed turn costs a tenth of it only when the player could "
+						+ "have known: they had seen the first card's partner, or both cards. A blind guess costs nothing."
+					)
+				)
+			)
+		)
+	)
+	var ranges: Dictionary = MemoryPairsGame.KNOB_RANGES
+	var grid_hint: Label = _panel._side_hint("")
+	var refresh_hint: Callable = func(_value: int = 0) -> void:
+		grid_hint.text = memory_pairs_summary(knobs)
+	body.add_child(_knob_row(knobs, "pairs", "PAIRS", ranges, "", "", refresh_hint))
+	body.add_child(
+		_knob_row(
+			knobs,
+			"time_limit_s",
+			"TIME LIMIT",
+			ranges,
+			" s",
+			"0 = no limit. When time runs out, the pairs found still count."
+		)
+	)
+	(
+		body
+		. add_child(
+			_knob_row(
+				knobs,
+				"peek_ms",
+				"SHOW ALL FIRST",
+				ranges,
+				" ms",
+				"Every card is shown this long before play. 0 = off. After a peek every failed turn is a mistake, because every card has been seen."
+			)
+		)
+	)
+	(
+		body
+		. add_child(
+			_knob_row(
+				knobs,
+				"flip_back_ms",
+				"FAILED PAIR STAYS UP",
+				ranges,
+				" ms",
+				"How long two cards that don't match stay face up. Turning another card turns them back sooner."
+			)
+		)
+	)
+	body.add_child(
+		_knob_row(
+			knobs,
+			"max_mistakes",
+			"MISTAKES ALLOWED",
+			ranges,
+			"",
+			"0 = unlimited. At the limit the game ends, and the pairs found still count."
+		)
+	)
+	refresh_hint.call()
+	body.add_child(grid_hint)
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_field_label(
+					"CARD PICTURES  (OPTIONAL)",
+					(
+						"Each picture you add takes the place of one built-in shape, in order. Pairs past your last "
+						+ "picture keep their shapes. Pictures are shown still: an animated one keeps its first frame."
+					)
+				)
+			)
+		)
+	)
+	var pictures: MiniGameImageList = MiniGameImageList.new()
+	body.add_child(pictures)
+	pictures.setup(
+		definition["faces"],
+		MemoryGlyphs.COUNT,
+		_owner.journey_images_for_games,
+		func(index: int) -> String: return "PAIR %d" % (index + 1)
+	)
+
+
+# The table a Memory Pairs lays out for its settings.
+static func memory_pairs_summary(knobs: Dictionary) -> String:
+	var pairs: int = int(knobs["pairs"])
+	var grid: Vector2i = MemoryPairsGame.grid_size(pairs)
+	return (
+		"%d cards, %d across and %d down. The faces are built-in shapes, drawn in the game's style, unless you add pictures."
+		% [pairs * 2, grid.x, grid.y]
+	)
+
+
+func _add_slide_puzzle_knobs(body: VBoxContainer, definition: Dictionary) -> void:
+	var knobs: Dictionary = definition["knobs"]
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_hint(
+					(
+						"A picture is cut into tiles with one gap and scrambled, and the player slides tiles into the "
+						+ "gap until it is whole. All or nothing: solved scores 100%, anything else 0%, so only two "
+						+ "tiers can be reached."
+					)
+				)
+			)
+		)
+	)
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_field_label(
+					"PICTURE",
+					(
+						"The picture the puzzle is cut from. It is cropped from its middle to the board's shape, and "
+						+ "shown still. A puzzle placed on a node can't be saved without one."
+					)
+				)
+			)
+		)
+	)
+	var picture: MiniGameImageList = MiniGameImageList.new()
+	body.add_child(picture)
+	picture.setup(
+		definition["picture"],
+		1,
+		_owner.journey_images_for_games,
+		func(_index: int) -> String: return ""
+	)
+	body.add_child(_panel._side_field_label("BOARD", "How many tiles across and down."))
+	var board: OptionButton = OptionButton.new()
+	var grid_ids: Array = SlidePuzzleGame.GRIDS.keys()
+	for grid_id: String in grid_ids:
+		var grid: Vector2i = SlidePuzzleGame.GRIDS[grid_id]
+		board.add_item("%d across, %d down  (%d tiles)" % [grid.x, grid.y, grid.x * grid.y - 1])
+	board.selected = maxi(0, grid_ids.find(str(knobs["grid"])))
+	UITheme.style_option_button(board)
+	board.item_selected.connect(func(i: int) -> void: knobs["grid"] = grid_ids[i])
+	body.add_child(board)
+	var ranges: Dictionary = SlidePuzzleGame.KNOB_RANGES
+	(
+		body
+		. add_child(
+			_knob_row(
+				knobs,
+				"shuffle_moves",
+				"SCRAMBLE",
+				ranges,
+				" moves",
+				"How far the start is scrambled from the finished picture. Higher is harder; it is the main difficulty setting."
+			)
+		)
+	)
+	body.add_child(
+		_knob_row(
+			knobs,
+			"time_limit_s",
+			"TIME LIMIT",
+			ranges,
+			" s",
+			"0 = no limit. Unsolved when time runs out scores 0%."
+		)
+	)
+	var numbers: CheckButton = CheckButton.new()
+	numbers.text = "NUMBER THE TILES"
+	numbers.button_pressed = bool(knobs["show_numbers"])
+	numbers.tooltip_text = UITheme.wrap_tip(
+		"On: each tile carries its number, so the order can be read as well as seen. Easier."
+	)
+	numbers.toggled.connect(func(on: bool) -> void: knobs["show_numbers"] = on)
+	body.add_child(numbers)
+	var reference: CheckButton = CheckButton.new()
+	reference.text = "SHOW THE FINISHED PICTURE"
+	reference.button_pressed = bool(knobs["show_picture"])
+	reference.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"On: a small copy of the finished picture sits beside the board. Off: the player works it out from the tiles."
+		)
+	)
+	reference.toggled.connect(func(on: bool) -> void: knobs["show_picture"] = on)
+	body.add_child(reference)
 
 
 func _add_move_zone_toggle(body: VBoxContainer, knobs: Dictionary, tip: String) -> void:
@@ -1021,7 +1767,40 @@ func _make_moment_row(label: String, entry: Dictionary, portraits: Array) -> Con
 	UITheme.style_option_button(transition)
 	transition.item_selected.connect(func(i: int) -> void: entry["transition"] = CastMotion.ALL[i])
 	row.add_child(transition)
-	return row
+	var moment_box: VBoxContainer = VBoxContainer.new()
+	moment_box.add_theme_constant_override("separation", 2)
+	moment_box.add_child(row)
+	moment_box.add_child(_make_lines_field(entry))
+	return moment_box
+
+
+# What the character says at one moment: up to three lines, one per row, which take turns.
+func _make_lines_field(entry: Dictionary) -> TextEdit:
+	var field: TextEdit = TextEdit.new()
+	field.text = "\n".join(PackedStringArray(entry.get("lines", [])))
+	field.placeholder_text = "What they say (optional). Up to three lines, one per row; they take turns."
+	field.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	field.custom_minimum_size = Vector2(0.0, LINES_FIELD_HEIGHT)
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			(
+				(
+					"Shown under the game with the character's name. A line stays up long enough to read and never "
+					+ "holds the game up. Each can be %d characters."
+				)
+				% GameCharacterView.LONGEST_LINE
+			)
+		)
+	)
+	UITheme.style_text_edit(field)
+	field.text_changed.connect(_on_lines_changed.bind(field, entry))
+	return field
+
+
+func _on_lines_changed(field: TextEdit, entry: Dictionary) -> void:
+	entry["lines"] = GameCharacterView.normalize_lines(Array(field.text.split("\n")))
 
 
 # One labelled number field for knob `key` of `knobs`, bounded by `ranges[key]` ([min, max, default]).
@@ -1618,22 +2397,19 @@ func make_node_editor(data: Dictionary, reselect: Callable) -> Control:
 			edit_btn.pressed.connect(func() -> void: open_definition(index, reselect.bind(0)))
 			col.add_child(edit_btn)
 
-	var new_buttons: VBoxContainer = VBoxContainer.new()
-	new_buttons.add_theme_constant_override("separation", 6)
-	for kind: String in NODE_KINDS:
-		var new_btn: Button = Button.new()
-		new_btn.text = "＋ NEW " + KIND_NAMES[kind]
-		new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITheme.style_button(new_btn, UITheme.PURPLE_MID, 8, 6, 11)
-		new_btn.pressed.connect(
-			func() -> void:
-				var new_index: int = add_definition(kind)
-				data["game"] = library[new_index]["id"]
-				_owner._refresh_graph()
-				open_definition(new_index, reselect.bind(0))
-		)
-		new_buttons.add_child(new_btn)
-	col.add_child(new_buttons)
+	# One button, whatever the game: its type is picked inside its editor.
+	var new_btn: Button = Button.new()
+	new_btn.text = "＋ NEW GAME"
+	new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(new_btn, UITheme.PURPLE_MID, 8, 6, 11)
+	new_btn.pressed.connect(
+		func() -> void:
+			var new_index: int = add_definition(NEW_GAME_KIND)
+			data["game"] = library[new_index]["id"]
+			_owner._refresh_graph()
+			open_definition(new_index, reselect.bind(0))
+	)
+	col.add_child(new_btn)
 
 	col.add_child(_panel._side_divider_line())
 	col.add_child(_panel._make_setting_picker(data))

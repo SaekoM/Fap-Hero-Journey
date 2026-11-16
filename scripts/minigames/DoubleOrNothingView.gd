@@ -101,7 +101,10 @@ func _build_table() -> void:
 	_wheel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(_wheel)
 	# The odds in words, with each kind's shape, so neither reading rests on colour.
-	column.add_child(_label("●  %d%% WIN     ✕  %d%% BUST" % [odds, 100 - odds], _style.text, 14))
+	var odds_in_words: String = (
+		"●  %d%% %s     ✕  %d%% %s" % [odds, _word("win"), 100 - odds, _word("bust")]
+	)
+	column.add_child(_label(odds_in_words, _style.text, 14))
 
 	_tower = VBoxContainer.new()
 	_tower.add_theme_constant_override("separation", 4)
@@ -112,10 +115,10 @@ func _build_table() -> void:
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 12)
-	_cash_btn = _button("CASH OUT", UITheme.PURPLE_BRIGHT)
+	_cash_btn = _button(_word("cash_out"), _style.second)
 	_cash_btn.pressed.connect(_cash_out)
 	buttons.add_child(_cash_btn)
-	_spin_btn = _button("SPIN  (E)", _accent)
+	_spin_btn = _button("%s  (E)" % _word("spin"), _accent)
 	_spin_btn.pressed.connect(_spin)
 	buttons.add_child(_spin_btn)
 	column.add_child(buttons)
@@ -136,17 +139,18 @@ func _refresh_tower(just_climbed: bool) -> void:
 		var label: String = str(rung.get("label", ""))
 		var prize: String = MiniGameScreen.describe_rewards(rung.get("rewards", {}))
 		var text: String = (
-			"RUNG %d%s   %s"
+			"%s %d%s   %s"
 			% [
+				_word("rung"),
 				number,
 				("  " + label.to_upper()) if label != "" else "",
 				prize if prize != "" else "—"
 			]
 		)
 		if held:
-			text = "★  " + text + "   ◀ HOLDING"
+			text = "★  " + text + "   ◀ " + _word("holding")
 		elif next:
-			text = text + "   ◀ NEXT"
+			text = text + "   ◀ " + _word("next")
 		var row: PanelContainer = _rung_row(text, held, next)
 		_tower.add_child(row)
 		if held and just_climbed:
@@ -184,7 +188,7 @@ func _cash_out() -> void:
 	waiting_changed.emit(false)
 	# A small "banked" moment: a smart stop deserves a nod, not a win's fanfare.
 	UISound.banked()
-	_feedback.text = "BANKED"
+	_feedback.text = _word("banked")
 	_pulse(_row_for(_game.rung), 1.15)
 	await get_tree().create_timer(BANKED_HOLD_SECS).timeout
 	if is_inside_tree():
@@ -198,7 +202,7 @@ func _spin() -> void:
 	waiting_changed.emit(false)
 	_cash_btn.disabled = true
 	_spin_btn.disabled = true
-	_feedback.text = "SPINNING…"
+	_feedback.text = _word("spinning")
 	_react("idle")
 
 	var won: bool = _game.risk()  # decided now, by the seeded game; the wheel only shows it
@@ -242,13 +246,13 @@ func _landed(won: bool) -> void:
 		if is_inside_tree():
 			_device.ease_out()
 			_done = true
-			finished.emit(_game.outcome, "JACKPOT — YOU WON IT ALL")
+			finished.emit(_game.outcome, "%s — %s" % [_word("jackpot"), _word("won_all")])
 		return
 	if won:
 		var climb: float = float(_game.rung - 1) / maxf(1.0, float(_rung_count() - 1))
 		UISound.win_sting(1.0 + FANFARE_STEP * (_game.rung - 2), _game.rung >= FULL_FANFARE_RUNG)
 		_react("win")
-		_feedback.text = "WIN — UP A RUNG"
+		_feedback.text = _word("climbed")
 		_burst(climb)
 		await _fly_prize_to(_game.rung)
 		if not is_inside_tree():
@@ -256,7 +260,7 @@ func _landed(won: bool) -> void:
 	else:
 		UISound.bust_sting()
 		_react("bust")
-		_feedback.text = "BUST"
+		_feedback.text = _word("bust")
 		_crack_tower()
 		_device.stop()
 	await get_tree().create_timer(LANDED_HOLD_SECS).timeout
@@ -264,7 +268,7 @@ func _landed(won: bool) -> void:
 		return
 	if _game.is_finished():
 		_done = true
-		finished.emit(_game.outcome, "YOU WON IT ALL" if won else "BUST")
+		finished.emit(_game.outcome, _word("won_all") if won else _word("bust"))
 		return
 	# The tower already shows the new rung: the prize flew into it (_fly_prize_to).
 	_locked = false
@@ -301,7 +305,7 @@ func _pulse(row: Control, from_scale: float) -> void:
 # a first-rung win pops, a climb near the top showers.
 func _burst(strength: float) -> void:
 	var radius: float = minf(_wheel.size.x, _wheel.size.y) / 2.0 - 20.0
-	MiniGameFx.burst(_wheel, _wheel.size / 2.0 + Vector2(0.0, -radius), strength)
+	MiniGameFx.burst(_wheel, _wheel.size / 2.0 + Vector2(0.0, -radius), strength, _style)
 
 
 # The prize just won lifts off the wheel and flies to its place in the tower, which then shows it HOLDING.
@@ -336,12 +340,12 @@ func _fly_prize_to(number: int) -> void:
 func _jackpot() -> void:
 	UISound.jackpot_sting()
 	_react("win")
-	_feedback.text = "THE TOP RUNG"
+	_feedback.text = _word("top")
 	_refresh_tower(true)
 	create_tween().tween_property(_wheel, "gold", 1.0, 0.6)
 	_burst(1.0)
 	get_tree().create_timer(0.35).timeout.connect(func() -> void: _burst(1.0))
-	MiniGameFx.show_banner(self, "JACKPOT", JACKPOT_HOLD_SECS)
+	MiniGameFx.show_banner(self, _word("jackpot"), JACKPOT_HOLD_SECS)
 	await get_tree().create_timer(JACKPOT_HOLD_SECS).timeout
 
 
@@ -389,6 +393,11 @@ func _react(moment: String) -> void:
 		_character.show_moment(moment)
 
 
+# One of this game's words: the creator's if they changed it, otherwise the app's own (MiniGameWords).
+func _word(key: String) -> String:
+	return MiniGameWords.word(_definition, key)
+
+
 func _label(text: String, color: Color, font_size: int) -> Label:
 	var label: Label = Label.new()
 	label.text = text
@@ -400,7 +409,7 @@ func _label(text: String, color: Color, font_size: int) -> Label:
 func _button(text: String, accent: Color) -> Button:
 	var button: Button = Button.new()
 	button.text = text
-	UITheme.style_button(button, accent)
+	MiniGamePanel.style_button(button, accent, _style)
 	return button
 
 

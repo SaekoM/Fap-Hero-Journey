@@ -35,6 +35,11 @@ const GAME_COMPLETE_WAV_PATH: String = "res://assets/sfx/game complete.wav"
 const LATCH_OPEN_WAV_PATH: String = "res://assets/sfx/latch_open.wav"
 
 var _streams: Dictionary = {}  # kind -> AudioStreamWAV
+# The mini-games' sounds in the other voices: set id -> {kind -> AudioStreamWAV}. A set is rendered the first time a
+# game asks for it, off the main thread, and kept.
+var _set_streams: Dictionary = {}
+var _sets_being_rendered: Dictionary = {}  # set id -> true
+var _game_sound_set: String = SOUND_SET_APP
 var _players: Array[AudioStreamPlayer] = []
 var _next_player: int = 0
 
@@ -54,6 +59,56 @@ const GAIN_DB: Dictionary = {"latch_open": 8.0}
 
 # The sounds that belong to play rather than to menus: in-play events and mini-game feedback. Every other
 # kind is a UI sound. Which switch and volume a sound obeys is decided by this list alone.
+# The mini-games' synthesized sounds, each as [notes, seconds, loudness, wave] for _make_blip. For a noise wave, each
+# "note" is a lowpass cutoff in Hz, so a falling list sounds like a thud and a steady high one like a hiss.
+const GAME_BLIPS: Dictionary = {
+	# Safe-Cracker. The tick is a very short, bright noise click so a fast spin stays crisp.
+	"dial_tick": [[3200.0], 0.022, 0.75, "noise"],
+	"dial_wrong": [[110.0, 98.0], 0.22, 0.32, "square"],
+	"dial_open": [[392.0, 523.3, 784.0, 1046.5], 0.42, 0.34, "sine"],
+	# Double or Nothing. The tick is a little duller than the dial's so the two games sound apart.
+	"wheel_tick": [[2200.0], 0.02, 0.7, "noise"],
+	"win_sting": [[523.3, 659.3, 784.0, 1046.5, 1318.5], 0.6, 0.34, "sine"],
+	"bust_sting": [[392.0, 311.1, 233.1, 174.6], 0.65, 0.26, "saw"],
+	"win_harmony": [[659.3, 784.0, 987.8, 1318.5, 1568.0], 0.6, 0.2, "sine"],
+	"jackpot_sting": [[523.3, 659.3, 784.0, 1046.5, 1318.5, 1568.0, 2093.0], 1.1, 0.36, "sine"],
+	"banked": [[784.0, 1046.5], 0.26, 0.3, "sine"],
+	# Hold & Release.
+	"gauge_creak": [[420.0, 300.0], 0.14, 0.55, "noise"],
+	"gauge_near_miss": [[233.1, 207.7, 185.0, 155.6], 0.55, 0.22, "saw"],
+	"gauge_burst": [[1800.0, 700.0, 300.0], 0.4, 0.85, "noise"],
+	"gauge_pop": [[6000.0, 1500.0], 0.12, 0.95, "noise"],
+	"gauge_shatter": [[7000.0, 5000.0, 3000.0], 0.5, 0.7, "noise"],
+	"gauge_steam": [[4000.0, 3600.0, 3200.0], 0.9, 0.35, "noise"],
+	"gauge_heartbreak": [[5000.0, 1200.0, 500.0], 0.4, 0.85, "noise"],
+	"gauge_heartbeat": [[80.0, 55.0], 0.22, 0.8, "sine"],
+	# Push Your Luck.
+	"stack_clatter": [[5200.0, 2600.0, 4200.0, 1800.0], 0.5, 0.8, "noise"],
+	"stack_spill": [[8000.0, 6500.0, 7500.0, 5500.0, 6000.0], 0.7, 0.55, "noise"],
+	"stack_tumble": [[900.0, 400.0, 700.0, 300.0], 0.6, 0.9, "noise"],
+	"stack_close_call": [[440.0, 659.3], 0.24, 0.26, "sine"],
+	"gauge_shield_block": [[1760.0, 1318.5, 1046.5], 0.4, 0.3, "square"],
+	# Echo. One short note, so a rhythm's beats stay apart even at its quickest.
+	"echo_beat": [[659.3], 0.09, 0.42, "sine"],
+}
+
+# The voices a mini-game's style can give those sounds (MiniGameStyle.SOUND_SETS). Each changes how a sound is made,
+# never what it says: a caller's pitch still applies on top, so a dial tick still rises as the dial warms.
+#   pitch    multiplies every note of a pitched sound
+#   noise    multiplies a noise sound's cutoffs: lower is duller
+#   length   multiplies how long a sound rings
+#   loudness multiplies its loudness
+#   voice    the wave a plain sine becomes ("" keeps it); square, saw and noise sounds keep their own
+const SOUND_SET_APP: String = "app"
+const SOUND_SETS: Dictionary = {
+	"app": {"pitch": 1.0, "noise": 1.0, "length": 1.0, "loudness": 1.0, "voice": ""},
+	"low": {"pitch": 0.5, "noise": 0.6, "length": 0.8, "loudness": 1.0, "voice": ""},
+	"bright": {"pitch": 1.0, "noise": 1.2, "length": 1.3, "loudness": 0.7, "voice": "saw"},
+	"square": {"pitch": 2.0, "noise": 1.3, "length": 0.9, "loudness": 0.6, "voice": "square"},
+	"soft": {"pitch": 1.0, "noise": 0.5, "length": 0.9, "loudness": 0.75, "voice": ""},
+	"high": {"pitch": 2.0, "noise": 1.3, "length": 1.5, "loudness": 0.9, "voice": ""},
+}
+
 const GAME_SOUNDS: Array[String] = [
 	"item_use",
 	"game_complete",
@@ -80,6 +135,7 @@ const GAME_SOUNDS: Array[String] = [
 	"stack_tumble",
 	"stack_close_call",
 	"gauge_shield_block",
+	"echo_beat",
 ]
 
 
@@ -154,6 +210,72 @@ func error() -> void:
 
 
 # ── Mini-game sounds ──────────────────────────────────────────────────────────
+
+
+# The voice the mini-games' sounds play in from now on: a game sets its style's as it opens, and the app's own as it
+# closes. A voice not heard before is rendered in the background, and the app's own plays until it is ready, which
+# is well before a game's intro has been read.
+func use_game_sound_set(set_id: String) -> void:
+	_game_sound_set = set_id if SOUND_SETS.has(set_id) else SOUND_SET_APP
+	if _game_sound_set == SOUND_SET_APP:
+		return
+	if _set_streams.has(_game_sound_set) or _sets_being_rendered.has(_game_sound_set):
+		return
+	_sets_being_rendered[_game_sound_set] = true
+	WorkerThreadPool.add_task(_render_sound_set.bind(_game_sound_set))
+
+
+func use_the_apps_own_game_sounds() -> void:
+	use_game_sound_set(SOUND_SET_APP)
+
+
+# How `recipe` ([notes, seconds, loudness, wave]) is made in the voice `set_id`. The app's own, or a voice that
+# doesn't exist, is the recipe as it stands.
+static func recipe_in_set(recipe: Array, set_id: String) -> Array:
+	var voice: Dictionary = SOUND_SETS.get(set_id, SOUND_SETS[SOUND_SET_APP])
+	var wave: String = str(recipe[3])
+	var note_scale: float = float(voice["noise"]) if wave == "noise" else float(voice["pitch"])
+	var notes: Array = []
+	for note: Variant in recipe[0]:
+		notes.append(float(note) * note_scale)
+	if wave == "sine" and str(voice["voice"]) != "":
+		wave = str(voice["voice"])
+	return [
+		notes,
+		float(recipe[1]) * float(voice["length"]),
+		float(recipe[2]) * float(voice["loudness"]),
+		wave,
+	]
+
+
+# Every mini-game sound in the voice `set_id`: kind -> stream.
+func build_sound_set(set_id: String) -> Dictionary:
+	var streams: Dictionary = {}
+	for kind: String in GAME_BLIPS:
+		streams[kind] = _blip_from(recipe_in_set(GAME_BLIPS[kind], set_id))
+	return streams
+
+
+# Runs on a worker thread.
+func _render_sound_set(set_id: String) -> void:
+	_keep_sound_set.call_deferred(set_id, build_sound_set(set_id))
+
+
+func _keep_sound_set(set_id: String, streams: Dictionary) -> void:
+	_set_streams[set_id] = streams
+	_sets_being_rendered.erase(set_id)
+
+
+func _blip_from(recipe: Array) -> AudioStreamWAV:
+	return _make_blip(recipe[0], float(recipe[1]), float(recipe[2]), str(recipe[3]))
+
+
+# The stream for `kind` right now: the current voice's if it has one ready, otherwise the app's own.
+func _stream_for(kind: String) -> AudioStream:
+	var in_voice: Dictionary = _set_streams.get(_game_sound_set, {})
+	return in_voice.get(kind, _streams.get(kind))
+
+
 # Game sounds (see GAME_SOUNDS): Safe-Cracker's dial tick is the hint a player hears when the warmth meter
 # is off. The tick plays at the pitch it is given, with no random jitter, because its pitch IS the
 # information.
@@ -267,6 +389,12 @@ func gauge_shield_block() -> void:
 	_play_unjittered("gauge_shield_block", 1.0)
 
 
+# One beat of an Echo rhythm. The rhythm plays at one `pitch` and the player's own taps at another, so the two
+# are told apart by ear.
+func echo_beat(pitch: float) -> void:
+	_play_unjittered("echo_beat", pitch)
+
+
 func _play_unjittered(kind: String, pitch: float) -> void:
 	_start(kind, pitch)
 
@@ -280,7 +408,7 @@ func _start(kind: String, pitch: float) -> void:
 	var is_game: bool = kind in GAME_SOUNDS
 	if not (_game_enabled if is_game else _enabled):
 		return
-	var stream: AudioStream = _streams.get(kind)
+	var stream: AudioStream = _stream_for(kind) if is_game else _streams.get(kind)
 	if stream == null:
 		return
 	var p: AudioStreamPlayer = _players[_next_player]
@@ -374,39 +502,11 @@ func _build_streams() -> void:
 	_streams["confirm"] = _make_blip([659.3, 987.8, 1318.5], 0.16, 0.30, "sine")
 	_streams["back"] = _make_blip([659.3, 440.0], 0.12, 0.28, "sine")
 	_streams["error"] = _make_blip([196.0, 185.0], 0.20, 0.30, "square")
-	# Safe-Cracker. The tick is a very short, bright noise click so a fast spin stays crisp.
-	_streams["dial_tick"] = _make_blip([3200.0], 0.022, 0.75, "noise")
-	_streams["dial_wrong"] = _make_blip([110.0, 98.0], 0.22, 0.32, "square")
-	_streams["dial_open"] = _make_blip([392.0, 523.3, 784.0, 1046.5], 0.42, 0.34, "sine")
+	# The mini-games' own sounds, in the app's own voice. A game's style may ask for another (use_game_sound_set).
+	for kind: String in GAME_BLIPS:
+		_streams[kind] = _blip_from(GAME_BLIPS[kind])
 	var latch_sample: AudioStream = _load_stream(LATCH_OPEN_WAV_PATH)
 	_streams["latch_open"] = latch_sample if latch_sample != null else _streams["dial_open"]
-	# Double or Nothing. The tick is a little duller than the dial's so the two games sound apart.
-	_streams["wheel_tick"] = _make_blip([2200.0], 0.02, 0.7, "noise")
-	_streams["win_sting"] = _make_blip([523.3, 659.3, 784.0, 1046.5, 1318.5], 0.6, 0.34, "sine")
-	_streams["bust_sting"] = _make_blip([392.0, 311.1, 233.1, 174.6], 0.65, 0.26, "saw")
-	_streams["win_harmony"] = _make_blip([659.3, 784.0, 987.8, 1318.5, 1568.0], 0.6, 0.2, "sine")
-	_streams["jackpot_sting"] = _make_blip(
-		[523.3, 659.3, 784.0, 1046.5, 1318.5, 1568.0, 2093.0], 1.1, 0.36, "sine"
-	)
-	_streams["banked"] = _make_blip([784.0, 1046.5], 0.26, 0.3, "sine")
-	# Hold & Release. For a noise wave, each "note" is a lowpass cutoff in Hz, so a falling list sounds like a thud
-	# and a steady high one like a hiss.
-	_streams["gauge_creak"] = _make_blip([420.0, 300.0], 0.14, 0.55, "noise")
-	_streams["gauge_near_miss"] = _make_blip([233.1, 207.7, 185.0, 155.6], 0.55, 0.22, "saw")
-	_streams["gauge_burst"] = _make_blip([1800.0, 700.0, 300.0], 0.4, 0.85, "noise")
-	_streams["gauge_pop"] = _make_blip([6000.0, 1500.0], 0.12, 0.95, "noise")
-	_streams["gauge_shatter"] = _make_blip([7000.0, 5000.0, 3000.0], 0.5, 0.7, "noise")
-	_streams["gauge_steam"] = _make_blip([4000.0, 3600.0, 3200.0], 0.9, 0.35, "noise")
-	_streams["gauge_heartbreak"] = _make_blip([5000.0, 1200.0, 500.0], 0.4, 0.85, "noise")
-	_streams["gauge_heartbeat"] = _make_blip([80.0, 55.0], 0.22, 0.8, "sine")
-	# Push Your Luck.
-	_streams["stack_clatter"] = _make_blip([5200.0, 2600.0, 4200.0, 1800.0], 0.5, 0.8, "noise")
-	_streams["stack_spill"] = _make_blip(
-		[8000.0, 6500.0, 7500.0, 5500.0, 6000.0], 0.7, 0.55, "noise"
-	)
-	_streams["stack_tumble"] = _make_blip([900.0, 400.0, 700.0, 300.0], 0.6, 0.9, "noise")
-	_streams["stack_close_call"] = _make_blip([440.0, 659.3], 0.24, 0.26, "sine")
-	_streams["gauge_shield_block"] = _make_blip([1760.0, 1318.5, 1046.5], 0.4, 0.3, "square")
 
 
 # Renders `notes` (played in equal time slices) into a mono 16-bit AudioStreamWAV.
@@ -421,6 +521,9 @@ func _make_blip(notes: Array, duration: float, amp: float, wave: String) -> Audi
 	var lp: float = 0.0  # one-pole lowpass state (used by the "noise" wave)
 	var seg: int = maxi(notes.size(), 1)
 	const ATTACK: float = 0.003
+	# Its own generator, because a sound set is rendered on a worker thread.
+	var noise: RandomNumberGenerator = RandomNumberGenerator.new()
+	noise.randomize()
 
 	for i in n:
 		var note_idx: int = clampi(int((float(i) / float(n)) * seg), 0, seg - 1)
@@ -437,7 +540,7 @@ func _make_blip(notes: Array, duration: float, amp: float, wave: String) -> Audi
 				# Neutral tick: white noise through a one-pole lowpass. For this
 				# wave the "note" is the cutoff in Hz — lower = duller/softer.
 				var alpha: float = clampf(1.0 - exp(-TAU * freq / float(MIX_RATE)), 0.0, 1.0)
-				lp += alpha * (randf_range(-1.0, 1.0) - lp)
+				lp += alpha * (noise.randf_range(-1.0, 1.0) - lp)
 				s = lp
 			_:
 				s = sin(phase)

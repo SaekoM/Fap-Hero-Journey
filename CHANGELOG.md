@@ -4,6 +4,64 @@
 
 ### ◆ Mini-games
 
+- **Game styles: mini-games that fit your journey's world.** **JOURNEY INFO → MINI-GAMES → GAME STYLE** sets how every
+  game in a journey looks and sounds. Six presets ship: **The app's own**, **Stone**, **Brass**, **Neon**, **Paper**
+  and **Glass**. Each is a palette, a material, a panel frame, a kind of particle and a voice for the built-in sounds,
+  and **Custom** lets you mix the five. A game can take a **STYLE** of its own, and a rendition can set one or keep
+  its parent's. A sample under the picker shows the style: click it for its burst and its sounds. Styles never change
+  what a colour or a sound means: good and bad colours stay the player's colour mode's, and a Safe-Cracker's click
+  still rises as the dial warms. A journey with no style looks and sounds exactly as before, and an older FHJ plays a
+  styled journey with the app's own look.
+- **Shell Game, a new game between rounds.** One card is marked, every card turns face down, and they swap places.
+  The player picks where the marked card ended up, once a round: click a card, or use **←** **→** and **E** or
+  **Enter**. Creators set **ROUNDS**, **CARDS**, **SWAPS** and **SWAP TIME**, can have two pairs swap at once, and
+  can use **GETS HARDER** to quicken the swaps towards the last round. The game is fair: the card is where the swaps
+  carried it, and swapping cards pass on separate arcs in plain sight. The editor says how long the game takes and
+  how often a player who only guesses would still pass. It is drawn in the journey's game style, has its own
+  **WORDS** and character moments, and the player's assist slows the swaps. On a device, each swap is a half stroke
+  at the swap's pace, and on a serial multi-axis device sway and roll follow the marked card through the swaps, then
+  centre for the pick. A journey that places one needs FHJ 0.9.4.
+- **Echo, a new game between rounds.** A rhythm plays on a pulsing pad, and the player taps it back with **E**,
+  **Enter** or a click. Only the gaps between taps are scored, so a late start or late-arriving sound costs nothing
+  and one slip doesn't spoil the rest. Rhythms are drawn at random from **BEATS**, **TEMPO** and **FEEL**, and can
+  grow by a beat each round, or you can **record your own**: up to ten, tapped in and played back in the editor,
+  one per round. **REPLAYS** lets the player hear a rhythm again with **R**, **TOLERANCE** sets how strict it is,
+  and **KEEP THE BEATS ON SCREEN** turns it from a memory game into a reading one. The node's music drops low while
+  a rhythm plays and is tapped back. On a device each note is the bottom of a stroke that rises and falls evenly
+  between two notes, so a longer gap is a longer stroke, with a twist flick on a serial multi-axis device, and the
+  player's own taps are felt the same way. A journey that places one needs FHJ 0.9.4.
+- **Memory Pairs, a new game between rounds.** Cards lie face down, and the player turns two at a time to find the
+  matches, with a click or the arrow keys and **E** or **Enter**. Only an avoidable mistake costs score: a miss
+  when the first card's partner had already been seen, or when both cards had. A blind guess that fails is free. Creators set **PAIRS**
+  (up to 12), a **TIME LIMIT**, **SHOW ALL FIRST**, how long a **FAILED PAIR STAYS UP** and the **MISTAKES
+  ALLOWED**. The faces are twelve built-in shapes drawn in the journey's game style, so it needs no pictures. On a
+  device the stroke quickens as pairs are found, and a serial multi-axis device leans toward each card turned. A
+  journey that places one needs FHJ 0.9.4.
+- **Slide Puzzle, a new game between rounds.** Your picture is cut into tiles with one gap and scrambled, and the
+  player slides it back together with a click or the arrow keys. Every start can be solved. Creators pick the
+  **PICTURE** (uploaded, or the journey's cover, a cast portrait or a setting's backdrop), a **BOARD** of 8, 11 or
+  15 tiles, how far to **SCRAMBLE** it and a **TIME LIMIT**, and can number the tiles or hide the finished
+  picture. It is all or nothing: solved is 100%, so a new one starts with **Fail** and **Solved** tiers. With the
+  player's **MINI-GAME ASSIST** on, any two tiles can be swapped. On a device the stroke lengthens as tiles come
+  home, and a serial multi-axis device leans the way each tile slides. A journey that places one needs FHJ 0.9.4.
+- **Your own pictures on Memory Pairs' cards.** **CARD PICTURES** takes up to twelve, each in place of one built-in
+  shape: upload files, or pick from the journey's own cover, cast portraits and settings' backdrops. Pictures are
+  shown still and cropped to the card. They are saved with the journey's other art and travel with a rendition and
+  an exported package.
+- **One button for a new mini-game.** The library and the mini-game node each have a single **＋ NEW MINI-GAME** /
+  **＋ NEW GAME** button in place of one per game. What the game is, is picked under **GAME TYPE** at the top of its
+  editor, and can be changed later: the name, framing, style, attempts and character are kept, and switching back
+  restores the settings a type was left with.
+- **Games in your own words.** Every game has a **WORDS** section: rename its callouts, the names of its things and
+  what its buttons say, so a trap can be a **CURSE** and **BANK** can be **FLEE**. Words are always shown in capitals
+  and can't outgrow the place they are drawn in. What tells the player how the app works (**SCORE**, **TIME'S UP**,
+  the controls) stays as it is. Once a word is changed, a Double or Nothing's or Push Your Luck's rules use your
+  words too.
+- **A game's character can speak.** Each of the character's moments takes up to three lines, which take turns. They
+  show in a strip under the game with the character's name, stay long enough to read, and never hold the game up.
+- **Plain looks that take the whole style.** Each game gains a look that isn't any particular object, listed below,
+  and new games start on it. The drawn looks (the safe, the bottle, the chips, the prize wheel and the rest) keep
+  their own colours under a style, and only their panel, buttons, bursts and sounds change.
 - **Hold & Release has a plain Column container, and new games start on it.** It isn't any particular object, so it
   suits any journey. Games made before this version keep the container they had, and an older FHJ shows a Column as
   a Tube.
@@ -16,6 +74,12 @@
 - **Safe-Cracker has a plain Rings lock, and new games start on it.** A ring of arcs surrounds the dial, one for each
   number, and an arc fills as its number opens. Games made before this version keep the lock they had, and an older
   FHJ shows Rings as a Safe.
+
+### ◆ Fixes
+
+- **A character who changes place on a storyboard line no longer shows their old picture in the new place.**
+  They now leave the old place with their exit, then appear in the new one with the new expression and its
+  entrance.
 
 ## v0.9.3
 
