@@ -22,6 +22,10 @@ const PREVIEW_BG: Color = Color(0.06, 0.06, 0.09, 1.0)
 # choosing this again.
 const DEFAULT_ACCENT: Color = Color(0.10, 0.85, 0.90, 1.0)
 
+# Set before setup(): the journey's style, or null when it brings no look of its own. The stage draws its boxes
+# with it, as play will (NodeLayout).
+var journey_style: MiniGameStyle = null
+
 var _layout: Dictionary = {}
 var _elements: Array = []  # [{key, label, sub?, image?, optional?}] — what this node can place
 var _selected: String = ""
@@ -254,8 +258,11 @@ func _make_box_label(key: String) -> Control:
 		element = element.duplicate()
 		element["label"] = ""
 		element["sub"] = ""
+	var plate_style: MiniGameStyle = (
+		journey_style if NodeLayout.has_style_plate(slot, journey_style) else null
+	)
 	var built: Control = NodeLayout.make_hotspot_content(
-		element, JourneyData.slot_color(slot, "text", UITheme.WHITE_SOFT)
+		element, NodeLayout.words_colour(slot, journey_style), plate_style
 	)
 	built.name = BOX_LABEL_NAME
 	return built
@@ -329,12 +336,9 @@ func _restyle(key: String, lit: bool) -> void:
 		return
 	var slot: Dictionary = _layout.get(key, {})
 	var outlined: bool = bool(slot.get("show_outline", true))
-	var style: StyleBoxFlat = UITheme.layout_hotspot_style(
-		JourneyData.slot_color(slot, "plate", DEFAULT_ACCENT),
-		JourneyData.slot_color(slot, "outline", DEFAULT_ACCENT),
-		bool(slot.get("backing", true)),
-		lit,
-		outlined
+	# The accent an unstyled slot is drawn in here. Under a style the box is the style's, as in play.
+	var style: StyleBoxFlat = NodeLayout.hotspot_box(
+		slot, {"accent": DEFAULT_ACCENT}, journey_style, lit
 	)
 	if not outlined:
 		# Editor-only guide: play draws no border here, but a box with neither border nor plate would be

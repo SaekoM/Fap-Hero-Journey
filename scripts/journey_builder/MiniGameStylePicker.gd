@@ -1,8 +1,9 @@
 class_name MiniGameStylePicker
 extends VBoxContainer
 
-# Picks a mini-game style (MiniGameStyle): a preset, or CUSTOM with each of its five parts, beside a live sample of
-# what it gives. The same picker sets a journey's style and a single game's.
+# Picks a style (MiniGameStyle): a preset, or CUSTOM with each of its five parts, beside a live sample of what it
+# gives. A custom style's palette may be four colours of the author's own. The same picker sets a journey's style
+# and a single game's.
 #
 # Where the thing being styled can go without a style of its own (a game takes the journey's, a rendition its
 # parent's), the first choice is that, named by `inherit_label`, and it stores {}. A base journey has no such choice:
@@ -28,9 +29,34 @@ const PART_TIPS: Dictionary = {
 	MiniGameStyle.PART_SOUNDS:
 	"The voice of the game's built-in sounds. Recordings, like the lock's latch, stay as they are.",
 }
+# The four colours of a palette of the author's own, and what each one colours.
+const OWN_COLOUR_LABELS: Dictionary = {
+	MiniGameStyle.OWN_SURFACE: "SURFACE",
+	MiniGameStyle.OWN_EDGE: "EDGE",
+	MiniGameStyle.OWN_ACCENT: "ACCENT",
+	MiniGameStyle.OWN_GLOW: "GLOW",
+}
+const OWN_COLOUR_TIPS: Dictionary = {
+	MiniGameStyle.OWN_SURFACE:
+	"What panels are made of. Text is made dark on a light surface and light on a dark one.",
+	MiniGameStyle.OWN_EDGE: "Borders and outlines.",
+	MiniGameStyle.OWN_ACCENT: "Titles, the main buttons and whatever the player acts on.",
+	MiniGameStyle.OWN_GLOW: "Bursts, light and celebration.",
+}
+# What the colours that mean something are called when an author's accent comes close to one.
+const MEANING_NAMES: Dictionary = {
+	"danger": "the red that means danger",
+	"warning": "the amber that means a warning",
+	"success": "the green that means success",
+}
 const LABEL_FONT_SIZE: int = 10
+const SWATCH_SIZE: float = 30.0
+const OWN_COLOUR_LABEL_WIDTH: float = 80.0
 const SAMPLE_HEIGHT: float = 104.0
 const SAMPLE_BURST_STRENGTH: float = 0.6
+
+# How tall the sample is, at least. Set before setup().
+var sample_height: float = SAMPLE_HEIGHT
 
 var _stored: Dictionary = {}
 var _inherit_label: String = ""
@@ -40,6 +66,9 @@ var _options: Array[String] = []
 var _preset: OptionButton
 var _parts_box: VBoxContainer
 var _part_pickers: Dictionary = {}  # part -> OptionButton
+var _own_colours_box: VBoxContainer
+var _own_colour_swatches: Dictionary = {}  # role -> ColorPickerButton
+var _accent_warning: Label
 var _sample: Sample
 
 
@@ -134,14 +163,66 @@ func _build() -> void:
 		_parts_box.add_child(picker)
 		_part_pickers[part] = picker
 
+	_build_own_colours()
+
 	_sample = Sample.new()
-	_sample.custom_minimum_size = Vector2(0.0, SAMPLE_HEIGHT)
+	_sample.custom_minimum_size = Vector2(0.0, sample_height)
 	_sample.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sample.tooltip_text = UITheme.wrap_tip(
 		"A sample of this style. Click it to see its burst and hear its sounds."
 	)
 	_sample.clicked.connect(_on_sample_clicked)
 	add_child(_sample)
+
+
+# The four colour pickers of a palette of the author's own, shown only while that palette is chosen.
+func _build_own_colours() -> void:
+	_own_colours_box = VBoxContainer.new()
+	_own_colours_box.add_theme_constant_override("separation", 4)
+	_parts_box.add_child(_own_colours_box)
+	# Under the palette's picker, which is the first of the five.
+	_parts_box.move_child(_own_colours_box, 2)
+	for role: String in MiniGameStyle.OWN_COLOUR_ROLES:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var label: Label = Label.new()
+		label.text = str(OWN_COLOUR_LABELS[role])
+		label.custom_minimum_size = Vector2(OWN_COLOUR_LABEL_WIDTH, 0.0)
+		label.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+		label.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+		label.tooltip_text = UITheme.wrap_tip(str(OWN_COLOUR_TIPS[role]))
+		row.add_child(label)
+		var swatch: ColorPickerButton = ColorPickerButton.new()
+		swatch.custom_minimum_size = Vector2(SWATCH_SIZE, SWATCH_SIZE)
+		swatch.edit_alpha = false
+		swatch.color_changed.connect(_on_own_colour_changed.bind(role))
+		row.add_child(swatch)
+		_own_colour_swatches[role] = swatch
+		_own_colours_box.add_child(row)
+	_accent_warning = Label.new()
+	_accent_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_accent_warning.add_theme_color_override("font_color", UITheme.STATUS_WARNING)
+	_accent_warning.add_theme_font_size_override("font_size", LABEL_FONT_SIZE + 1)
+	_own_colours_box.add_child(_accent_warning)
+
+
+# What to tell an author whose accent could be mistaken for a colour that means something; "" when it couldn't.
+static func accent_warning(accent: Color) -> String:
+	var meaning: String = MiniGameStyle.meaning_near(accent)
+	if meaning == "":
+		return ""
+	return (
+		"This accent is close to %s. It is allowed, but players may read it that way."
+		% MEANING_NAMES[meaning]
+	)
+
+
+# Hands the sample over to be shown somewhere else: beside the choices rather than under them, where it stays in
+# view however long they grow. The picker goes on drawing it.
+func detach_sample() -> Control:
+	remove_child(_sample)
+	return _sample
 
 
 func _option_name(option: String) -> String:
@@ -173,7 +254,24 @@ func _show_stored() -> void:
 	for part: String in MiniGameStyle.PARTS:
 		var choices: Array = MiniGameStyle.PART_CHOICES[part]
 		(_part_pickers[part] as OptionButton).selected = maxi(0, choices.find(parts[part]))
+	_show_own_colours(parts)
 	refresh_sample()
+
+
+func _show_own_colours(parts: Dictionary) -> void:
+	_own_colours_box.visible = parts[MiniGameStyle.PART_PALETTE] == MiniGameStyle.PALETTE_OWN
+	if not _own_colours_box.visible:
+		return
+	var colours: Dictionary = parts[MiniGameStyle.COLOURS_KEY]
+	for role: String in MiniGameStyle.OWN_COLOUR_ROLES:
+		var swatch: ColorPickerButton = _own_colour_swatches[role]
+		var stored_colour: Color = Color.html(colours[role])
+		# Left alone when it already shows this colour, so a colour being dragged isn't snapped to its stored form.
+		if not swatch.color.is_equal_approx(stored_colour):
+			swatch.color = stored_colour
+	var warning: String = accent_warning(Color.html(colours[MiniGameStyle.OWN_ACCENT]))
+	_accent_warning.text = warning
+	_accent_warning.visible = warning != ""
 
 
 # Redraws the sample for what the picker shows now. Also for the editor to call when the game's accent colour
@@ -203,7 +301,22 @@ func _on_preset_selected(index: int) -> void:
 
 func _on_part_selected(index: int, part: String) -> void:
 	var custom: Dictionary = MiniGameStyle.parts_of(_stored)
-	custom[part] = MiniGameStyle.PART_CHOICES[part][index]
+	var choice: String = MiniGameStyle.PART_CHOICES[part][index]
+	# An author's own colours start as those of the palette they were looking at.
+	if choice == MiniGameStyle.PALETTE_OWN and not custom.has(MiniGameStyle.COLOURS_KEY):
+		custom[MiniGameStyle.COLOURS_KEY] = MiniGameStyle.own_colours_from(
+			custom[MiniGameStyle.PART_PALETTE]
+		)
+	custom[part] = choice
+	custom["preset"] = MiniGameStyle.PRESET_CUSTOM
+	_store(MiniGameStyle.normalize(custom))
+
+
+func _on_own_colour_changed(colour: Color, role: String) -> void:
+	var custom: Dictionary = MiniGameStyle.parts_of(_stored)
+	if not custom.has(MiniGameStyle.COLOURS_KEY):
+		return
+	custom[MiniGameStyle.COLOURS_KEY][role] = "#" + colour.to_html(false)
 	custom["preset"] = MiniGameStyle.PRESET_CUSTOM
 	_store(MiniGameStyle.normalize(custom))
 

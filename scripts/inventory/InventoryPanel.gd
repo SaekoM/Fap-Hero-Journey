@@ -16,6 +16,11 @@ const SLIDE_TIME: float = 0.18
 @onready var _scroll: ScrollContainer = $Panel/VBox/Scroll
 @onready var _item_list: VBoxContainer = $Panel/VBox/Scroll/ItemList
 
+# Set by GameLoop before the panel is added: the journey's style as the player sees it (JourneyStyle.in_effect).
+# {} = the app's own, which leaves the inventory exactly as it has always been (InventoryStyle).
+var journey_style: Dictionary = {}
+var _style: MiniGameStyle = null
+
 # True while an activation animation is playing — blocks further card clicks
 # until the inventory list rebuilds (cleared in _refresh).
 var _activating: bool = false
@@ -38,8 +43,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.color = Color(0, 0, 0, 0)
+	_style = JourneyStyle.for_screen(journey_style)
 	_apply_layout()
 	_apply_theme()
+	if _is_styled():
+		_apply_journey_style()
 	_close_btn.pressed.connect(close)
 	InventoryService.InventoryChanged.connect(_refresh)
 	# Counters live in GameState, not InventoryService — refresh the stats block on its own signal so
@@ -69,6 +77,8 @@ func _refresh_stats() -> void:
 	var hdr: Label = Label.new()
 	hdr.text = "STATS"
 	UITheme.style_label(hdr, UITheme.PURPLE_BRIGHT, 12, true)
+	if _is_styled():
+		hdr.add_theme_color_override("font_color", _style.text_colour(_style.second))
 	_stats_box.add_child(HSeparator.new())
 	_stats_box.add_child(hdr)
 
@@ -78,6 +88,8 @@ func _refresh_stats() -> void:
 		n_lbl.text = JourneyData.counter_display_name(defs, str(name)).to_upper()
 		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UITheme.style_label(n_lbl, UITheme.WHITE_SOFT, 12, false)
+		if _is_styled():
+			n_lbl.add_theme_color_override("font_color", _style.text)
 		row.add_child(n_lbl)
 		var v_lbl: Label = Label.new()
 		# A counter with a ceiling reads as "8 / 12": the number alone doesn't say how much is left,
@@ -90,6 +102,8 @@ func _refresh_stats() -> void:
 			else str(value)
 		)
 		UITheme.style_label(v_lbl, UITheme.PURPLE_BRIGHT, 12, true)
+		if _is_styled():
+			v_lbl.add_theme_color_override("font_color", _style.text_colour(_style.second))
 		row.add_child(v_lbl)
 		_stats_box.add_child(row)
 
@@ -173,35 +187,37 @@ func _make_item_row(slot_idx: int, data: Dictionary) -> Control:
 	# the row wider and running off the panel; the class tag + duration stay visible on the right.
 	name_lbl.clip_text = true
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	name_lbl.add_theme_color_override(
+		"font_color", _style.text if _is_styled() else UITheme.WHITE_SOFT
+	)
 	name_lbl.add_theme_font_size_override("font_size", 14)
 	top_row.add_child(name_lbl)
 
 	# Effect class tag — buff / debuff / modifier, colour-coded.
 	var class_lbl: Label = Label.new()
 	class_lbl.text = cls["glyph"] + " " + tr(cls["label"])
-	class_lbl.add_theme_color_override("font_color", cls["color"])
+	class_lbl.add_theme_color_override("font_color", _meaning_colour(cls["color"]))
 	class_lbl.add_theme_font_size_override("font_size", 10)
 	top_row.add_child(class_lbl)
 
 	var dur_lbl: Label = Label.new()
 	var dur_ms: int = JourneyData.item_play_ms(data)
 	dur_lbl.text = "%ds" % int(dur_ms / 1000.0)
-	dur_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	dur_lbl.add_theme_color_override("font_color", _quiet_colour())
 	dur_lbl.add_theme_font_size_override("font_size", 11)
 	top_row.add_child(dur_lbl)
 
 	var desc_lbl: Label = Label.new()
 	desc_lbl.text = data.get("description", "")
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	desc_lbl.add_theme_color_override("font_color", _quiet_colour())
 	desc_lbl.add_theme_font_size_override("font_size", 11)
 	col.add_child(desc_lbl)
 
 	var use_lbl: Label = Label.new()
 	var held: bool = _held_by_boss(data)
 	use_lbl.text = "✖ THE BOSS IS ATTACKING" if held else "> CLICK TO ACTIVATE"
-	use_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT if held else UITheme.AMBER)
+	use_lbl.add_theme_color_override("font_color", _quiet_colour() if held else _prompt_colour())
 	use_lbl.add_theme_font_size_override("font_size", 10)
 	col.add_child(use_lbl)
 	# Dimmed as well as relabelled: the card has to read as unavailable at a glance, before anyone has
@@ -274,7 +290,7 @@ func _activate_card(card: Control, use_lbl: Label, slot_idx: int) -> void:
 		UISound.item_use()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	use_lbl.text = "✓ ACTIVATED"
-	use_lbl.add_theme_color_override("font_color", UITheme.TOXIC_GREEN)
+	use_lbl.add_theme_color_override("font_color", _meaning_colour(UITheme.TOXIC_GREEN))
 
 	var tw: Tween = create_tween()
 	# Bright flash.
@@ -363,6 +379,8 @@ func _apply_theme() -> void:
 # `accent` colours the card outline — a bold left stripe plus a thin border —
 # so the item's effect class (buff / debuff / modifier) reads at a glance.
 func _row_stylebox(accent: Color) -> StyleBoxFlat:
+	if _is_styled():
+		return InventoryStyle.row_box(accent, _style)
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.CARD_BG
 	s.border_color = accent
@@ -375,6 +393,37 @@ func _row_stylebox(accent: Color) -> StyleBoxFlat:
 	s.corner_radius_bottom_left = 4
 	s.corner_radius_bottom_right = 4
 	return s
+
+
+# ── The journey's style ──────────────────────────────────────────────────────
+
+
+# Whether the journey brings a look of its own. Without one, nothing here is any different from before styles.
+func _is_styled() -> bool:
+	return JourneyStyle.brings_a_look(journey_style)
+
+
+# Lays the journey's style over the app's own look, which _apply_theme has just given everything.
+func _apply_journey_style() -> void:
+	_panel.add_theme_stylebox_override("panel", InventoryStyle.drawer_box(_style))
+	_title.add_theme_color_override("font_color", _style.text_colour(_style.accent))
+	_subtitle.add_theme_color_override("font_color", _style.text_dim)
+	_empty_lbl.add_theme_color_override("font_color", _style.text_dim)
+
+
+func _quiet_colour() -> Color:
+	return _style.text_dim if _is_styled() else UITheme.DARK_TEXT
+
+
+# "CLICK TO ACTIVATE".
+func _prompt_colour() -> Color:
+	return _style.text_colour(_style.accent) if _is_styled() else UITheme.AMBER
+
+
+# A colour that means something (an item's class, activated): the colour mode's, made readable on the style's
+# surface.
+func _meaning_colour(colour: Color) -> Color:
+	return _style.text_colour(colour) if _is_styled() else colour
 
 
 # Thin delegate to UITheme — the canonical styling lives there.

@@ -225,7 +225,7 @@ static func rendition_over_handoff(
 		"counters": composed.get("counters", []),
 		"flags": composed.get("flags", []),
 		"items": composed.get("items", []),
-		"game_style": composed.get("game_style", {}),
+		"journey_style": composed.get("journey_style", {}),
 	}
 
 
@@ -255,7 +255,7 @@ static func compose_play_journey(
 	var minigames: Array = (base.get("minigames", []) as Array).duplicate(true)
 	# Unlike the lists above, the mini-games' style isn't additive: a rendition with a style of its own
 	# replaces what it was built on, and the last one in the chain to set one wins.
-	var game_style: Dictionary = base.get("game_style", {})
+	var journey_style: Dictionary = base.get("journey_style", {})
 	for rf: Variant in chain_folders:
 		var delta: Dictionary = load_rendition_delta(str(rf))
 		var composed: Dictionary = JourneyCompose.compose_graph(graph, delta)
@@ -269,7 +269,7 @@ static func compose_play_journey(
 		# base item that has no image one.
 		items = JourneyData.merge_by_id(items, delta.get("items", []))
 		minigames = JourneyData.merge_by_id(minigames, delta.get("minigames", []))
-		game_style = JourneyRendition.style_over(game_style, delta)
+		journey_style = JourneyRendition.style_over(journey_style, delta)
 		JourneyRendition.apply_item_images(items, delta.get("item_images", []))
 	base["start"] = graph["start"]
 	base["nodes"] = graph["nodes"]
@@ -279,7 +279,7 @@ static func compose_play_journey(
 	base["flags"] = flags
 	base["items"] = items
 	base["minigames"] = minigames
-	base["game_style"] = game_style
+	base["journey_style"] = journey_style
 	base["compose_errors"] = errors
 	base["active_rendition"] = str(chain_folders[-1]) if not chain_folders.is_empty() else ""
 	# Rebuild the catalogue preview (round/fork/shop/storyboard lists + totals) from the MERGED graph so
@@ -786,7 +786,7 @@ static func _graph_meta(data: Dictionary, path: String, folder: String) -> Dicti
 		# A game's pictures are resolved against the journey's folder.
 		"minigames": _journey_minigames_resolved(data, path),
 		# The style every mini-game in the journey takes unless it has its own; {} = the app's own.
-		"game_style": MiniGameStyle.normalize(data.get("GameStyle", {})),
+		"journey_style": MiniGameStyle.stored_in(data),
 		# Storyboard cast — referenced by each storyboard line's `stage`. Each character carries its own
 		# portraits (paths resolved) and placements (position/size boxes).
 		"characters": _journey_characters_resolved(data, path),

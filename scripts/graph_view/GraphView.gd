@@ -100,6 +100,9 @@ var _loop_predecessors_built: bool = false
 # (node selection / drag wiring) while keeping pan/zoom. Set before set_graph().
 # Adds the "you are here" marker API.
 var map_mode: bool = false
+# The journey's style, for the player's map only (MapStyle), or null: the builder's canvas and an exported picture
+# of the map are never given one, and stay the app's. Set before set_graph.
+var journey_look: MiniGameStyle = null
 
 # Pan / zoom state
 var _pan_offset: Vector2 = Vector2(40, 40)
@@ -522,7 +525,14 @@ func _layout_graph() -> void:
 	# palette (UITheme's mode colours are vars that follow it), the mini-game names a node shows, and the
 	# locale a sticky note's placeholder is translated into.
 	var shared_inputs: int = (
-		[map_mode, UITheme.colour_mode, minigame_lookup, TranslationServer.get_locale()].hash()
+		[
+			map_mode,
+			UITheme.colour_mode,
+			minigame_lookup,
+			TranslationServer.get_locale(),
+			MapStyle.signature(journey_look),
+		]
+		. hash()
 	)
 	# Group frames render at the very back, then sticky-note comments, then the nodes on top. Both are
 	# editor furniture the player map never has; image export shows them static (map_mode → no gui_input).
@@ -786,7 +796,7 @@ func _build_edges_and_bands(nodes: Dictionary) -> int:
 			if drawn.has(key):
 				continue
 			drawn[key] = true
-			var color: Color = UITheme.FORK_EDGE if is_fork else UITheme.EDGE
+			var color: Color = _path_colour(UITheme.FORK_EDGE if is_fork else UITheme.EDGE)
 			if bool(e.get("_anchor", false)):
 				color = UITheme.CYAN  # rendition overlay edge (anchor / overlay fork choice / slot fill)
 			var width: float = 2.0
@@ -989,6 +999,8 @@ func _build_graph_node(
 	id: String, node: Dictionary, disp: Dictionary, is_terminal: bool, overlay: Dictionary
 ) -> Control:
 	var ctrl: Control = _make_node(disp, is_terminal)
+	if journey_look != null:
+		MapStyle.recolour_words(ctrl, journey_look)
 	ctrl.position = node.get("pos", Vector2.ZERO)
 	ctrl.set_meta("graph_node_id", id)
 	# player-facing map is read-only; ghosted rendition parent nodes are read-only too (no
@@ -1172,11 +1184,15 @@ func _make_fog_node() -> Control:
 	sb.corner_radius_bottom_left = 6
 	sb.corner_radius_bottom_right = 6
 	panel.add_theme_stylebox_override("panel", sb)
+	if journey_look != null:
+		panel.add_theme_stylebox_override("panel", MapStyle.fog_box(journey_look))
 	var lbl: Label = Label.new()
 	lbl.text = "?"
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+	if journey_look != null:
+		lbl.add_theme_color_override("font_color", journey_look.text_dim)
 	lbl.add_theme_font_size_override("font_size", 28)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(lbl)
@@ -2022,6 +2038,11 @@ func _marker_badge(glyph: String, tip: String, accent: Color) -> PanelContainer:
 	style.content_margin_right = 6
 	style.content_margin_top = 1
 	style.content_margin_bottom = 1
+	if journey_look != null:
+		# The badge sits on the node's card, a step deeper, with the card's corners.
+		style.bg_color = Color(journey_look.surface_deep, 1.0)
+		style.border_color = MapStyle.on_node(accent, journey_look)
+		MiniGamePanel.give_button_corners(style, journey_look)
 	badge.add_theme_stylebox_override("panel", style)
 	# Hover explains it in the editor; the player's map lets the mouse through, as every node there does.
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE if map_mode else Control.MOUSE_FILTER_PASS
@@ -2035,7 +2056,14 @@ func _marker_badge(glyph: String, tip: String, accent: Color) -> PanelContainer:
 	return badge
 
 
+# The colour a path is drawn in: the app's `plain`, or what the journey's style makes of it on the player's map.
+func _path_colour(plain: Color) -> Color:
+	return MapStyle.path_colour(plain, journey_look) if journey_look != null else plain
+
+
 func _node_stylebox(accent: Color, selected: bool, terminal: bool = false) -> StyleBoxFlat:
+	if journey_look != null:
+		return MapStyle.node_box(accent, terminal, journey_look)
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = Color(0.04, 0.0, 0.06, 0.96)
 	# Selection is WHITE, not more of the node's own colour. Every node type already glows in its accent

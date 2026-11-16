@@ -4,11 +4,25 @@
 
 ### ◆ Mini-games
 
-- **Game styles: mini-games that fit your journey's world.** **JOURNEY INFO → MINI-GAMES → GAME STYLE** sets how every
-  game in a journey looks and sounds. Six presets ship: **The app's own**, **Stone**, **Brass**, **Neon**, **Paper**
-  and **Glass**. Each is a palette, a material, a panel frame, a kind of particle and a voice for the built-in sounds,
-  and **Custom** lets you mix the five. A game can take a **STYLE** of its own, and a rendition can set one or keep
-  its parent's. A sample under the picker shows the style: click it for its burst and its sounds. Styles never change
+- **Journey styles: a look and sound of your journey's own.** **JOURNEY INFO → JOURNEY STYLE → EDIT STYLE** sets it.
+  Every screen inside a journey takes it: storyboards, forks, shops, checkpoints, the inventory, the round's own
+  display, the map, mini-games and the end screen. Under
+  a style the storyboard's bar floats in the style's frame, and SKIP and MAP become small panels of it; a fork's
+  title sits on a header panel, and its cards are cut to the frame with their words on the style's surface; the
+  shop's panel and item cards, the checkpoint's card and the inventory drawer are the style's too, and so are
+  controls arranged on a backdrop, unless you gave a slot colours of its own. During a round the HUD bar, its
+  buttons and progress, the effect chips, toasts, gain pops, the reveal, encounter and boss intro cards, the
+  beat bar's track and hit line, and the finish button take the style, with every meaning colour kept. The player's map sits in a panel of the
+  style, its nodes on cards of it, with each kind of node keeping its own colour. The end screen's panel, words, route and confetti are the
+  style's too: a style that throws hearts rains hearts. Ten presets ship: **The app's
+  own**, **Stone**, **Brass**, **Neon**, **Paper**, **Glass**, **Gothic**, **Horror**, **Girly** and **Cyberpunk**.
+  Each is a palette, a material, a panel frame, a kind of particle and a voice for the built-in sounds, and
+  **Custom** lets you mix the five, or pick **Your own colours**: a surface, an edge, an accent and a glow, with the
+  text kept readable on whatever you choose. New frames **Ornate** and **Rounded**, and new particles **Ash**,
+  **Drips**, **Hearts** and **Glitch**; every kind of particle now has a shape and a way of moving of its own
+  (splinters, stars, teardrops, rings that pop, flakes, long drops), except Sparks, the app's own burst. A game can take a **STYLE** of its own, and a rendition can set one or keep
+  its parent's. A sample under the picker shows the style: click it for its burst and its sounds. Players can turn
+  every journey's style off with **OPTIONS → GENERAL → ACCESSIBILITY → JOURNEY STYLES**. Styles never change
   what a colour or a sound means: good and bad colours stay the player's colour mode's, and a Safe-Cracker's click
   still rises as the dial warms. A journey with no style looks and sounds exactly as before, and an older FHJ plays a
   styled journey with the app's own look.

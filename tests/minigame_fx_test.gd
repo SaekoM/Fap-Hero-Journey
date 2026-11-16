@@ -27,7 +27,7 @@ func test_every_kind_of_particle_has_its_motion() -> void:
 	for kind: String in MiniGameStyle.PARTICLE_KINDS:
 		assert_bool(MiniGameFx.PARTICLE_MOTION.has(kind)).is_true()
 		var motion: Dictionary = MiniGameFx.PARTICLE_MOTION[kind]
-		for part: String in ["gravity", "speed", "spread", "lifetime", "size", "round", "tumbling"]:
+		for part: String in ["gravity", "speed", "spread", "lifetime", "size", "shape", "tumbling"]:
 			assert_bool(motion.has(part)).is_true()
 		assert_int((motion["speed"] as Array).size()).is_equal(3)
 		assert_int((motion["size"] as Array).size()).is_equal(2)
@@ -214,3 +214,163 @@ func test_closing_a_game_gives_back_the_apps_own_voice() -> void:
 	UISound._game_sound_set = "soft"
 	remove_child(screen)
 	assert_str(UISound._game_sound_set).is_equal(UISound.SOUND_SET_APP)
+
+
+# ── Ash, drips, hearts and glitch ────────────────────────────────────────────
+
+
+func test_hearts_are_drawn_as_hearts_and_squares_as_nothing() -> void:
+	var hearts: Dictionary = MiniGameFx.PARTICLE_MOTION[MiniGameStyle.PARTICLES_HEARTS]
+	var heart: Texture2D = MiniGameFx.particle_texture(hearts)
+	assert_object(heart).is_not_null()
+	assert_int(heart.get_width()).is_equal(MiniGameFx.DOT_PIXELS)
+	var sparks: Dictionary = MiniGameFx.PARTICLE_MOTION[MiniGameStyle.PARTICLES_SPARKS]
+	assert_object(MiniGameFx.particle_texture(sparks)).is_null()
+
+
+# ── A shape and a way of moving for every kind ───────────────────────────────
+
+
+func _kinds_but_sparks() -> Array:
+	return MiniGameStyle.PARTICLE_KINDS.filter(
+		func(kind: String) -> bool: return kind != MiniGameStyle.PARTICLES_SPARKS
+	)
+
+
+# Sparks are the burst every game had before styles, so they alone stay plain squares.
+func test_no_two_kinds_share_a_shape() -> void:
+	var shapes: Array = []
+	for kind: String in MiniGameStyle.PARTICLE_KINDS:
+		var shape: String = MiniGameFx.PARTICLE_MOTION[kind]["shape"]
+		assert_bool(shape in shapes).is_false()
+		shapes.append(shape)
+	for kind: String in _kinds_but_sparks():
+		var shape: String = MiniGameFx.PARTICLE_MOTION[kind]["shape"]
+		assert_str(shape).is_not_equal(MiniGameFx.SHAPE_SQUARE)
+
+
+# Each drawn shape has something in it, leaves room around it, and is not the same picture as another.
+func test_every_drawn_shape_is_a_picture_of_its_own() -> void:
+	var pictures: Array = []
+	for shape: String in MiniGameFx.DRAWN_SHAPES:
+		var image: Image = MiniGameFx.shape_image(shape)
+		var solid: int = 0
+		for row: int in image.get_height():
+			for column: int in image.get_width():
+				if image.get_pixel(column, row).a > 0.5:
+					solid += 1
+		var pixels: int = image.get_width() * image.get_height()
+		assert_bool(solid > pixels / 20).is_true()
+		assert_bool(solid < pixels).is_true()
+		var picture: PackedByteArray = image.get_data()
+		assert_bool(picture in pictures).is_false()
+		pictures.append(picture)
+
+
+func test_the_shapes_are_what_they_are_called() -> void:
+	# A ring is hollow.
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_RING, 0.0, 0.0)).is_false()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_RING, 0.8, 0.0)).is_true()
+	# A splinter is wide at its foot and nothing at its tip.
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_SPLINTER, 0.3, -0.9)).is_true()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_SPLINTER, 0.3, 0.9)).is_false()
+	# A star reaches along its four points and is pinched between them.
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_STAR, 0.9, 0.0)).is_true()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_STAR, 0.5, 0.5)).is_false()
+	# A teardrop is round below and pointed above.
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_TEARDROP, 0.4, -0.5)).is_true()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_TEARDROP, 0.4, 0.6)).is_false()
+	# A drop is long and narrow; a bar is wide and flat.
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_DROP, 0.0, 0.9)).is_true()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_DROP, 0.6, 0.0)).is_false()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_BAR, 0.9, 0.0)).is_true()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_BAR, 0.0, 0.6)).is_false()
+
+
+func _burst_of(kind: String) -> CPUParticles2D:
+	var host: Control = auto_free(Control.new())
+	add_child(host)
+	MiniGameFx.burst(host, Vector2.ZERO, 1.0, _particles(kind))
+	return host.get_child(0) as CPUParticles2D
+
+
+func test_petals_ash_and_hearts_curve_aside_as_they_fly() -> void:
+	var swaying: Array[String] = [
+		MiniGameStyle.PARTICLES_PETALS, MiniGameStyle.PARTICLES_ASH, MiniGameStyle.PARTICLES_HEARTS
+	]
+	for kind: String in MiniGameStyle.PARTICLE_KINDS:
+		var burst: CPUParticles2D = _burst_of(kind)
+		assert_bool(burst.orbit_velocity_max > 0.0).is_equal(kind in swaying)
+		# As far one way as the other, so a burst spreads rather than turns.
+		assert_float(burst.orbit_velocity_min).is_equal(-burst.orbit_velocity_max)
+
+
+func test_drips_point_the_way_they_fall_and_glitch_jumps_in_steps() -> void:
+	assert_bool(_burst_of(MiniGameStyle.PARTICLES_DRIPS).particle_flag_align_y).is_true()
+	assert_bool(_burst_of(MiniGameStyle.PARTICLES_PETALS).particle_flag_align_y).is_false()
+	var glitch: CPUParticles2D = _burst_of(MiniGameStyle.PARTICLES_GLITCH)
+	assert_int(glitch.fixed_fps).is_equal(
+		MiniGameFx.PARTICLE_MOTION[MiniGameStyle.PARTICLES_GLITCH]["steps"]
+	)
+	assert_bool(glitch.fract_delta).is_false()
+	assert_bool(_burst_of(MiniGameStyle.PARTICLES_SHARDS).fract_delta).is_true()
+
+
+func test_embers_burn_down_as_they_rise() -> void:
+	var embers: CPUParticles2D = _burst_of(MiniGameStyle.PARTICLES_EMBERS)
+	assert_object(embers.scale_amount_curve).is_not_null()
+	assert_float(embers.scale_amount_curve.sample(1.0)).is_equal_approx(0.2, 0.001)
+	assert_object(_burst_of(MiniGameStyle.PARTICLES_BUBBLES).scale_amount_curve).is_null()
+
+
+func test_a_smooth_fade_runs_straight_from_one_colour_to_the_other() -> void:
+	var ramp: Gradient = MiniGameFx.fade_ramp(
+		MiniGameFx.FADE_SMOOTH, Color.WHITE, Color(1.0, 0.0, 0.0, 0.0)
+	)
+	assert_int(ramp.get_point_count()).is_equal(2)
+	assert_float(ramp.sample(0.5).a).is_equal_approx(0.5, 0.01)
+
+
+# A bubble is all there until it pops.
+func test_a_pop_stays_whole_then_goes_at_once() -> void:
+	var ramp: Gradient = MiniGameFx.fade_ramp(
+		MiniGameFx.FADE_POP, Color.WHITE, Color(1.0, 0.0, 0.0, 0.0)
+	)
+	assert_float(ramp.sample(MiniGameFx.POP_AT - 0.02).a).is_equal_approx(1.0, 0.001)
+	assert_float(ramp.sample(MiniGameFx.POP_AT + MiniGameFx.POP_TAKES + 0.01).a).is_equal(0.0)
+
+
+func test_a_flicker_dims_and_brightens_on_its_way_out() -> void:
+	var ramp: Gradient = MiniGameFx.fade_ramp(
+		MiniGameFx.FADE_FLICKER, Color.WHITE, Color(1.0, 1.0, 1.0, 1.0)
+	)
+	assert_int(ramp.get_point_count()).is_equal(MiniGameFx.FLICKER_STOPS)
+	var step: float = 1.0 / (MiniGameFx.FLICKER_STOPS - 1)
+	assert_float(ramp.sample(0.0).a).is_equal_approx(1.0, 0.001)
+	assert_float(ramp.sample(step).a).is_equal_approx(MiniGameFx.FLICKER_DIM, 0.001)
+	assert_float(ramp.sample(2.0 * step).a).is_equal_approx(1.0, 0.001)
+
+
+func test_every_fade_a_kind_names_is_one_there_is() -> void:
+	var fades: Array[String] = [
+		MiniGameFx.FADE_SMOOTH, MiniGameFx.FADE_POP, MiniGameFx.FADE_FLICKER
+	]
+	for kind: String in MiniGameStyle.PARTICLE_KINDS:
+		var motion: Dictionary = MiniGameFx.PARTICLE_MOTION[kind]
+		assert_bool(str(motion.get("fade", MiniGameFx.FADE_SMOOTH)) in fades).is_true()
+
+
+# Full in the middle, cleft at the top, pointed at the bottom, empty at the corners.
+func test_a_heart_is_heart_shaped() -> void:
+	assert_bool(MiniGameFx.is_in_heart(0.0, 0.0)).is_true()
+	assert_bool(MiniGameFx.is_in_heart(0.0, -0.9)).is_true()
+	assert_bool(MiniGameFx.is_in_heart(0.0, 1.1)).is_false()
+	assert_bool(MiniGameFx.is_in_heart(0.6, 1.1)).is_true()
+	assert_bool(MiniGameFx.is_in_heart(1.2, -1.2)).is_false()
+
+
+func test_drips_are_the_accent_and_ash_the_colour_of_the_edges() -> void:
+	var drips: MiniGameStyle = _particles(MiniGameStyle.PARTICLES_DRIPS)
+	assert_bool(MiniGameFx.burst_colours(drips)[0].is_equal_approx(drips.accent)).is_true()
+	var ash: MiniGameStyle = _particles(MiniGameStyle.PARTICLES_ASH)
+	assert_bool(MiniGameFx.burst_colours(ash)[0].is_equal_approx(ash.edge_light)).is_true()

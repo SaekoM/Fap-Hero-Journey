@@ -33,6 +33,10 @@ var _price_mult: float = 1.0  # per-shop price multiplier from journey config
 var _cards_flow: HFlowContainer = null
 
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
+# Set by GameLoop before the screen is added: the journey's style as the player sees it (JourneyStyle.in_effect).
+# {} = the app's own, which leaves the shop exactly as it has always been (ShopStyle).
+var journey_style: Dictionary = {}
+var _style: MiniGameStyle = null
 
 # Auto-advance countdown (journey opt-in). GameLoop sets auto_advance_secs before setup(); when >0 the
 # shop auto-continues after that many seconds (so a player can't linger to "rest"). Mirrors ForkScreen.
@@ -43,8 +47,11 @@ var _countdown_lbl: Label = null
 
 
 func _ready() -> void:
+	_style = JourneyStyle.for_screen(journey_style)
 	_apply_layout()
 	_apply_theme()
+	if _is_styled():
+		_apply_journey_style()
 	_add_map_button()
 	_continue.pressed.connect(_on_continue_pressed)
 	CoinService.BalanceChanged.connect(_on_balance_changed)
@@ -63,7 +70,10 @@ func _add_map_button() -> void:
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.tooltip_text = "View the journey map (M)"
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_style_button(btn, UITheme.PURPLE_BRIGHT)
+	if _is_styled():
+		MiniGamePanel.style_button(btn, _style.second, _style)
+	else:
+		_style_button(btn, UITheme.PURPLE_BRIGHT)
 	btn.pressed.connect(func() -> void: emit_signal("map_requested"))
 	_header.add_child(btn)
 	_header.move_child(btn, _coin_badge.get_index())  # Title | MAP | CoinBadge
@@ -158,7 +168,7 @@ func _apply_shop_layout(shop_data: Dictionary, backdrop: JourneyImage) -> void:
 		}
 	)
 
-	_slot_controls = NodeLayout.apply(backdrop, shop_data, elements)
+	_slot_controls = NodeLayout.apply(backdrop, shop_data, elements, _arranged_style())
 	if _slot_controls.is_empty():
 		return
 	_arranged = true
@@ -190,6 +200,8 @@ func _slot_element(index: int, id: String) -> Dictionary:
 		"image_fit":
 		str(JourneyData.layout_slot(_shop_data, "slot_%d" % index).get("image_fit", "")),
 		"accent": accent,
+		# Owned, affordable or not: a colour that says something, so a style leaves the slot's outline in it.
+		"accent_means_something": true,
 		# An owned or unaffordable slot is placed and inert rather than missing — the same thing its
 		# card does, and the shelf keeps its shape either way.
 		"run":
@@ -224,7 +236,10 @@ func _refresh_slots() -> void:
 	# walked in with, however much they spent.
 	if _slot_controls.has("coins"):
 		NodeLayout.refill(
-			_slot_controls["coins"], {"key": "coins", "label": _coin_lbl.text}, UITheme.WHITE_SOFT
+			_slot_controls["coins"],
+			_shop_data,
+			{"key": "coins", "label": _coin_lbl.text},
+			_arranged_style()
 		)
 	for i: int in _slot_items.size():
 		var key: String = "slot_%d" % i
@@ -234,7 +249,7 @@ func _refresh_slots() -> void:
 		if element.is_empty():
 			continue
 		var control: Button = _slot_controls[key]
-		NodeLayout.refill(control, element, UITheme.WHITE_SOFT)
+		NodeLayout.refill(control, _shop_data, element, _arranged_style())
 		control.disabled = not (element.get("run", null) is Callable)
 
 
@@ -284,10 +299,10 @@ func _show_purchase_toast(item_name: String) -> void:
 	s.set_border_width_all(2)
 	s.set_corner_radius_all(8)
 	s.set_content_margin_all(12)
-	toast.add_theme_stylebox_override("panel", s)
+	toast.add_theme_stylebox_override("panel", ShopStyle.toast_box(_style) if _is_styled() else s)
 	var lbl: Label = Label.new()
 	lbl.text = tr("✓  %s  ADDED TO INVENTORY") % item_name.to_upper()
-	lbl.add_theme_color_override("font_color", UITheme.SUCCESS)
+	lbl.add_theme_color_override("font_color", _on_deep(UITheme.SUCCESS))
 	lbl.add_theme_font_size_override("font_size", 16)
 	toast.add_child(lbl)
 	_purchase_toast = toast
@@ -357,6 +372,8 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var card: PanelContainer = PanelContainer.new()
 	card.custom_minimum_size = Vector2(240, 340)
 	card.add_theme_stylebox_override("panel", _card_stylebox(false))
+	if _is_styled() and MiniGamePanel.has_drawn_frame(_style.frame):
+		card.draw.connect(func() -> void: MiniGamePanel.draw_frame(card, _style))
 
 	var inner: MarginContainer = MarginContainer.new()
 	inner.add_theme_constant_override("margin_left", 16)
@@ -385,7 +402,7 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var category: String = data.get("category", "modifier")
 	var badge: Label = Label.new()
 	badge.text = "[ %s ]" % category.to_upper()
-	badge.add_theme_color_override("font_color", UITheme.AMBER)
+	badge.add_theme_color_override("font_color", _on_card(_style.glow, UITheme.AMBER))
 	badge.add_theme_font_size_override("font_size", 10)
 	col.add_child(badge)
 
@@ -393,7 +410,9 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var name_lbl: Label = Label.new()
 	name_lbl.text = (data.get("name", "?") as String).to_upper()
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	name_lbl.add_theme_color_override(
+		"font_color", _style.text if _is_styled() else UITheme.WHITE_SOFT
+	)
 	name_lbl.add_theme_font_size_override("font_size", 18)
 	col.add_child(name_lbl)
 
@@ -402,7 +421,9 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	desc_lbl.text = data.get("description", "")
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	desc_lbl.add_theme_color_override(
+		"font_color", _style.text_dim if _is_styled() else UITheme.DARK_TEXT
+	)
 	desc_lbl.add_theme_font_size_override("font_size", 12)
 	col.add_child(desc_lbl)
 
@@ -410,7 +431,7 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var dur_ms: int = JourneyData.item_play_ms(data)
 	var dur_lbl: Label = Label.new()
 	dur_lbl.text = tr("DURATION: %ds") % int(dur_ms / 1000.0)
-	dur_lbl.add_theme_color_override("font_color", UITheme.TOXIC_GREEN)
+	dur_lbl.add_theme_color_override("font_color", _on_card(_style.second, UITheme.TOXIC_GREEN))
 	dur_lbl.add_theme_font_size_override("font_size", 11)
 	col.add_child(dur_lbl)
 
@@ -422,7 +443,7 @@ func _make_card(id: String, data: Dictionary) -> Control:
 
 	var price_lbl: Label = Label.new()
 	price_lbl.text = _price_text(price)
-	price_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+	price_lbl.add_theme_color_override("font_color", _on_card(_style.accent, UITheme.MAGENTA))
 	price_lbl.add_theme_font_size_override("font_size", 22)
 	price_row.add_child(price_lbl)
 
@@ -430,7 +451,10 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var buy: Button = Button.new()
 	buy.text = "> BUY"
 	buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(buy, UITheme.PURPLE_BRIGHT)
+	if _is_styled():
+		MiniGamePanel.style_disableable_button(buy, _style.accent, _style)
+	else:
+		_style_button(buy, UITheme.PURPLE_BRIGHT)
 	buy.pressed.connect(_on_buy_pressed.bind(id, buy, card))
 	col.add_child(buy)
 
@@ -488,8 +512,8 @@ func _update_buy_button(id: String, buy: Button, card: PanelContainer) -> void:
 		buy.text = "✓ OWNED"
 		buy.disabled = true
 		card.add_theme_stylebox_override("panel", _card_stylebox(true))
-		buy.add_theme_color_override("font_color", UITheme.TOXIC_GREEN)
-		buy.add_theme_color_override("font_disabled_color", UITheme.TOXIC_GREEN)
+		buy.add_theme_color_override("font_color", _on_deep(UITheme.TOXIC_GREEN))
+		buy.add_theme_color_override("font_disabled_color", _on_deep(UITheme.TOXIC_GREEN))
 		return
 
 	if CoinService.CanAfford(price):
@@ -498,7 +522,7 @@ func _update_buy_button(id: String, buy: Button, card: PanelContainer) -> void:
 	else:
 		buy.text = tr("✕ INSUFFICIENT  ♦ %d") % price
 		buy.disabled = true
-		buy.add_theme_color_override("font_disabled_color", UITheme.DANGER)
+		buy.add_theme_color_override("font_disabled_color", _on_deep(UITheme.DANGER))
 
 
 func _refresh_coins() -> void:
@@ -672,7 +696,44 @@ func _apply_theme() -> void:
 	_style_button(_continue, UITheme.AMBER)
 
 
+# ── The journey's style ──────────────────────────────────────────────────────
+
+
+# Whether the journey brings a look of its own. Without one, nothing here is any different from before styles.
+func _is_styled() -> bool:
+	return JourneyStyle.brings_a_look(journey_style)
+
+
+# The style a shop arranged on its backdrop is drawn in: the journey's, or null when it brings no look of its own.
+func _arranged_style() -> MiniGameStyle:
+	return _style if _is_styled() else null
+
+
+# Lays the journey's style over the app's own look, which _apply_theme has just given everything.
+func _apply_journey_style() -> void:
+	MiniGamePanel.dress(_panel, ShopStyle.panel_box(_style), _style)
+	_title.add_theme_color_override("font_color", _style.text_colour(_style.accent))
+	_subtitle.add_theme_color_override("font_color", _style.text_dim)
+	_coin_badge.add_theme_stylebox_override("panel", ShopStyle.coin_badge_box(_style))
+	_coin_lbl.add_theme_color_override("font_color", _on_deep(UITheme.COIN))
+	MiniGamePanel.style_button(_continue, _style.accent, _style)
+
+
+# A decorative colour for words on a card: the style's `styled` made readable on its surface, or `plain`, the
+# colour the shop has always used there.
+func _on_card(styled: Color, plain: Color) -> Color:
+	return _style.text_colour(styled) if _is_styled() else plain
+
+
+# A colour that means something (coins, owned, insufficient, success), where it sits on a button, the coin badge or
+# the banner: the colour mode's, made readable on the style's deep surface.
+func _on_deep(colour: Color) -> Color:
+	return ShopStyle.on_deep(colour, _style) if _is_styled() else colour
+
+
 func _card_stylebox(owned: bool) -> StyleBoxFlat:
+	if _is_styled():
+		return ShopStyle.card_box(_style, owned)
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.CARD_BG_DIM if owned else UITheme.CARD_BG
 	s.border_color = UITheme.TOXIC_GREEN if owned else UITheme.PURPLE_MID

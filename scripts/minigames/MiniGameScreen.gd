@@ -111,7 +111,7 @@ func setup(
 	pay: Callable
 ) -> void:
 	_definition = definition
-	_style = MiniGameStyle.resolve(journey_style, definition, UITheme.colour_mode)
+	_style = JourneyStyle.for_game(journey_style, definition)
 	_accent = _style.accent
 	UISound.use_game_sound_set(_style.sounds)
 	_begin_attempt = begin_attempt

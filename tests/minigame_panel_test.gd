@@ -89,9 +89,10 @@ func test_brackets_sit_in_the_corners_and_point_inwards() -> void:
 # ── Text and marks on the surface ────────────────────────────────────────────
 
 
-func test_only_paper_has_a_light_surface() -> void:
+func test_only_paper_and_girly_have_a_light_surface() -> void:
+	var light: Array[String] = [MiniGameStyle.PRESET_PAPER, MiniGameStyle.PRESET_GIRLY]
 	for preset: String in MiniGameStyle.PRESETS:
-		assert_bool(_style_of(preset).is_light()).is_equal(preset == MiniGameStyle.PRESET_PAPER)
+		assert_bool(_style_of(preset).is_light()).is_equal(preset in light)
 
 
 # On the app's own surface a label gets exactly the colour UITheme.style_label has always given it.
@@ -288,3 +289,34 @@ func test_readable_on_works_on_light_and_dark_grounds() -> void:
 				assert_bool(UITheme.contrast_ratio(shown, ground) >= UITheme.MIN_TEXT_CONTRAST)
 				. is_true()
 			)
+
+
+# ── Ornate and rounded ───────────────────────────────────────────────────────
+
+
+func test_an_ornate_frame_is_square_with_a_diamond_on_each_corner() -> void:
+	var box: StyleBoxFlat = MiniGamePanel.stylebox(_custom_frame(MiniGameStyle.FRAME_ORNATE))
+	assert_int(box.corner_radius_top_left).is_equal(0)
+	assert_bool(MiniGamePanel.has_drawn_frame(MiniGameStyle.FRAME_ORNATE)).is_true()
+	var panel_size: Vector2 = Vector2(400.0, 300.0)
+	var diamonds: Array[PackedVector2Array] = MiniGamePanel.ornate_diamonds(panel_size)
+	assert_int(diamonds.size()).is_equal(4)
+	# Every diamond stays inside the panel, in the room its content leaves at the edge.
+	for diamond: PackedVector2Array in diamonds:
+		assert_int(diamond.size()).is_equal(4)
+		for point: Vector2 in diamond:
+			assert_bool(Rect2(Vector2.ZERO, panel_size).has_point(point)).is_true()
+			var from_edge: float = minf(
+				minf(point.x, panel_size.x - point.x), minf(point.y, panel_size.y - point.y)
+			)
+			assert_bool(from_edge < MiniGamePanel.CONTENT_MARGIN).is_true()
+
+
+func test_a_rounded_frame_has_the_softest_corners_on_its_panel_and_buttons() -> void:
+	var rounded: MiniGameStyle = _custom_frame(MiniGameStyle.FRAME_ROUNDED)
+	var box: StyleBoxFlat = MiniGamePanel.stylebox(rounded)
+	assert_int(box.corner_radius_top_left).is_equal(MiniGamePanel.ROUNDED_RADIUS)
+	assert_bool(box.corner_radius_top_left > UITheme.CORNER_RADIUS).is_true()
+	assert_bool(MiniGamePanel.has_drawn_frame(MiniGameStyle.FRAME_ROUNDED)).is_false()
+	var button: StyleBoxFlat = MiniGamePanel.button_box(Color.WHITE, Color.BLACK, rounded)
+	assert_int(button.corner_radius_top_left).is_equal(MiniGamePanel.BUTTON_ROUNDED_RADIUS)

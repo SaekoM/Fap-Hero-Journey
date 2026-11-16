@@ -4,6 +4,10 @@ const OptionsScene = preload("res://scenes/options/Options.tscn")
 const ForkScene = preload("res://scenes/fork_screen/ForkScreen.tscn")
 const ShopScene = preload("res://scenes/shop_screen/ShopScreen.tscn")
 const StoryboardScene = preload("res://scenes/storyboard_screen/StoryboardScreen.tscn")
+# How far the styled map's panel is set in from the edges of the screen.
+const MAP_PANEL_MARGIN: int = 6
+# How far the map's title and hint move in on that panel, to clear what its frame draws in the corner.
+const MAP_TITLE_INSET: float = 14.0
 const InventoryPanelScene = preload("res://scenes/inventory/InventoryPanel.tscn")
 const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 
@@ -547,7 +551,7 @@ func _build_round_timer() -> void:
 	if not SettingsService.get_round_timer_enabled():
 		return
 	_timer_lbl = Label.new()
-	_timer_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	_timer_lbl.add_theme_color_override("font_color", _hud_text_colour())
 	# Font size + shrink-center match the scene's stat labels (see _apply_theme): 13, not 16, so the
 	# timer is the same size as the coins/points, and shrink-center so every stat box shares the row's
 	# vertical midpoint with the buttons instead of the emoji glyph inflating its height.
@@ -786,6 +790,7 @@ func _show_storyboard_screen(sb_data: Dictionary) -> void:
 	_start_storyboard_filler(sb_data)
 	var storyboard: Control = StoryboardScene.instantiate()
 	storyboard.show_map_button = _map_enabled
+	storyboard.journey_style = JourneyStyle.in_effect()
 	storyboard.auto_advance_secs = _auto_advance_storyboard_secs if _auto_advance_enabled else 0
 	storyboard.completed.connect(_on_storyboard_completed)
 	storyboard.map_requested.connect(_open_map_viewer)
@@ -850,6 +855,7 @@ func _show_shop_screen(shop_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var shop: Control = ShopScene.instantiate()
 	shop.show_map_button = _map_enabled
+	shop.journey_style = JourneyStyle.in_effect()
 	# Auto-advance also applies to shops (reuses the fork-decision duration — both are linger surfaces).
 	shop.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
 	shop.closed.connect(_on_shop_closed)
@@ -907,7 +913,7 @@ func _show_minigame_screen(node_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var screen: MiniGameScreen = MiniGameScreen.new()
 	screen.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
-	screen.journey_style = GameState.Journey.get("game_style", {})
+	screen.journey_style = GameState.Journey.get("journey_style", {})
 	screen.resolved.connect(_on_minigame_resolved.bind(definition))
 	add_child(screen)
 	# Full-screen like a shop or a fork, so the HUD bar stays out of the way until it closes.
@@ -1008,6 +1014,7 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var fork_screen = ForkScene.instantiate()
 	fork_screen.show_map_button = _map_enabled
+	fork_screen.journey_style = JourneyStyle.in_effect()
 	fork_screen.show_round_counts = _show_fork_counts
 	fork_screen.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
 	fork_screen.path_chosen.connect(_on_fork_path_chosen)
@@ -1652,6 +1659,10 @@ func _show_checkpoint_gate() -> void:
 	var backdrop: JourneyImage = SettingBackdrop.attach(modal, modal.get_child(0), data)
 	var vbox: VBoxContainer = parts["vbox"]
 	vbox.add_theme_constant_override("separation", 18)
+	# The journey's style, or null for a journey that brings none: the card then stays the app's own.
+	var style: MiniGameStyle = _journey_look()
+	if style != null:
+		CheckpointStyle.dress_card(vbox.get_parent() as Control, parts["title"], style)
 
 	# Optional author label. Omitted from the card when blank rather than showing an empty line.
 	var label: String = str(data.get("name", "")).strip_edges()
@@ -1660,6 +1671,8 @@ func _show_checkpoint_gate() -> void:
 		subtitle.text = label.to_upper()
 		UITheme.style_label(subtitle, UITheme.WHITE_SOFT, 14, true)
 		subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if style != null:
+			subtitle.add_theme_color_override("font_color", style.text)
 		vbox.add_child(subtitle)
 
 	var hint: Label = Label.new()
@@ -1667,6 +1680,8 @@ func _show_checkpoint_gate() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UITheme.style_label(hint, UITheme.PURPLE_TEXT, 12, false)
+	if style != null:
+		hint.add_theme_color_override("font_color", style.text_dim)
 	vbox.add_child(hint)
 
 	var btn_row: HBoxContainer = HBoxContainer.new()
@@ -1687,6 +1702,8 @@ func _show_checkpoint_gate() -> void:
 	save_btn.text = "💾  SAVE & QUIT"
 	save_btn.custom_minimum_size = Vector2(200, 0)
 	UITheme.style_button(save_btn, UITheme.AMBER)
+	if style != null:
+		MiniGamePanel.style_button(save_btn, style.second, style)
 	save_btn.pressed.connect(take_save)
 	btn_row.add_child(save_btn)
 
@@ -1694,6 +1711,8 @@ func _show_checkpoint_gate() -> void:
 	continue_btn.text = "▶  CONTINUE"
 	continue_btn.custom_minimum_size = Vector2(160, 0)
 	UITheme.style_button(continue_btn, UITheme.PURPLE_BRIGHT)
+	if style != null:
+		MiniGamePanel.style_button(continue_btn, style.accent, style)
 	continue_btn.pressed.connect(take_continue)
 	btn_row.add_child(continue_btn)
 
@@ -1702,7 +1721,69 @@ func _show_checkpoint_gate() -> void:
 	# An arranged checkpoint hides the card entirely and puts its two choices on the picture instead.
 	# Only the ELEMENTS the author actually placed move; anything left unplaced keeps the card, which is
 	# why the card is built first and hidden after rather than skipped.
-	_apply_checkpoint_layout(data, modal, backdrop, take_save, take_continue)
+	_apply_checkpoint_layout(data, modal, backdrop, take_save, take_continue, style)
+
+
+# ── The journey's style on the round's cards and the finish button ───────────
+
+
+# Dresses a card shown over the video (a mystery round's reveal, an encounter, a boss's intro) in the journey's
+# style, keeping the room `plain` gave it, and recolours its words once they have all been added. `keeps_its_edge`
+# is for an edge whose colour means something: the boss's red.
+func _dress_round_card(panel: PanelContainer, plain: StyleBoxFlat, keeps_its_edge: bool) -> void:
+	var look: MiniGameStyle = _journey_look()
+	if look == null:
+		return
+	MiniGamePanel.dress(panel, HudStyle.card_box(plain, look, keeps_its_edge), look)
+	# The card's words are added after its panel is made, so they are recoloured once it is whole.
+	HudStyle.recolour_words.call_deferred(panel, look)
+
+
+# Styles a button on one of those cards in the journey's style, lettered and edged in `colour`.
+func _dress_card_button(button: Button, colour: Color) -> void:
+	var look: MiniGameStyle = _journey_look()
+	if look != null:
+		MiniGamePanel.style_button(button, colour, look)
+
+
+# Under a journey's style the finish button takes its surface and its corners, and keeps its own rose for its edge
+# and its words, so a player still knows it on sight (the owner's choice).
+func _dress_finish_button(button: Button, on_the_hud_bar: bool) -> void:
+	var look: MiniGameStyle = _journey_look()
+	if look == null:
+		return
+	if on_the_hud_bar:
+		HudStyle.style_bar_button(button, UITheme.AFTERCARE_EDGE, look)
+		_centre_bar_button_letters(button)
+	else:
+		MiniGamePanel.style_button(button, UITheme.AFTERCARE_EDGE, look)
+
+
+# The style the round's own display is drawn in (HudStyle), or null when the journey brings no look of its own
+# and everything stays the app's. Asked each time rather than kept: a player can turn journey styles off in the
+# options mid-journey, and that applies from the next thing drawn.
+func _journey_look() -> MiniGameStyle:
+	var shown_style: Dictionary = JourneyStyle.in_effect()
+	if not JourneyStyle.brings_a_look(shown_style):
+		return null
+	return JourneyStyle.for_screen(shown_style)
+
+
+# `plain`, the colour a word on the HUD bar has always had, or under a style `styled` made readable on the bar.
+func _on_hud_bar(plain: Color, styled: Color) -> Color:
+	var look: MiniGameStyle = _journey_look()
+	return HudStyle.on_bar(styled, look) if look != null else plain
+
+
+# A colour that means something, for words on the HUD bar: itself, made readable on a styled bar.
+func _meaning_on_hud_bar(colour: Color) -> Color:
+	return _on_hud_bar(colour, colour)
+
+
+# The same for a plate over the video: a chip, a toast, a pop.
+func _meaning_on_plate(colour: Color) -> Color:
+	var look: MiniGameStyle = _journey_look()
+	return HudStyle.on_plate(colour, look) if look != null else colour
 
 
 # Places a checkpoint's actions onto its backdrop, when the author arranged them. Neither is optional:
@@ -1712,7 +1793,8 @@ func _apply_checkpoint_layout(
 	modal: Control,
 	backdrop: JourneyImage,
 	take_save: Callable,
-	take_continue: Callable
+	take_continue: Callable,
+	style: MiniGameStyle
 ) -> void:
 	var label: String = str(data.get("name", "")).strip_edges()
 	var elements: Array = [
@@ -1739,7 +1821,7 @@ func _apply_checkpoint_layout(
 	]
 	if label == "":
 		elements.remove_at(0)  # nothing written, so nothing to place
-	if not NodeLayout.apply(backdrop, data, elements).is_empty():
+	if not NodeLayout.apply(backdrop, data, elements, style).is_empty():
 		NodeLayout.hide_card(modal)
 
 
@@ -1840,6 +1922,7 @@ func _show_boss_intro(round: Dictionary) -> void:
 	ps.content_margin_top = 36
 	ps.content_margin_bottom = 36
 	panel.add_theme_stylebox_override("panel", ps)
+	_dress_round_card(panel, ps, true)
 	center.add_child(panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -1919,6 +2002,7 @@ func _show_boss_intro(round: Dictionary) -> void:
 	begin_btn.text = "⚔  BEGIN"
 	begin_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	UITheme.style_button(begin_btn, UITheme.DANGER, 32, 14)
+	_dress_card_button(begin_btn, UITheme.DANGER)
 	col.add_child(begin_btn)
 	begin_btn.pressed.connect(
 		func() -> void:
@@ -2145,6 +2229,7 @@ func _show_reveal_card(round: Dictionary) -> Control:
 	ps.set_corner_radius_all(8)
 	ps.set_content_margin_all(28)
 	panel.add_theme_stylebox_override("panel", ps)
+	_dress_round_card(panel, ps, false)
 	center.add_child(panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -2274,6 +2359,7 @@ func _show_encounter_card() -> Control:
 	ps.set_corner_radius_all(8)
 	ps.set_content_margin_all(30)
 	panel.add_theme_stylebox_override("panel", ps)
+	_dress_round_card(panel, ps, false)
 	root.add_child(panel)
 
 	var label: Label = Label.new()
@@ -2378,6 +2464,7 @@ func _show_warmup_skip_button() -> void:
 	btn.text = "⏭ SKIP WARMUP"
 	btn.tooltip_text = "Skip this warmup round. It pays no coins, score or reward."
 	UITheme.style_button(btn, UITheme.CYAN)
+	_dress_card_button(btn, _skip_warmup_colour())
 	btn.anchor_left = 0.5
 	btn.anchor_right = 0.5
 	btn.anchor_top = 1.0
@@ -2428,6 +2515,7 @@ func _build_finish_button() -> void:
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.tooltip_text = UITheme.wrap_tip("Hold to end the run (or hold F).")
 	_style_button(btn, UITheme.AFTERCARE_EDGE)
+	_dress_finish_button(btn, true)
 	btn.visible = false
 	_hud_layout.add_child(btn)
 	_hud_layout.move_child(btn, _menu_btn.get_index())
@@ -2467,11 +2555,13 @@ func _set_finish_button_floating(floating: bool) -> void:
 		_finish_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		# Solid over the video; the bar's subtle style relies on the bar behind it.
 		UITheme.style_button(_finish_btn, UITheme.AFTERCARE_EDGE)
+		_dress_finish_button(_finish_btn, false)
 		_finish_btn.modulate.a = 1.0
 	else:
 		_hud_layout.add_child(_finish_btn)
 		_hud_layout.move_child(_finish_btn, _menu_btn.get_index())
 		_style_button(_finish_btn, UITheme.AFTERCARE_EDGE)
+		_dress_finish_button(_finish_btn, true)
 		_finish_btn.modulate.a = 1.0
 
 
@@ -2958,6 +3048,7 @@ func _build_beat_bar() -> void:
 	if not SettingsService.get_beat_bar_enabled():
 		return
 	_beat_bar = BeatBar.new()
+	_beat_bar.journey_look = _journey_look()
 	_beat_bar.anchor_left = 0.0
 	_beat_bar.anchor_right = 1.0
 	_beat_bar.anchor_top = 1.0
@@ -3622,8 +3713,15 @@ func _build_map() -> void:
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP  # block clicks reaching the game
 	_map_overlay.add_child(backdrop)
 
+	# Under a journey's style the map sits in a panel of it. Resolved once, when the journey's map is built.
+	var look: MiniGameStyle = _journey_look()
+	if look != null:
+		accent = MapStyle.marker_colour(look)
+		_map_overlay.add_child(_make_map_panel(look, false))
+
 	_map_view = GraphViewScene.instantiate()
 	_map_view.map_mode = true
+	_map_view.journey_look = look
 	_map_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_map_view.offset_top = 56
 	_map_view.offset_bottom = -16
@@ -3658,6 +3756,9 @@ func _build_map() -> void:
 	title.add_theme_font_size_override("font_size", 18)
 	title.position = Vector2(22, 16)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if look != null:
+		title.add_theme_color_override("font_color", HudStyle.on_plate(look.accent, look))
+		title.position.x += MAP_TITLE_INSET
 	_map_overlay.add_child(title)
 
 	var hint: Label = Label.new()
@@ -3666,12 +3767,19 @@ func _build_map() -> void:
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.position = Vector2(24, 39)
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if look != null:
+		hint.add_theme_color_override("font_color", HudStyle.on_plate(look.text_dim, look))
+		hint.position.x += MAP_TITLE_INSET
+		# The frame is drawn over the map, so a node panned to the panel's edge passes under it.
+		_map_overlay.add_child(_make_map_panel(look, true))
 	_map_overlay.add_child(hint)
 
 	_map_close_btn = Button.new()
 	_map_close_btn.text = "✕ CLOSE"
 	_map_close_btn.focus_mode = Control.FOCUS_NONE
 	_style_button(_map_close_btn, UITheme.MAGENTA)
+	if look != null:
+		HudStyle.style_bar_button(_map_close_btn, look.second, look)
 	_map_close_btn.anchor_left = 1.0
 	_map_close_btn.anchor_right = 1.0
 	_map_close_btn.offset_left = -132
@@ -3687,6 +3795,9 @@ func _build_map() -> void:
 	map_btn.focus_mode = Control.FOCUS_NONE
 	map_btn.tooltip_text = "View the journey map (M)"
 	_style_button(map_btn, accent)
+	if look != null:
+		HudStyle.style_bar_button(map_btn, look.second, look)
+	_centre_bar_button_letters(map_btn)
 	_hud_layout.add_child(map_btn)
 	_hud_layout.move_child(map_btn, _inv_btn.get_index())
 	map_btn.pressed.connect(_on_map_pressed)
@@ -4101,6 +4212,17 @@ func _show_pop(title: String, detail: String, tail: String, accent: Color) -> vo
 	s.set_corner_radius_all(6)
 	s.set_content_margin_all(10)
 	pop.add_theme_stylebox_override("panel", s)
+	# What the pop is about, what happened, and what it comes to: white, the accent and grey, or under a style its
+	# text, the same accent made readable on its plate, and its dim text.
+	var title_colour: Color = UITheme.WHITE_SOFT
+	var detail_colour: Color = accent
+	var tail_colour: Color = UITheme.DARK_TEXT
+	var look: MiniGameStyle = _journey_look()
+	if look != null:
+		pop.add_theme_stylebox_override("panel", HudStyle.pop_box(accent, look))
+		title_colour = HudStyle.on_plate(look.text, look)
+		detail_colour = HudStyle.on_plate(accent, look)
+		tail_colour = HudStyle.on_plate(look.text_dim, look)
 
 	# One RichTextLabel, not a row of separate Labels. The title carries a symbol glyph (✦/♦) that
 	# resolves through a taller fallback font, so as sibling Labels the title and the item name
@@ -4117,16 +4239,16 @@ func _show_pop(title: String, detail: String, tail: String, accent: Color) -> vo
 	var bb: String = (
 		"[color=#%s]%s[/color]  [color=#%s]%s[/color]"
 		% [
-			UITheme.WHITE_SOFT.to_html(false),
+			title_colour.to_html(false),
 			title.to_upper().replace("[", "[lb]"),
-			accent.to_html(false),
+			detail_colour.to_html(false),
 			detail.to_upper().replace("[", "[lb]"),
 		]
 	)
 	if tail != "":
 		bb += (
 			"  [color=#%s]%s[/color]"
-			% [UITheme.DARK_TEXT.to_html(false), tail.to_upper().replace("[", "[lb]")]
+			% [tail_colour.to_html(false), tail.to_upper().replace("[", "[lb]")]
 		)
 	text_lbl.text = bb
 	pop.add_child(text_lbl)
@@ -4194,6 +4316,10 @@ func _show_toast(text: String, hold: float = 1.6) -> void:
 	var lbl: Label = Label.new()
 	lbl.text = text
 	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, true)
+	var look: MiniGameStyle = _journey_look()
+	if look != null:
+		toast.add_theme_stylebox_override("panel", HudStyle.toast_box(look))
+		lbl.add_theme_color_override("font_color", HudStyle.on_plate(look.text, look))
 	toast.add_child(lbl)
 	add_child(toast)
 
@@ -4721,6 +4847,7 @@ func _enable_hp_bar(boss_name: String, phase_marks: Array = [], y: float = -1.0)
 	_progress.visible = false
 
 	_boss_hud = BossHud.new()
+	_boss_hud.journey_look = _journey_look()
 	# Parented to the ROOT, not the HUD: the HUD fades itself out on idle, and a boss's health has to
 	# stay readable for the whole encounter. Added last, so it draws over everything below the
 	# transition layer.
@@ -5540,9 +5667,7 @@ func _new_qte_game(event: Dictionary, knobs: Dictionary, duration_ms: int) -> Qu
 
 # A Quick-Time Event has no panel, but its bursts and sounds follow the game's style.
 func _qte_style(definition: Dictionary) -> MiniGameStyle:
-	return MiniGameStyle.resolve(
-		GameState.Journey.get("game_style", {}), definition, UITheme.colour_mode
-	)
+	return JourneyStyle.for_game(GameState.Journey.get("journey_style", {}), definition)
 
 
 func _begin_qte(event: Dictionary) -> void:
@@ -6204,7 +6329,7 @@ var _counter_tweens: Dictionary = {}
 func _on_score_changed(total: int) -> void:
 	if _finishing:
 		return  # frozen at "I came": aftercare strokes score nothing, so the HUD mustn't count them up
-	_animate_counter(_score_lbl, _score_shown, total, "%d PTS", UITheme.MAGENTA, false)
+	_animate_counter(_score_lbl, _score_shown, total, "%d PTS", _score_colour(), false)
 	_score_shown = total
 
 
@@ -6225,7 +6350,9 @@ func _animate_counter(
 		_counter_tweens[lbl] = []
 		return
 
-	var pulse_color: Color = UITheme.PAIR_GAIN if to_val > from_val else UITheme.PAIR_LOSS
+	var pulse_color: Color = _meaning_on_hud_bar(
+		UITheme.PAIR_GAIN if to_val > from_val else UITheme.PAIR_LOSS
+	)
 
 	var count_tw: Tween = create_tween()
 	(
@@ -6422,6 +6549,7 @@ func _on_inventory_pressed() -> void:
 	if is_instance_valid(_session_panel):
 		_session_panel.close()
 	_inventory_panel = InventoryPanelScene.instantiate()
+	_inventory_panel.journey_style = JourneyStyle.in_effect()
 	_inventory_panel.closed.connect(_on_inventory_closed)
 	add_child(_inventory_panel)
 
@@ -6438,7 +6566,9 @@ func _on_coin_balance_changed(_balance: int) -> void:
 # HUD fill during setup so the coins don't pulse before the run begins.
 func _refresh_coin_label(instant: bool = false) -> void:
 	var balance: int = CoinService.Balance
-	_animate_counter(_coin_lbl, _coin_shown, balance, "♦ %d", UITheme.AMBER, instant)
+	_animate_counter(
+		_coin_lbl, _coin_shown, balance, "♦ %d", _meaning_on_hud_bar(UITheme.AMBER), instant
+	)
 	_coin_shown = balance
 
 
@@ -6498,10 +6628,10 @@ func _make_chip(effect: Dictionary) -> Control:
 	s.content_margin_right = 10
 	s.content_margin_top = 4
 	s.content_margin_bottom = 4
-	chip.add_theme_stylebox_override("panel", s)
+	chip.add_theme_stylebox_override("panel", _chip_box(accent, s))
 
 	var lbl: Label = Label.new()
-	lbl.add_theme_color_override("font_color", accent)
+	lbl.add_theme_color_override("font_color", _meaning_on_plate(accent))
 	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.set_meta("effect_id", effect.get("id", ""))
 	_update_chip_text(lbl, effect)
@@ -6547,6 +6677,12 @@ func _update_chip_countdowns() -> void:
 
 # The HUD chip shown while an override owns the device. Toxic-green to match the override visual
 # language; counts down the remaining bundle time like an effect chip.
+# A chip's box: under a style, a plate of it edged in what the effect means; otherwise `plain`, as ever.
+func _chip_box(meaning: Color, plain: StyleBoxFlat) -> StyleBoxFlat:
+	var look: MiniGameStyle = _journey_look()
+	return HudStyle.chip_box(meaning, look) if look != null else plain
+
+
 func _make_override_chip() -> Control:
 	var accent: Color = UITheme.TOXIC_GREEN
 	var chip: PanelContainer = PanelContainer.new()
@@ -6561,9 +6697,9 @@ func _make_override_chip() -> Control:
 	s.content_margin_right = 10
 	s.content_margin_top = 4
 	s.content_margin_bottom = 4
-	chip.add_theme_stylebox_override("panel", s)
+	chip.add_theme_stylebox_override("panel", _chip_box(accent, s))
 	var lbl: Label = Label.new()
-	lbl.add_theme_color_override("font_color", accent)
+	lbl.add_theme_color_override("font_color", _meaning_on_plate(accent))
 	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.text = _override_chip_text()
 	chip.add_child(lbl)
@@ -6701,16 +6837,19 @@ func _apply_theme() -> void:
 	bar_style.content_margin_top = 14
 	bar_style.content_margin_bottom = 14
 	_hud_bar.add_theme_stylebox_override("panel", bar_style)
+	var look: MiniGameStyle = _journey_look()
+	if look != null:
+		_hud_bar.add_theme_stylebox_override("panel", HudStyle.bar_box(look))
 
-	_round_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	_round_lbl.add_theme_color_override("font_color", _hud_text_colour())
 	_round_lbl.add_theme_font_size_override("font_size", 13)
 	_round_lbl.uppercase = true
 
-	_score_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+	_score_lbl.add_theme_color_override("font_color", _score_colour())
 	_score_lbl.add_theme_font_size_override("font_size", 13)
 	_score_lbl.uppercase = true
 
-	_coin_lbl.add_theme_color_override("font_color", UITheme.COIN)
+	_coin_lbl.add_theme_color_override("font_color", _meaning_on_hud_bar(UITheme.COIN))
 	_coin_lbl.add_theme_font_size_override("font_size", 13)
 	_coin_lbl.uppercase = true
 
@@ -6719,6 +6858,56 @@ func _apply_theme() -> void:
 	_style_button(_inv_btn, UITheme.AMBER)
 	_style_button(_menu_btn, UITheme.MAGENTA)
 	_style_button(_options_btn, UITheme.PURPLE_MID)
+	if look != null:
+		# PAUSE and INVENTORY are what a player reaches for, so they take the accent; the two ways out are quieter.
+		HudStyle.style_bar_button(_pause_btn, look.accent, look)
+		HudStyle.style_bar_button(_inv_btn, look.accent, look)
+		HudStyle.style_bar_button(_menu_btn, look.second, look)
+		HudStyle.style_bar_button(_options_btn, look.second, look)
+	for bar_button: Button in [_pause_btn, _inv_btn, _menu_btn, _options_btn]:
+		_centre_bar_button_letters(bar_button)
+
+
+# The panel the styled map sits in, edge to edge of the screen but for MAP_PANEL_MARGIN. It comes in two layers:
+# the panel's surface under the map (`frame_only` false), and its frame's own lines over it (`frame_only` true).
+func _make_map_panel(look: MiniGameStyle, frame_only: bool) -> Panel:
+	var panel: Panel = Panel.new()
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = MAP_PANEL_MARGIN
+	panel.offset_top = MAP_PANEL_MARGIN
+	panel.offset_right = -MAP_PANEL_MARGIN
+	panel.offset_bottom = -MAP_PANEL_MARGIN
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if frame_only:
+		panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		panel.draw.connect(func() -> void: MiniGamePanel.draw_frame(panel, look))
+	else:
+		panel.add_theme_stylebox_override("panel", MapStyle.panel_box(look))
+	return panel
+
+
+# Puts a HUD bar button's letters on the same line as its neighbours', whatever symbol its label carries
+# (ButtonLetters). Under the app's own look as well: the symbols are the same there.
+func _centre_bar_button_letters(button: Button) -> void:
+	ButtonLetters.centre(button, HudStyle.BAR_BUTTON_PAD_Y, HudStyle.BAR_BUTTON_PAD_Y)
+
+
+# SKIP WARMUP under a journey's style: its accent. (_dress_card_button does nothing without a style.)
+func _skip_warmup_colour() -> Color:
+	var look: MiniGameStyle = _journey_look()
+	return look.accent if look != null else UITheme.CYAN
+
+
+# The round's name and the timer on the HUD bar.
+func _hud_text_colour() -> Color:
+	var look: MiniGameStyle = _journey_look()
+	return look.text if look != null else UITheme.WHITE_SOFT
+
+
+# The score on the HUD bar: the style's accent, where the app's own is magenta.
+func _score_colour() -> Color:
+	var look: MiniGameStyle = _journey_look()
+	return HudStyle.on_bar(look.accent, look) if look != null else UITheme.MAGENTA
 
 
 # Thin delegate to UITheme — the canonical styling lives there.
@@ -6743,6 +6932,10 @@ func _style_progress() -> void:
 
 	_progress.add_theme_stylebox_override("background", bg)
 	_progress.add_theme_stylebox_override("fill", fill)
+	var look: MiniGameStyle = _journey_look()
+	if look != null:
+		_progress.add_theme_stylebox_override("background", HudStyle.progress_track_box(look))
+		_progress.add_theme_stylebox_override("fill", HudStyle.progress_fill_box(look))
 	_progress.min_value = 0.0
 	_progress.max_value = 1.0
 	_progress.show_percentage = false

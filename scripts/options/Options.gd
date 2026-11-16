@@ -1542,6 +1542,17 @@ func _build_accessibility_section(display_section: VBoxContainer) -> VBoxContain
 	)
 	_add_accessibility_toggle(
 		section,
+		"JOURNEY STYLES",
+		SettingsService.get_journey_styles(),
+		SettingsService.set_journey_styles,
+		(
+			"A journey can bring its own colours, panel shapes, effects and sounds. Turn this off and every "
+			+ "journey looks and sounds as the app does. Your colour mode above always wins over a "
+			+ "journey's colours, on or off. Applies from the next screen."
+		)
+	)
+	_add_accessibility_toggle(
+		section,
 		"MINI-GAME ASSIST",
 		SettingsService.get_minigame_assist(),
 		SettingsService.set_minigame_assist,

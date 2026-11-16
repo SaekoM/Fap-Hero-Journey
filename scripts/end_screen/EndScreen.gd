@@ -39,6 +39,9 @@ var _confetti: CPUParticles2D = null
 var _split: HBoxContainer = null  # two-column layout: details left, route right
 var _route_box: VBoxContainer = null
 var _route_view: Control = null  # GraphView in map_mode
+var _route_pane: PanelContainer = null
+# The journey's style, or null when it brings no look of its own and the screen stays the app's (EndScreenStyle).
+var _look: MiniGameStyle = null
 var _hs_label: Label = null
 var _run_rank: int = 0  # 1-based scoreboard rank of this run (0 = off-board)
 # Set when the run ended with "I came" ({title, round, total}, from GameLoop — the title is the hold text
@@ -54,13 +57,40 @@ var _time_target: int = 0  # seconds
 
 func _ready() -> void:
 	UISound.game_complete()
+	_look = _journey_look()
 	_apply_layout()
 	_apply_theme()
 	_build_confetti()
 	_populate()
 	_back_btn.pressed.connect(_on_back_pressed)
 	_maybe_add_save_run_button()
+	if _look != null:
+		_apply_journey_style()
 	_play_reveal()
+
+
+# The style of the journey just played, as the player sees it, or null when it brings no look of its own.
+func _journey_look() -> MiniGameStyle:
+	var shown_style: Dictionary = JourneyStyle.in_effect()
+	if not JourneyStyle.brings_a_look(shown_style):
+		return null
+	return JourneyStyle.for_screen(shown_style)
+
+
+# Lays the journey's style over the app's own look, once everything on the screen has been built. The words are
+# recoloured by what the app's colour for each was (HudStyle.word_colour), so a colour that means something, like
+# the gold of a new high score, is kept.
+func _apply_journey_style() -> void:
+	_bg.color = EndScreenStyle.ground(_look)
+	var plain: StyleBoxFlat = _panel.get_theme_stylebox("panel") as StyleBoxFlat
+	MiniGamePanel.dress(_panel, EndScreenStyle.panel_box(plain, _look), _look)
+	for divider: HSeparator in [_divider, _score_divider]:
+		divider.add_theme_stylebox_override("separator", EndScreenStyle.divider_box(_look))
+	if _route_pane != null:
+		_route_pane.add_theme_stylebox_override("panel", EndScreenStyle.route_pane_box(_look))
+	MiniGamePanel.style_button(_back_btn, _look.accent, _look)
+	HudStyle.recolour_words(_panel, _look)
+	EndScreenStyle.dress_confetti(_confetti, _look)
 
 
 func _populate() -> void:
@@ -659,6 +689,7 @@ func _apply_layout() -> void:
 	_route_box.add_child(route_caption)
 
 	var route_pane: PanelContainer = PanelContainer.new()
+	_route_pane = route_pane
 	var rp_style: StyleBoxFlat = StyleBoxFlat.new()
 	rp_style.bg_color = UITheme.CARD_BG
 	rp_style.border_color = UITheme.PURPLE_DARK
@@ -672,6 +703,7 @@ func _apply_layout() -> void:
 
 	_route_view = GraphViewScene.instantiate()
 	_route_view.map_mode = true
+	_route_view.journey_look = _look
 	route_pane.add_child(_route_view)
 	_split.add_child(_route_box)
 

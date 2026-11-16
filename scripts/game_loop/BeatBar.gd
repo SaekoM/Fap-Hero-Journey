@@ -35,9 +35,15 @@ const TRAIL_COUNT: int = 4  # ghost orbs trailing behind each orb
 const TRAIL_STEP_MS: float = 45.0  # time gap between trail ghosts
 const FADE_OUT_MS: float = 200.0  # orb fade time after it passes the hit-line
 const PULSE_DECAY: float = 3.0  # hit-line flash decay (units/sec)
+const TRACK_ALPHA: float = 0.40
 const SCRIM_ALPHA: float = 0.55  # peak darkness of the backing scrim
 
 # Beats supplied by FunscriptPlayer: Vector2(time_ms, depth 0-100).
+# Set by GameLoop before the bar is added: the journey's style, or null when it brings no look of its own and the
+# bar stays the app's. Under a style the track and the hit line take its colours, and a round orb is drawn in its
+# material. An orb's colour is never the style's: it says how intense the beat is.
+var journey_look: MiniGameStyle = null
+
 var _beats: Array = []
 var _time_ms: float = 0.0
 var _prev_time_ms: float = 0.0
@@ -145,6 +151,19 @@ func _draw_marker(center: Vector2, radius: float, col: Color, outline: bool) -> 
 
 
 # Loads a new round's beats and resets the playback clock.
+# The colour of the line the orbs travel along: the style's edge, or the app's own.
+static func track_colour(look: MiniGameStyle) -> Color:
+	return look.edge_light if look != null else UITheme.PURPLE_MID
+
+
+# The colour of the line an orb lands on, and of its flash: the style's accent, lifted until it shows on the dark
+# scrim the bar is drawn over, or the app's own.
+static func hit_line_colour(look: MiniGameStyle) -> Color:
+	if look == null:
+		return UITheme.MAGENTA
+	return MiniGameStyle.readable_on(look.accent, Color.BLACK, UITheme.MIN_UI_CONTRAST)
+
+
 func set_beats(beats: Array) -> void:
 	_beats = beats
 	_time_ms = 0.0
@@ -186,9 +205,7 @@ func _draw() -> void:
 	draw_texture_rect(_scrim_tex, Rect2(0.0, 0.0, w, size.y), false)
 
 	# Track baseline.
-	var track_col: Color = Color(
-		UITheme.PURPLE_MID.r, UITheme.PURPLE_MID.g, UITheme.PURPLE_MID.b, 0.40
-	)
+	var track_col: Color = Color(track_colour(journey_look), TRACK_ALPHA)
 	draw_line(Vector2(0.0, mid_y), Vector2(w, mid_y), track_col, 2.0, true)
 
 	# Orbs — trail, then glow, then the solid orb on top.
@@ -234,15 +251,18 @@ func _draw() -> void:
 		# The marker itself, rimmed so it stays a distinct shape over any footage.
 		var orb_col: Color = col
 		orb_col.a = base_a
-		_draw_marker(Vector2(ox, mid_y), radius, orb_col, true)
+		if journey_look != null and _unit_shape.is_empty():
+			# A round orb is the one shape the style's material can be drawn in.
+			MiniGameDraw.disc(self, Vector2(ox, mid_y), radius, orb_col, journey_look)
+		else:
+			_draw_marker(Vector2(ox, mid_y), radius, orb_col, true)
 
 	# Hit-line marker — a vertical bar that flares, plus an expanding ring pulse.
 	var glow: float = 0.55 + 0.45 * _pulse
-	var hit_col: Color = Color(UITheme.MAGENTA.r, UITheme.MAGENTA.g, UITheme.MAGENTA.b, glow)
+	var hit_line: Color = hit_line_colour(journey_look)
+	var hit_col: Color = Color(hit_line, glow)
 	draw_line(Vector2(hit_x, mid_y - 20.0), Vector2(hit_x, mid_y + 20.0), hit_col, 3.0, true)
 	if _pulse > 0.0:
 		var ring_r: float = lerpf(8.0, 32.0, 1.0 - _pulse)
-		var ring_col: Color = Color(
-			UITheme.MAGENTA.r, UITheme.MAGENTA.g, UITheme.MAGENTA.b, _pulse * 0.6
-		)
+		var ring_col: Color = Color(hit_line, _pulse * 0.6)
 		draw_arc(Vector2(hit_x, mid_y), ring_r, 0.0, TAU, 32, ring_col, 2.0, true)

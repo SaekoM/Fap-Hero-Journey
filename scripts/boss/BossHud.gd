@@ -86,6 +86,11 @@ var _fill_style: StyleBoxFlat = null
 # says how she is taking damage right now. They are kept apart and combined in _refresh_fill,
 # because either one writing bg_color directly would silently erase the other — a guard opening during a
 # tinted phase would drop the tint, and the next phase would drop the guard.
+# Set by GameLoop before setup(): the journey's style, or null when it brings no look of its own. A boss's display
+# is her own colour throughout, and that colour means something, so a style only gives the bar its trough and its
+# corners.
+var journey_look: MiniGameStyle = null
+
 var _fill_base: Color = UITheme.DANGER
 var _bg_style: StyleBoxFlat = null
 var _stance: String = RoundTimeline.STANCE_NORMAL
@@ -146,6 +151,10 @@ func setup(
 	_fill_style = fill
 	_bar.add_theme_stylebox_override("fill", fill)
 	bar_area.add_child(_bar)
+	if journey_look != null:
+		bg.bg_color = Color(journey_look.surface_deep, bg.bg_color.a)
+		for box: StyleBoxFlat in [bg, _ghost_style, fill]:
+			MiniGamePanel.give_button_corners(box, journey_look)
 	_phase_marks = phase_marks.duplicate()
 
 	# Drawn last so the brackets frame everything, and given the whole rect so it can reach outside it —

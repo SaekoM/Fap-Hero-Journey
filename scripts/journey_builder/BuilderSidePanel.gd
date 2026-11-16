@@ -442,6 +442,7 @@ func _build_journey_info_panel() -> void:
 	side_vbox.add_child(_side_section_separator())
 	side_vbox.add_child(_make_custom_items_section())
 	side_vbox.add_child(_minigame_editor().make_library_section())
+	side_vbox.add_child(_minigame_editor().make_style_section())
 	_perf_mark("items + mini-games")
 	side_vbox.add_child(_make_journey_bgm_section())
 	_perf_mark("music")
@@ -1796,6 +1797,7 @@ func _make_arrange_button(node: Dictionary, elements_source: Callable) -> Contro
 	button.pressed.connect(
 		func() -> void:
 			var editor: NodeLayoutEditor = NodeLayoutEditor.new()
+			editor.journey_style = _arrangement_style()
 			_owner.add_child(editor)
 			# Asked for HERE, not when the button was built. A shop's slot count follows its item list,
 			# and a fork's choices follow its edges — both can change while this panel is up, and a list
@@ -1821,6 +1823,13 @@ func _make_arrange_button(node: Dictionary, elements_source: Callable) -> Contro
 
 # The backdrop a node will actually show, resolved against the BUILDER's settings library rather than
 # GameState's — the journey being edited is not the one loaded for play.
+# The style the arrangement editor draws its boxes in: the journey's, as the builder holds it now, or null when it
+# brings no look of its own. A player's JOURNEY STYLES switch has no say here: this is the creator's view.
+func _arrangement_style() -> MiniGameStyle:
+	var stored: Dictionary = _owner.journey_style_in_effect()
+	return JourneyStyle.for_screen(stored) if JourneyStyle.brings_a_look(stored) else null
+
+
 func _builder_background_view(node: Dictionary) -> Dictionary:
 	return JourneyData.resolved_background_view(_owner._journey_settings, node)
 

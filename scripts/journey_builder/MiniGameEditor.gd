@@ -86,6 +86,14 @@ const MOMENT_LABELS: Dictionary = {
 }
 
 const LIBRARY_MODAL_SIZE: Vector2i = Vector2i(600, 560)
+const STYLE_MODAL_SIZE: Vector2i = Vector2i(960, 640)
+# The choices keep this width, and the sample beside them takes the rest.
+const STYLE_CHOICES_WIDTH: float = 340.0
+# The screens the style editor can show the style on, as their buttons are lettered.
+const STYLE_PREVIEW_STORYBOARD: String = "STORYBOARD"
+const STYLE_PREVIEW_FORK: String = "FORK"
+const STYLE_PREVIEW_SHOP: String = "SHOP"
+const STYLE_PREVIEW_MINIGAME: String = "MINI-GAME"
 const COINS_LIMIT: int = 99999
 
 var _owner: JourneyBuilder
@@ -95,6 +103,7 @@ var _library_list: VBoxContainer = null  # the open library modal's rows, else n
 # {"<game id>|<type>": definition}: each game as it was left under a type it has since been changed from, so
 # changing back restores it. Kept for the builder session only.
 var _left_as_type: Dictionary = {}
+var _style_summary: Label = null  # JOURNEY INFO's line saying what the journey's style is, else null or freed
 var _game_style_picker: MiniGameStylePicker = null  # the open game editor's STYLE picker, else null or freed
 
 
@@ -133,34 +142,159 @@ func make_library_section() -> Control:
 	_manage_btn.pressed.connect(open_library)
 	_update_manage_label()
 	box.add_child(_manage_btn)
+	return box
+
+
+# ── JOURNEY STYLE ────────────────────────────────────────────────────────────
+
+
+# The journey's style in JOURNEY INFO: what it is now, and a button that opens its editor.
+func make_style_section() -> Control:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var header: Label = Label.new()
+	header.text = "JOURNEY STYLE"
+	UITheme.style_label(header, UITheme.MINIGAME, 13)
+	box.add_child(header)
 	(
 		box
 		. add_child(
 			(
 				_panel
-				. _side_field_label(
-					"GAME STYLE",
+				. _side_hint(
 					(
-						"How every mini-game in this journey looks and sounds, unless a game has a style of its own. "
-						+ "The plain looks take all of it; a drawn object such as a safe keeps its own colours."
+						"The look and sound this journey brings with it. Every screen inside the journey takes it, "
+						+ "unless a game has a style of its own; other screens will follow. A player can turn journey "
+						+ "styles off, and their colour mode always wins over a style's colours."
 					)
 				)
 			)
 		)
 	)
+	_style_summary = _panel._side_hint("")
+	box.add_child(_style_summary)
+	_update_style_summary()
+	var edit_btn: Button = Button.new()
+	edit_btn.text = "✎ EDIT STYLE"
+	edit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(edit_btn, UITheme.PURPLE_MID)
+	edit_btn.pressed.connect(open_style_editor)
+	box.add_child(edit_btn)
+	return box
+
+
+# What the summary in JOURNEY INFO says for `stored`. A rendition with no style of its own names its parent's.
+static func style_summary_text(
+	stored: Dictionary, in_rendition: bool, parents: Dictionary
+) -> String:
+	if in_rendition and MiniGameStyle.normalize(stored).is_empty():
+		return "The parent's style (%s)" % MiniGameStyle.summary(parents)
+	return MiniGameStyle.summary(stored)
+
+
+func _update_style_summary() -> void:
+	if is_instance_valid(_style_summary):
+		_style_summary.text = style_summary_text(
+			_owner._journey_style, _owner._rendition_mode, _owner._rendition_parent_style
+		)
+
+
+func open_style_editor() -> void:
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"JOURNEY STYLE", UITheme.MINIGAME, STYLE_MODAL_SIZE
+	)
+	var modal: Control = parts["modal"]
+	var vbox: VBoxContainer = parts["vbox"]
+	_owner.add_child(modal)
+
+	# The choices on the left, which scroll when a custom style grows long, and the sample on the right, which is
+	# always in view.
+	var columns: HBoxContainer = HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 16)
+	columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(columns)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(STYLE_CHOICES_WIDTH, 0.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_child(scroll)
 	var style_picker: MiniGameStylePicker = MiniGameStylePicker.new()
-	box.add_child(style_picker)
+	style_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(style_picker)
 	# A rendition can go without a style of its own and play with what it is built on.
 	var inherit_label: String = "The parent's style" if _owner._rendition_mode else ""
-	style_picker.setup(
-		_owner._journey_game_style, inherit_label, _owner._rendition_parent_game_style
-	)
+	style_picker.setup(_owner._journey_style, inherit_label, _owner._rendition_parent_style)
 	style_picker.changed.connect(_on_journey_style_changed)
+	columns.add_child(_make_style_previews(style_picker))
+
+	var close_btn: Button = Button.new()
+	close_btn.text = "DONE"
+	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_button(close_btn, UITheme.PURPLE_BRIGHT)
+	close_btn.pressed.connect(modal.queue_free)
+	vbox.add_child(close_btn)
+	var backdrop: Control = modal.get_child(0) as Control
+	if backdrop:
+		backdrop.gui_input.connect(
+			func(event: InputEvent) -> void:
+				if UITheme.is_backdrop_click(event):
+					modal.queue_free()
+		)
+
+
+# The right of the style editor: the style on each screen that takes it, one at a time, chosen by the buttons above.
+# The mini-game sample is the picker's own; the others follow every change the picker reports.
+func _make_style_previews(style_picker: MiniGameStylePicker) -> Control:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var tabs: HBoxContainer = HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	box.add_child(tabs)
+
+	var storyboard: StoryboardSample = StoryboardSample.new()
+	var fork: ForkSample = ForkSample.new()
+	var shop: ShopSample = ShopSample.new()
+	var show_on_screens: Callable = func(_style: Dictionary = {}) -> void:
+		storyboard.show_style(style_picker.effective_style())
+		fork.show_style(style_picker.effective_style())
+		shop.show_style(style_picker.effective_style())
+	show_on_screens.call()
+	style_picker.changed.connect(show_on_screens)
+	var previews: Dictionary = {
+		STYLE_PREVIEW_STORYBOARD: storyboard,
+		STYLE_PREVIEW_FORK: fork,
+		STYLE_PREVIEW_SHOP: shop,
+		STYLE_PREVIEW_MINIGAME: style_picker.detach_sample(),
+	}
+	var buttons: Dictionary = {}
+	for preview_name: String in previews:
+		var preview: Control = previews[preview_name]
+		preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		box.add_child(preview)
+		var button: Button = Button.new()
+		button.text = preview_name
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(button)
+		buttons[preview_name] = button
+	var show_preview: Callable = func(shown: String) -> void:
+		for preview_name: String in previews:
+			var is_shown: bool = preview_name == shown
+			(previews[preview_name] as Control).visible = is_shown
+			var colour: Color = UITheme.PURPLE_BRIGHT if is_shown else UITheme.PURPLE_MID
+			UITheme.style_button(buttons[preview_name], colour)
+	for preview_name: String in buttons:
+		(buttons[preview_name] as Button).pressed.connect(show_preview.bind(preview_name))
+	show_preview.call(STYLE_PREVIEW_STORYBOARD)
 	return box
 
 
 func _on_journey_style_changed(style: Dictionary) -> void:
-	_owner._journey_game_style = style
+	_owner._journey_style = style
+	_update_style_summary()
 
 
 func _update_manage_label() -> void:
@@ -760,7 +894,7 @@ func _add_style(body: VBoxContainer, definition: Dictionary) -> void:
 		MiniGameLibrary.HOST_NODE in MiniGameLibrary.KIND_HOSTS[definition["kind"]]
 	)
 	var tip: String = (
-		"This game's own look and sound. Left on the journey's style, it follows GAME STYLE in JOURNEY INFO."
+		"This game's own look and sound. Left on the journey's style, it follows JOURNEY STYLE in JOURNEY INFO."
 		if has_panel
 		else "A game over a playing round has no panel, so only its bursts and its sounds follow a style."
 	)
@@ -771,7 +905,7 @@ func _add_style(body: VBoxContainer, definition: Dictionary) -> void:
 	picker.setup(
 		definition.get("style", {}),
 		"The journey's style",
-		_owner.game_style_in_effect(),
+		_owner.journey_style_in_effect(),
 		definition
 	)
 	picker.changed.connect(_on_game_style_changed.bind(definition))

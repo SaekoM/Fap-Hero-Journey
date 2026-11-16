@@ -990,6 +990,16 @@ func running_renderer() -> String:
 	return RenderingServer.get_current_rendering_driver_name()
 
 
+# Journey styles (JourneyStyle): whether a journey may bring its own look and sound. On by default; off, every
+# journey looks and sounds as the app does.
+func get_journey_styles() -> bool:
+	return bool(_config.get_value("display", "journey_styles", true))
+
+
+func set_journey_styles(on: bool) -> void:
+	_config.set_value("display", "journey_styles", on)
+
+
 # Mini-game assist (MiniGameAssist): more time on timed mini-games, and the run is marked ASSISTED. Off by default.
 func get_minigame_assist() -> bool:
 	return bool(_config.get_value("gameplay", "minigame_assist", false))

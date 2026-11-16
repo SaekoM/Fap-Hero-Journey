@@ -138,6 +138,8 @@ func test_a_journeys_sample_follows_its_palette() -> void:
 	var picker: MiniGameStylePicker = _picker({})
 	picker._on_preset_selected(picker._options.find(MiniGameStyle.PRESET_CUSTOM))
 	for palette: String in MiniGameStyle.PALETTES:
+		if palette == MiniGameStyle.PALETTE_OWN:
+			continue  # has no colours of its own to compare: see the tests of the author's own colours
 		picker._on_part_selected(MiniGameStyle.PALETTES.find(palette), MiniGameStyle.PART_PALETTE)
 		assert_str(picker._sample.style.palette).is_equal(palette)
 		assert_that(picker._sample.style.surface).is_equal(
@@ -176,3 +178,91 @@ func test_every_choice_of_every_part_has_a_name() -> void:
 		for choice: String in MiniGameStyle.PART_CHOICES[part]:
 			var shown: String = MiniGameStyle.part_choice_name(part, choice)
 			assert_bool(shown != "" and shown != choice).is_true()
+
+
+# ── The author's own colours ─────────────────────────────────────────────────
+
+
+func _picker_on_own_colours_from(preset: String) -> MiniGameStylePicker:
+	var picker: MiniGameStylePicker = _picker({"preset": preset})
+	picker._on_preset_selected(picker._options.find(MiniGameStyle.PRESET_CUSTOM))
+	picker._on_part_selected(
+		MiniGameStyle.PALETTES.find(MiniGameStyle.PALETTE_OWN), MiniGameStyle.PART_PALETTE
+	)
+	return picker
+
+
+func test_own_colours_start_as_the_palette_that_was_showing() -> void:
+	var picker: MiniGameStylePicker = _picker_on_own_colours_from(MiniGameStyle.PRESET_STONE)
+	var stone: MiniGameStyle = MiniGameStyle.resolve(_stone(), {}, UITheme.colour_mode)
+	assert_str(picker._stored["palette"]).is_equal(MiniGameStyle.PALETTE_OWN)
+	assert_bool(picker._sample.style.surface.is_equal_approx(stone.surface)).is_true()
+	assert_bool(picker._sample.style.accent.is_equal_approx(stone.accent)).is_true()
+	assert_bool(picker._own_colours_box.visible).is_true()
+	# The rest of the style is still Stone's.
+	assert_str(picker._stored["frame"]).is_equal(MiniGameStyle.FRAME_NOTCHED)
+
+
+func test_the_colour_pickers_only_show_for_own_colours() -> void:
+	var picker: MiniGameStylePicker = _picker(_stone())
+	picker._on_preset_selected(picker._options.find(MiniGameStyle.PRESET_CUSTOM))
+	assert_bool(picker._own_colours_box.visible).is_false()
+
+
+func test_picking_a_colour_stores_it_reports_it_and_shows_in_the_sample() -> void:
+	var picker: MiniGameStylePicker = _picker_on_own_colours_from(MiniGameStyle.PRESET_STONE)
+	var reported: Array = []
+	picker.changed.connect(func(style: Dictionary) -> void: reported.append(style))
+	picker._on_own_colour_changed(Color.html("#102030"), MiniGameStyle.OWN_SURFACE)
+	assert_str(reported[-1]["colours"]["surface"]).is_equal("#102030")
+	assert_bool(picker._sample.style.surface.is_equal_approx(Color.html("#102030"))).is_true()
+	# The other three are as they were.
+	var stone: Dictionary = MiniGameStyle.own_colours_from(MiniGameStyle.PRESET_STONE)
+	assert_str(reported[-1]["colours"]["accent"]).is_equal(stone["accent"])
+
+
+func test_an_accent_near_a_meaning_colour_is_warned_about_and_still_stored() -> void:
+	var picker: MiniGameStylePicker = _picker_on_own_colours_from(MiniGameStyle.PRESET_STONE)
+	assert_bool(picker._accent_warning.visible).is_false()
+	var vivid_red: Color = Color.html("#e02020")
+	picker._on_own_colour_changed(vivid_red, MiniGameStyle.OWN_ACCENT)
+	assert_bool(picker._accent_warning.visible).is_true()
+	assert_str(picker._accent_warning.text).contains("danger")
+	assert_bool(picker._sample.style.accent.is_equal_approx(vivid_red)).is_true()
+	assert_str(MiniGameStylePicker.accent_warning(Color.html("#29f0ff"))).is_empty()
+
+
+func test_every_own_colour_has_a_label_and_a_tip() -> void:
+	for role: String in MiniGameStyle.OWN_COLOUR_ROLES:
+		assert_bool(MiniGameStylePicker.OWN_COLOUR_LABELS.has(role)).is_true()
+		assert_bool(MiniGameStylePicker.OWN_COLOUR_TIPS.has(role)).is_true()
+
+
+func test_the_journeys_editor_can_ask_for_a_larger_sample() -> void:
+	var picker: MiniGameStylePicker = auto_free(MiniGameStylePicker.new())
+	add_child(picker)
+	picker.sample_height = 180.0
+	picker.setup({})
+	assert_float(picker._sample.custom_minimum_size.y).is_equal(180.0)
+
+
+# The journey's editor shows the sample beside the choices, and the picker still draws it there.
+func test_a_sample_shown_elsewhere_still_follows_the_picker() -> void:
+	var picker: MiniGameStylePicker = _picker({})
+	var sample: Control = picker.detach_sample()
+	var elsewhere: Control = auto_free(Control.new())
+	add_child(elsewhere)
+	elsewhere.add_child(sample)
+	assert_bool(picker.is_ancestor_of(sample)).is_false()
+	picker._on_preset_selected(picker._options.find(MiniGameStyle.PRESET_BRASS))
+	assert_str(picker._sample.style.palette).is_equal(MiniGameStyle.PRESET_BRASS)
+	assert_object(sample).is_same(picker._sample)
+
+
+func test_journey_info_says_what_the_style_is() -> void:
+	assert_str(MiniGameEditor.style_summary_text({}, false, {})).is_equal("The app's own")
+	assert_str(MiniGameEditor.style_summary_text(_stone(), false, {})).is_equal("Stone")
+	assert_str(MiniGameEditor.style_summary_text({}, true, _stone())).is_equal(
+		"The parent's style (Stone)"
+	)
+	assert_str(MiniGameEditor.style_summary_text(_stone(), true, {})).is_equal("Stone")

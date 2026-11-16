@@ -10,9 +10,10 @@ const VN_BAR_HEIGHT: int = 210
 # the dialogue bar rather than inside its bottom. They are meta-text about the controls, not part of
 # what the scene is saying, and below the line they read as the last thing said.
 #
-# Measured up from the bottom of the screen, since that is where the bar is anchored.
-const HINT_BAND_BOTTOM: int = VN_BAR_HEIGHT + 6
-const HINT_BAND_TOP: int = HINT_BAND_BOTTOM + 22
+# Measured up from the top of the bar (_bar_top_from_bottom), which a journey's style lifts off the
+# bottom of the screen.
+const HINT_BAND_GAP: int = 6
+const HINT_BAND_HEIGHT: int = 22
 # Matches the dialogue bar's own inner margin, so the hints line up with the text under them.
 const HINT_GUTTER: int = 48
 # Matches SettingMusic's crossfade, so a line that changes place moves its picture and its score over
@@ -81,9 +82,14 @@ var _moving_on_stage: Dictionary = {}
 var _stage_generation: int = 0  # bumped every line, so an entrance waiting on a dissolve knows it was overtaken
 
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
+# Set by GameLoop before the screen is added: the journey's style as the player sees it (JourneyStyle.in_effect).
+# {} = the app's own, which leaves the storyboard exactly as it has always been.
+var journey_style: Dictionary = {}
+var _style: MiniGameStyle = null
 
 
 func _ready() -> void:
+	_style = JourneyStyle.for_screen(journey_style)
 	_apply_layout()
 	_setup_bg_image()  # after _apply_layout: it reads $BgImage's finished expand/stretch
 	_apply_theme()
@@ -583,9 +589,9 @@ func _add_countdown_label() -> void:
 	_countdown_lbl = Label.new()
 	_countdown_lbl.anchor_top = 1.0
 	_countdown_lbl.anchor_bottom = 1.0
-	_countdown_lbl.offset_left = HINT_GUTTER
-	_countdown_lbl.offset_top = -HINT_BAND_TOP
-	_countdown_lbl.offset_bottom = -HINT_BAND_BOTTOM
+	_countdown_lbl.offset_left = HINT_GUTTER + _bar_margin()
+	_countdown_lbl.offset_top = -_hint_band_top()
+	_countdown_lbl.offset_bottom = -_hint_band_bottom()
 	_countdown_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
 	_countdown_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_countdown_lbl)
@@ -617,7 +623,7 @@ func _update_countdown_label() -> void:
 func _add_map_button() -> void:
 	if not show_map_button:
 		return
-	var accent: Color = UITheme.PURPLE_BRIGHT
+	var accent: Color = _style.second if _is_styled() else UITheme.PURPLE_BRIGHT
 	_map_btn = Button.new()
 	_map_btn.text = "◇ MAP"
 	_map_btn.focus_mode = Control.FOCUS_NONE
@@ -633,6 +639,9 @@ func _add_map_button() -> void:
 	_map_btn.offset_bottom = 46
 	_map_btn.pressed.connect(func() -> void: emit_signal("map_requested"))
 	add_child(_map_btn)
+	if _is_styled():
+		StoryboardStyle.style_corner_button(_map_btn, accent, _style)
+		return
 
 	_map_btn.add_theme_color_override("font_color", accent)
 	_map_btn.add_theme_color_override("font_hover_color", UITheme.WHITE_SOFT)
@@ -661,6 +670,25 @@ func _add_map_button() -> void:
 # ---------------------------------------------------------------------------
 
 
+# Whether the journey brings a style of its own. Without one, nothing here is any different from before styles.
+func _is_styled() -> bool:
+	return JourneyStyle.brings_a_look(journey_style)
+
+
+# How far the bar is set in from the screen's edges: a styled bar floats, so its whole frame shows.
+func _bar_margin() -> int:
+	return StoryboardStyle.bar_margin(_is_styled())
+
+
+# The hint band's two edges, measured up from the bottom of the screen.
+func _hint_band_bottom() -> int:
+	return _bar_margin() + VN_BAR_HEIGHT + HINT_BAND_GAP
+
+
+func _hint_band_top() -> int:
+	return _hint_band_bottom() + HINT_BAND_HEIGHT
+
+
 func _apply_layout() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
@@ -680,8 +708,10 @@ func _apply_layout() -> void:
 	_vn_bar.anchor_right = 1.0
 	_vn_bar.anchor_top = 1.0
 	_vn_bar.anchor_bottom = 1.0
-	_vn_bar.offset_top = -VN_BAR_HEIGHT
-	_vn_bar.offset_bottom = 0
+	_vn_bar.offset_left = _bar_margin()
+	_vn_bar.offset_right = -_bar_margin()
+	_vn_bar.offset_top = -VN_BAR_HEIGHT - _bar_margin()
+	_vn_bar.offset_bottom = -_bar_margin()
 
 	_fade.anchor_right = 1.0
 	_fade.anchor_bottom = 1.0
@@ -705,9 +735,9 @@ func _apply_layout() -> void:
 	_hint.anchor_top = 1.0
 	_hint.anchor_bottom = 1.0
 	_hint.offset_left = 0
-	_hint.offset_right = -HINT_GUTTER
-	_hint.offset_top = -HINT_BAND_TOP
-	_hint.offset_bottom = -HINT_BAND_BOTTOM
+	_hint.offset_right = -HINT_GUTTER - _bar_margin()
+	_hint.offset_top = -_hint_band_top()
+	_hint.offset_bottom = -_hint_band_bottom()
 	_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_add_hint_shadow(_hint)
@@ -730,6 +760,41 @@ func _apply_layout() -> void:
 
 
 func _apply_theme() -> void:
+	_apply_text_rules()
+	if _is_styled():
+		_apply_journey_style()
+	else:
+		_apply_the_apps_own_look()
+
+
+# What holds whatever the look: the author's words are shown as written, and how the labels wrap and align.
+func _apply_text_rules() -> void:
+	# The author's words, shown as written even when they happen to match a translation key.
+	_speaker.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_dialogue.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_speaker.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
+	_speaker.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_speaker.uppercase = true
+	_dialogue.add_theme_font_size_override("font_size", UITheme.story_font_size(19))
+	_dialogue.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Over the scene's picture, not on the bar, so a style leaves it be (StoryboardStyle).
+	_hint.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	_hint.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+
+# The bar as a panel in the journey's style, with its frame; the speaker in its accent, the line in its text
+# colour, and SKIP as a small panel of the same.
+func _apply_journey_style() -> void:
+	_vn_bar.add_theme_stylebox_override("panel", StoryboardStyle.bar_box(_style))
+	if MiniGamePanel.has_drawn_frame(_style.frame):
+		_vn_bar.draw.connect(func() -> void: MiniGamePanel.draw_frame(_vn_bar, _style))
+	_speaker.add_theme_color_override("font_color", StoryboardStyle.speaker_colour(_style))
+	_dialogue.add_theme_color_override("font_color", _style.text)
+	StoryboardStyle.style_corner_button(_skip_btn, _style.text_dim, _style)
+
+
+func _apply_the_apps_own_look() -> void:
 	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
 	bar_style.bg_color = UITheme.BAR_BG
 	bar_style.border_color = UITheme.CYAN
@@ -739,22 +804,8 @@ func _apply_theme() -> void:
 	bar_style.content_margin_top = 0
 	bar_style.content_margin_bottom = 0
 	_vn_bar.add_theme_stylebox_override("panel", bar_style)
-
-	# The author's words, shown as written even when they happen to match a translation key.
-	_speaker.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_dialogue.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_speaker.add_theme_color_override("font_color", UITheme.CYAN)
-	_speaker.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
-	_speaker.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_speaker.uppercase = true
-
 	_dialogue.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
-	_dialogue.add_theme_font_size_override("font_size", UITheme.story_font_size(19))
-	_dialogue.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-
-	_hint.add_theme_color_override("font_color", UITheme.DARK_TEXT)
-	_hint.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 	# Skip button — subtle but readable; uses DARK_TEXT so it doesn't compete
 	# with the dialogue, but brightens on hover.
