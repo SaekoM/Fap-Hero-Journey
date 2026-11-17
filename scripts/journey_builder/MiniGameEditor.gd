@@ -60,7 +60,7 @@ const POT_TIER_STEP: int = 20
 const NEW_GAME_KIND: String = SafeCrackerGame.KIND
 # What a game keeps when its type changes: everything that isn't about how one particular game plays.
 const KEPT_ACROSS_TYPES: Array[String] = [
-	"id", "name", "attempts", "retry_cost", "retry_when", "intro_text", "accent_color", "style"
+	"id", "name", "attempts", "retry_cost", "retry_when", "intro_text", "accent_color"
 ]
 
 # What each game-character moment is called in the editor.
@@ -86,13 +86,19 @@ const MOMENT_LABELS: Dictionary = {
 }
 
 const LIBRARY_MODAL_SIZE: Vector2i = Vector2i(600, 560)
-const STYLE_MODAL_SIZE: Vector2i = Vector2i(960, 640)
+const STYLE_MODAL_SIZE: Vector2i = Vector2i(1360, 900)
 # The choices keep this width, and the sample beside them takes the rest.
-const STYLE_CHOICES_WIDTH: float = 340.0
+const STYLE_CHOICES_WIDTH: float = 430.0
+# Room kept clear on the right of the choices for their scroll bar, so it never lies over a button.
+const STYLE_SCROLL_BAR_ROOM: int = 16
+const STYLE_PREVIEW_BUTTON_FONT_SIZE: int = 11
 # The screens the style editor can show the style on, as their buttons are lettered.
 const STYLE_PREVIEW_STORYBOARD: String = "STORYBOARD"
 const STYLE_PREVIEW_FORK: String = "FORK"
 const STYLE_PREVIEW_SHOP: String = "SHOP"
+const STYLE_PREVIEW_ROUND: String = "ROUND"
+const STYLE_PREVIEW_MAP: String = "MAP"
+const STYLE_PREVIEW_END: String = "END SCREEN"
 const STYLE_PREVIEW_MINIGAME: String = "MINI-GAME"
 const COINS_LIMIT: int = 99999
 
@@ -104,7 +110,8 @@ var _library_list: VBoxContainer = null  # the open library modal's rows, else n
 # changing back restores it. Kept for the builder session only.
 var _left_as_type: Dictionary = {}
 var _style_summary: Label = null  # JOURNEY INFO's line saying what the journey's style is, else null or freed
-var _game_style_picker: MiniGameStylePicker = null  # the open game editor's STYLE picker, else null or freed
+# The open game editor's sample of the journey's style in the game's accent colour, else null or freed.
+var _game_style_sample: MiniGameStylePicker.Sample = null
 
 
 func _init(owner: JourneyBuilder, panel: BuilderSidePanel) -> void:
@@ -221,7 +228,12 @@ func open_style_editor() -> void:
 	columns.add_child(scroll)
 	var style_picker: MiniGameStylePicker = MiniGameStylePicker.new()
 	style_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(style_picker)
+	style_picker.offers_files = true
+	var beside_the_scroll_bar: MarginContainer = MarginContainer.new()
+	beside_the_scroll_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	beside_the_scroll_bar.add_theme_constant_override("margin_right", STYLE_SCROLL_BAR_ROOM)
+	beside_the_scroll_bar.add_child(style_picker)
+	scroll.add_child(beside_the_scroll_bar)
 	# A rendition can go without a style of its own and play with what it is built on.
 	var inherit_label: String = "The parent's style" if _owner._rendition_mode else ""
 	style_picker.setup(_owner._journey_style, inherit_label, _owner._rendition_parent_style)
@@ -257,17 +269,23 @@ func _make_style_previews(style_picker: MiniGameStylePicker) -> Control:
 	var storyboard: StoryboardSample = StoryboardSample.new()
 	var fork: ForkSample = ForkSample.new()
 	var shop: ShopSample = ShopSample.new()
+	var round_display: HudSample = HudSample.new()
+	var map: MapSample = MapSample.new()
+	var end_screen: EndScreenSample = EndScreenSample.new()
 	var show_on_screens: Callable = func(_style: Dictionary = {}) -> void:
-		storyboard.show_style(style_picker.effective_style())
-		fork.show_style(style_picker.effective_style())
-		shop.show_style(style_picker.effective_style())
+		for sample: Control in [storyboard, fork, shop, round_display, map, end_screen]:
+			sample.call("show_style", style_picker.effective_style())
 	show_on_screens.call()
 	style_picker.changed.connect(show_on_screens)
+	# In the order a player meets them.
 	var previews: Dictionary = {
 		STYLE_PREVIEW_STORYBOARD: storyboard,
 		STYLE_PREVIEW_FORK: fork,
 		STYLE_PREVIEW_SHOP: shop,
 		STYLE_PREVIEW_MINIGAME: style_picker.detach_sample(),
+		STYLE_PREVIEW_ROUND: round_display,
+		STYLE_PREVIEW_MAP: map,
+		STYLE_PREVIEW_END: end_screen,
 	}
 	var buttons: Dictionary = {}
 	for preview_name: String in previews:
@@ -285,7 +303,10 @@ func _make_style_previews(style_picker: MiniGameStylePicker) -> Control:
 			var is_shown: bool = preview_name == shown
 			(previews[preview_name] as Control).visible = is_shown
 			var colour: Color = UITheme.PURPLE_BRIGHT if is_shown else UITheme.PURPLE_MID
-			UITheme.style_button(buttons[preview_name], colour)
+			# Smaller than a button usually is: seven of them share one row.
+			UITheme.style_button(
+				buttons[preview_name], colour, 8, 8, STYLE_PREVIEW_BUTTON_FONT_SIZE
+			)
 	for preview_name: String in buttons:
 		(buttons[preview_name] as Button).pressed.connect(show_preview.bind(preview_name))
 	show_preview.call(STYLE_PREVIEW_STORYBOARD)
@@ -798,14 +819,14 @@ func _add_framing(body: VBoxContainer, definition: Dictionary) -> void:
 	swatch.color_changed.connect(
 		func(value: Color) -> void:
 			definition["accent_color"] = value.to_html(false)
-			_refresh_style_sample()
+			_show_style_sample(definition)
 	)
 	row.add_child(swatch)
 	custom.toggled.connect(
 		func(on: bool) -> void:
 			swatch.visible = on
 			definition["accent_color"] = swatch.color.to_html(false) if on else ""
-			_refresh_style_sample()
+			_show_style_sample(definition)
 	)
 	body.add_child(row)
 
@@ -888,37 +909,46 @@ func _on_word_changed(
 	_refresh_words_toggle(toggle, fields, definition)
 
 
-# This game's own style, for one that should stand apart from the rest of the journey's.
+# A sample of how this game will look: the journey's style, in the game's own accent colour where it has one. A
+# game has no style of its own. It takes the style of the place its node is in, or the journey's.
 func _add_style(body: VBoxContainer, definition: Dictionary) -> void:
 	var has_panel: bool = (
 		MiniGameLibrary.HOST_NODE in MiniGameLibrary.KIND_HOSTS[definition["kind"]]
 	)
 	var tip: String = (
-		"This game's own look and sound. Left on the journey's style, it follows JOURNEY STYLE in JOURNEY INFO."
+		(
+			"A sample of the journey's style with this game's accent colour. A game placed in a setting with a "
+			+ "look of its own takes that look instead. Set either in JOURNEY INFO."
+		)
 		if has_panel
 		else "A game over a playing round has no panel, so only its bursts and its sounds follow a style."
 	)
-	body.add_child(_panel._side_field_label("STYLE", tip))
-	var picker: MiniGameStylePicker = MiniGameStylePicker.new()
-	_game_style_picker = picker
-	body.add_child(picker)
-	picker.setup(
-		definition.get("style", {}),
-		"The journey's style",
-		_owner.journey_style_in_effect(),
-		definition
+	body.add_child(_panel._side_field_label("LOOK", tip))
+	_game_style_sample = MiniGameStylePicker.Sample.new()
+	_game_style_sample.custom_minimum_size = Vector2(0.0, MiniGameStylePicker.SAMPLE_HEIGHT)
+	_game_style_sample.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_game_style_sample.clicked.connect(_burst_style_sample)
+	body.add_child(_game_style_sample)
+	_show_style_sample(definition)
+
+
+# Draws the open game's sample for the journey's style as it is now and the game's accent colour as it is now.
+func _show_style_sample(definition: Dictionary) -> void:
+	if not is_instance_valid(_game_style_sample):
+		return
+	_game_style_sample.style = MiniGameStyle.resolve(
+		_owner.journey_style_in_effect(), definition, UITheme.colour_mode
 	)
-	picker.changed.connect(_on_game_style_changed.bind(definition))
+	_game_style_sample.queue_redraw()
 
 
-func _on_game_style_changed(style: Dictionary, definition: Dictionary) -> void:
-	definition["style"] = style
-
-
-# The open game's style sample is drawn in the game's accent colour, so it follows a change to that.
-func _refresh_style_sample() -> void:
-	if is_instance_valid(_game_style_picker):
-		_game_style_picker.refresh_sample()
+func _burst_style_sample() -> void:
+	MiniGameFx.burst(
+		_game_style_sample,
+		_game_style_sample.size / 2.0,
+		MiniGameStylePicker.SAMPLE_BURST_STRENGTH,
+		_game_style_sample.style
+	)
 
 
 # A one-line field for what the player reads when a game ends a given way, written straight into `target`.

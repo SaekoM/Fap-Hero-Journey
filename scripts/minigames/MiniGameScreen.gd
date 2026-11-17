@@ -145,9 +145,7 @@ func _build_frame() -> void:
 	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_center)
 	var panel: PanelContainer = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", MiniGamePanel.stylebox(_style))
-	if MiniGamePanel.has_drawn_frame(_style.frame):
-		panel.draw.connect(MiniGamePanel.draw_frame.bind(panel, _style))
+	MiniGamePanel.dress(panel, MiniGamePanel.stylebox(_style), _style)
 	panel.custom_minimum_size = Vector2(640, 0)
 	# The strip keeps its place under the panel even while empty, so a line appearing never moves the game.
 	var stack: VBoxContainer = VBoxContainer.new()
@@ -164,6 +162,7 @@ func _build_frame() -> void:
 	_title.text = str(_definition.get("name", "")).to_upper()
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style.style_label(_title, _accent, UITheme.story_font_size(26))
+	StyleFiles.give_heading_font(_title, _style)
 	column.add_child(_title)
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -208,6 +208,11 @@ static func enumerate_assets(journey_data: Dictionary, cover_rel: String = "") -
 		if game is Dictionary:
 			for picture: String in MiniGameLibrary.image_paths(game as Dictionary):
 				_note(roles, picture, ROLE_IMAGE)
+	# The style's own files: a typeface and a panel picture are the author's art, its sounds their audio.
+	var style: Dictionary = MiniGameStyle.stored_in(journey_data)
+	var own_sounds: Array = (style.get(MiniGameStyle.OWN_SOUNDS_KEY, {}) as Dictionary).values()
+	for file: String in MiniGameStyle.file_paths(style):
+		_note(roles, file, ROLE_AUDIO if own_sounds.has(file) else ROLE_IMAGE)
 	for chr: Variant in journey_data.get("Characters", []):
 		if chr is Dictionary:
 			for por: Variant in (chr as Dictionary).get("Portraits", []):

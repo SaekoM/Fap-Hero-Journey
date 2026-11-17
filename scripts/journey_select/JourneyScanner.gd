@@ -225,7 +225,10 @@ static func rendition_over_handoff(
 		"counters": composed.get("counters", []),
 		"flags": composed.get("flags", []),
 		"items": composed.get("items", []),
-		"journey_style": composed.get("journey_style", {}),
+		# Left out before, so a rendition built on a rendition couldn't see its ancestors' mini-games.
+		"minigames": composed.get("minigames", []),
+		# What the new rendition's own nodes will look like if it picks no style: the newest part's.
+		"journey_style": composed.get("tip_style", composed.get("journey_style", {})),
 	}
 
 
@@ -253,11 +256,16 @@ static func compose_play_journey(
 	var flags: Array = base.get("flags", [])
 	var items: Array = (base.get("items", []) as Array).duplicate(true)
 	var minigames: Array = (base.get("minigames", []) as Array).duplicate(true)
-	# Unlike the lists above, the mini-games' style isn't additive: a rendition with a style of its own
-	# replaces what it was built on, and the last one in the chain to set one wins.
-	var journey_style: Dictionary = base.get("journey_style", {})
+	# A style isn't additive like the lists above, and it doesn't replace the base's either: a rendition's style
+	# belongs to the nodes that rendition adds (JourneyRendition.note_part_style), so part 1 keeps part 1's look
+	# when part 2 is laid over it. `tip_style` is the style of the newest part so far, which a rendition with no
+	# style of its own carries on.
+	var base_style: Dictionary = base.get("journey_style", {})
+	var tip_style: Dictionary = base_style
+	var part_styles: Dictionary = {}  # node id -> the style of the part that added it, where not the base's
 	for rf: Variant in chain_folders:
 		var delta: Dictionary = load_rendition_delta(str(rf))
+		var nodes_below: Dictionary = (graph["nodes"] as Dictionary).duplicate()
 		var composed: Dictionary = JourneyCompose.compose_graph(graph, delta)
 		graph = composed["graph"]
 		errors.append_array(composed["errors"] as Array)
@@ -269,7 +277,10 @@ static func compose_play_journey(
 		# base item that has no image one.
 		items = JourneyData.merge_by_id(items, delta.get("items", []))
 		minigames = JourneyData.merge_by_id(minigames, delta.get("minigames", []))
-		journey_style = JourneyRendition.style_over(journey_style, delta)
+		tip_style = JourneyRendition.style_over(tip_style, delta)
+		JourneyRendition.note_part_style(
+			part_styles, graph["nodes"], nodes_below, tip_style, base_style
+		)
 		JourneyRendition.apply_item_images(items, delta.get("item_images", []))
 	base["start"] = graph["start"]
 	base["nodes"] = graph["nodes"]
@@ -279,7 +290,9 @@ static func compose_play_journey(
 	base["flags"] = flags
 	base["items"] = items
 	base["minigames"] = minigames
-	base["journey_style"] = journey_style
+	base["journey_style"] = base_style
+	base["part_styles"] = part_styles
+	base["tip_style"] = tip_style
 	base["compose_errors"] = errors
 	base["active_rendition"] = str(chain_folders[-1]) if not chain_folders.is_empty() else ""
 	# Rebuild the catalogue preview (round/fork/shop/storyboard lists + totals) from the MERGED graph so
@@ -634,6 +647,14 @@ static func parse_graph_for_editor(path: String, folder: String) -> Dictionary:
 # meta block. The nested rounds/forks/shops/storyboards arrays are intentionally empty
 # (graph journeys carry structure in start/nodes); the map/catalogue switch to the graph
 # in Phase 3, at which point those consumers stop reading the nested arrays.
+# The journey's style with its files resolved (relative saved path → absolute), so they can be loaded directly.
+static func _journey_style_resolved(data: Dictionary, base: String) -> Dictionary:
+	return MiniGameStyle.with_file_paths(
+		MiniGameStyle.stored_in(data),
+		func(path: String) -> String: return _resolved_media(path, base)
+	)
+
+
 # Parses the mini-game library and resolves each game's pictures (relative saved path → absolute), so the game
 # can load them directly.
 static func _journey_minigames_resolved(data: Dictionary, base: String) -> Array:
@@ -786,7 +807,7 @@ static func _graph_meta(data: Dictionary, path: String, folder: String) -> Dicti
 		# A game's pictures are resolved against the journey's folder.
 		"minigames": _journey_minigames_resolved(data, path),
 		# The style every mini-game in the journey takes unless it has its own; {} = the app's own.
-		"journey_style": MiniGameStyle.stored_in(data),
+		"journey_style": _journey_style_resolved(data, path),
 		# Storyboard cast — referenced by each storyboard line's `stage`. Each character carries its own
 		# portraits (paths resolved) and placements (position/size boxes).
 		"characters": _journey_characters_resolved(data, path),

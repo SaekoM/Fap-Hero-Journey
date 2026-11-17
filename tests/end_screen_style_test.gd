@@ -51,14 +51,21 @@ func test_a_divider_is_a_thin_rule_in_the_styles_edge() -> void:
 func test_a_high_scores_gold_is_kept_and_the_apps_accents_become_the_styles() -> void:
 	var gothic: MiniGameStyle = _style_of(GOTHIC)
 	var accent: Color = gothic.text_colour(gothic.accent)
-	assert_bool(HudStyle.word_colour(UITheme.MAGENTA, gothic).is_equal_approx(accent)).is_true()
-	(
-		assert_bool(HudStyle.word_colour(UITheme.PURPLE_BRIGHT, gothic).is_equal_approx(accent))
-		. is_true()
-	)
-	assert_bool(HudStyle.word_colour(UITheme.AMBER, gothic).is_equal_approx(accent)).is_false()
-	var quiet: Color = HudStyle.word_colour(UITheme.PURPLE_TEXT, gothic)
-	assert_bool(quiet.is_equal_approx(gothic.text_dim)).is_true()
+	assert_bool(gothic.accent_words(UITheme.MAGENTA).is_equal_approx(accent)).is_true()
+	assert_bool(gothic.accent_words(UITheme.PURPLE_BRIGHT).is_equal_approx(accent)).is_true()
+	assert_bool(gothic.meaning_words(UITheme.AMBER).is_equal_approx(accent)).is_false()
+	assert_bool(gothic.quiet_words(UITheme.PURPLE_TEXT).is_equal_approx(gothic.text_dim)).is_true()
+
+
+# With no style the end screen's ground, rules and panel are the ones it has always had.
+func test_the_apps_own_end_screen_is_given_back_as_it_was() -> void:
+	var apps_own: MiniGameStyle = _style_of({})
+	var plain: StyleBoxFlat = StyleBoxFlat.new()
+	assert_bool(EndScreenStyle.ground(apps_own).is_equal_approx(UITheme.BG)).is_true()
+	assert_object(EndScreenStyle.panel_box(plain, apps_own)).is_same(plain)
+	assert_object(EndScreenStyle.divider_box(apps_own, plain)).is_same(plain)
+	assert_object(EndScreenStyle.route_pane_box(apps_own, plain)).is_same(plain)
+	assert_bool(apps_own.accent_words(UITheme.MAGENTA).is_equal_approx(UITheme.MAGENTA)).is_true()
 
 
 # ── Confetti ─────────────────────────────────────────────────────────────────

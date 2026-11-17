@@ -119,10 +119,10 @@ func test_custom_shows_the_five_parts_and_changing_one_keeps_the_rest() -> void:
 
 # A game's saved style is only replaced after the picker reports a change, so the sample mustn't be drawn from it.
 func test_a_games_sample_follows_every_change_not_the_style_saved_on_the_game() -> void:
-	var game: Dictionary = {"kind": StopTheBarGame.KIND, "style": _stone()}
+	var game: Dictionary = {"kind": StopTheBarGame.KIND}
 	var picker: MiniGameStylePicker = auto_free(MiniGameStylePicker.new())
 	add_child(picker)
-	picker.setup(game["style"], "The journey's style", {}, game)
+	picker.setup(_stone(), "The journey's style", {}, game)
 	picker._on_preset_selected(picker._options.find(MiniGameStyle.PRESET_CUSTOM))
 	var neon: int = MiniGameStyle.PALETTES.find(MiniGameStyle.PRESET_NEON)
 	picker._on_part_selected(neon, MiniGameStyle.PART_PALETTE)

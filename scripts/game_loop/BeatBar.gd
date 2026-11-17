@@ -42,7 +42,7 @@ const SCRIM_ALPHA: float = 0.55  # peak darkness of the backing scrim
 # Set by GameLoop before the bar is added: the journey's style, or null when it brings no look of its own and the
 # bar stays the app's. Under a style the track and the hit line take its colours, and a round orb is drawn in its
 # material. An orb's colour is never the style's: it says how intense the beat is.
-var journey_look: MiniGameStyle = null
+var journey_look: MiniGameStyle = MiniGameStyle.app_style()
 
 var _beats: Array = []
 var _time_ms: float = 0.0
@@ -153,15 +153,21 @@ func _draw_marker(center: Vector2, radius: float, col: Color, outline: bool) -> 
 # Loads a new round's beats and resets the playback clock.
 # The colour of the line the orbs travel along: the style's edge, or the app's own.
 static func track_colour(look: MiniGameStyle) -> Color:
-	return look.edge_light if look != null else UITheme.PURPLE_MID
+	return look.apps_own_or(UITheme.PURPLE_MID, look.edge_light)
 
 
 # The colour of the line an orb lands on, and of its flash: the style's accent, lifted until it shows on the dark
 # scrim the bar is drawn over, or the app's own.
 static func hit_line_colour(look: MiniGameStyle) -> Color:
-	if look == null:
+	if look.is_apps_own:
 		return UITheme.MAGENTA
 	return MiniGameStyle.readable_on(look.accent, Color.BLACK, UITheme.MIN_UI_CONTRAST)
+
+
+# Whether an orb is drawn in the style's material. A round orb is the one shape a material can be drawn in, and
+# the app's own orb keeps its rim.
+func _orb_takes_the_material() -> bool:
+	return not journey_look.is_apps_own and _unit_shape.is_empty()
 
 
 func set_beats(beats: Array) -> void:
@@ -251,8 +257,7 @@ func _draw() -> void:
 		# The marker itself, rimmed so it stays a distinct shape over any footage.
 		var orb_col: Color = col
 		orb_col.a = base_a
-		if journey_look != null and _unit_shape.is_empty():
-			# A round orb is the one shape the style's material can be drawn in.
+		if _orb_takes_the_material():
 			MiniGameDraw.disc(self, Vector2(ox, mid_y), radius, orb_col, journey_look)
 		else:
 			_draw_marker(Vector2(ox, mid_y), radius, orb_col, true)

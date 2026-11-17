@@ -27,6 +27,9 @@ const ORNATE_INNER_WIDTH: float = 1.0
 const ORNATE_DIAMOND_SIZE: float = 7.0
 
 const ROUNDED_RADIUS: int = 22
+# A picture stays this share of a corner's radius away from the panel's edge, which clears a cut corner exactly
+# and a rounded one with a little to spare.
+const PICTURE_CORNER_CLEARANCE: float = 0.5
 const BUTTON_ROUNDED_RADIUS: int = 14
 
 const BUTTON_FONT_SIZE: int = 14
@@ -144,8 +147,55 @@ static func bracket_lines(panel_size: Vector2) -> Array[PackedVector2Array]:
 # draws over it.
 static func dress(panel: Control, box: StyleBoxFlat, style: MiniGameStyle) -> void:
 	panel.add_theme_stylebox_override("panel", box)
-	if has_drawn_frame(style.frame):
-		panel.draw.connect(func() -> void: draw_frame(panel, style))
+	if draws_over_its_box(style):
+		panel.draw.connect(func() -> void: draw_over_box(panel, style))
+
+
+# Letters `control` in `colour` under a style. The app's own look keeps the lettering UITheme has just given it,
+# which is worked out for the app's own ground.
+static func reletter(control: Control, colour: Color, style: MiniGameStyle) -> void:
+	if not style.is_apps_own:
+		control.add_theme_color_override("font_color", colour)
+
+
+# ── The panel picture ────────────────────────────────────────────────────────
+
+
+# Whether a panel of `style` has anything to draw over its box: the style's picture, or lines of its frame.
+static func draws_over_its_box(style: MiniGameStyle) -> bool:
+	return has_drawn_frame(style.frame) or StyleFiles.panel_picture(style) != null
+
+
+# Draws what `style` lays over a panel's box: its picture, then its frame's lines. Call from `panel`'s draw
+# signal. A panel draws before what it holds, so both end up behind the panel's contents.
+static func draw_over_box(panel: Control, style: MiniGameStyle) -> void:
+	draw_picture_in(panel, picture_area(panel.size, style), style)
+	draw_frame(panel, style)
+
+
+# Where the picture goes on a panel of `panel_size`: inside the border, and far enough in to clear a rounded or
+# cut corner, which a picture can't follow.
+static func picture_area(panel_size: Vector2, style: MiniGameStyle) -> Rect2:
+	var box: StyleBoxFlat = stylebox(style)
+	var inset: float = (
+		box.border_width_left + ceilf(box.corner_radius_top_left * PICTURE_CORNER_CLEARANCE)
+	)
+	return Rect2(Vector2.ZERO, panel_size).grow(-inset)
+
+
+# Draws the style's picture across `area` of `canvas`, as faintly as its strength says, tiled or stretched to fill
+# (cropped evenly, never squashed). Nothing is drawn for a style with no picture.
+static func draw_picture_in(canvas: CanvasItem, area: Rect2, style: MiniGameStyle) -> void:
+	var picture: Texture2D = StyleFiles.panel_picture(style)
+	if picture == null or area.size.x <= 0.0 or area.size.y <= 0.0:
+		return
+	var faintly: Color = Color(1.0, 1.0, 1.0, style.picture_strength)
+	if style.picture_fit == MiniGameStyle.PICTURE_FIT_TILE:
+		canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		canvas.draw_texture_rect(picture, area, true, faintly)
+		return
+	var shown: Rect2 = MiniGameDraw.centre_crop(picture.get_size(), area.size)
+	canvas.draw_texture_rect_region(picture, area, shown, faintly)
 
 
 # ── Buttons ──────────────────────────────────────────────────────────────────
@@ -155,6 +205,8 @@ static func dress(panel: Control, box: StyleBoxFlat, style: MiniGameStyle) -> vo
 # so nothing changes for a journey with no style. Under any other it sits on the palette's surfaces: edged and
 # lettered in `colour`, filled with `colour` while pressed, with the frame's corners.
 static func style_button(button: Button, colour: Color, style: MiniGameStyle) -> void:
+	# A button's lettering is a heading, so it takes the style's typeface where there is one.
+	StyleFiles.give_heading_font(button, style)
 	if style.palette == MiniGameStyle.PRESET_APP:
 		UITheme.style_button(button, colour)
 		return

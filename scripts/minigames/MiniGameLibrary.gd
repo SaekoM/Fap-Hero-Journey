@@ -138,7 +138,6 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 		),
 		"timeout_tier": str(raw.get("timeout_tier", "")),
 		# {} = the journey's own style (MiniGameStyle).
-		"style": MiniGameStyle.normalize(raw.get("style", {})),
 		# Only the words the creator changed (MiniGameWords).
 		"words": MiniGameWords.normalize(raw.get("words", {}), kind),
 	}

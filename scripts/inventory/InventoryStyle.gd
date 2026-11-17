@@ -14,7 +14,9 @@ const ROW_STRIPE_WIDTH: int = 4
 
 
 # The drawer: the style's surface, with its edge down the side that faces the screen.
-static func drawer_box(style: MiniGameStyle) -> StyleBoxFlat:
+static func drawer_box(style: MiniGameStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
+	if style.is_apps_own and plain != null:
+		return plain
 	var box: StyleBoxFlat = StyleBoxFlat.new()
 	box.bg_color = Color(style.surface, 1.0)
 	box.border_color = style.edge
@@ -24,7 +26,11 @@ static func drawer_box(style: MiniGameStyle) -> StyleBoxFlat:
 
 
 # An item's row: a card of the style, striped down its left in the colour of the item's class.
-static func row_box(class_colour: Color, style: MiniGameStyle) -> StyleBoxFlat:
+static func row_box(
+	class_colour: Color, style: MiniGameStyle, plain: StyleBoxFlat = null
+) -> StyleBoxFlat:
+	if style.is_apps_own and plain != null:
+		return plain
 	var stripe: Color = MiniGameStyle.readable_on(
 		class_colour, style.surface_card, UITheme.MIN_UI_CONTRAST
 	)

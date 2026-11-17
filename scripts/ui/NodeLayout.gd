@@ -78,17 +78,25 @@ static func refill(
 		child.queue_free()
 	var slot: Dictionary = JourneyData.layout_slot(node, str(element["key"]))
 	control.add_child(_content_for(slot, element, style))
-	if style != null:
+	if _is_a_look(style):
 		dress_hotspot(control, slot, element, style)
 
 
 # ── A placed control's look ──────────────────────────────────────────────────
 
 
+# Whether `style` gives the placed controls a look of its own. With none given, or the app's own, they are exactly
+# as their author made them.
+static func _is_a_look(style: MiniGameStyle) -> bool:
+	return style != null and not style.is_apps_own
+
+
 # Whether `slot`'s plate is the style's: there is a style, the slot has a plate, and its author gave the plate no
 # colour of their own.
 static func has_style_plate(slot: Dictionary, style: MiniGameStyle) -> bool:
-	return style != null and bool(slot.get("backing", true)) and not _has_own_colour(slot, "plate")
+	return (
+		_is_a_look(style) and bool(slot.get("backing", true)) and not _has_own_colour(slot, "plate")
+	)
 
 
 # The colour of a placed control's words: its author's, else the style's on the style's plate, else white.
@@ -104,7 +112,7 @@ static func outline_colour(
 	slot: Dictionary, element: Dictionary, style: MiniGameStyle, hovered: bool
 ) -> Color:
 	var accent: Color = element.get("accent", UITheme.CYAN) as Color
-	if style == null:
+	if not _is_a_look(style):
 		return JourneyData.slot_color(slot, "outline", accent)
 	var styles_own: Color = style.accent if hovered else style.edge
 	if bool(element.get("accent_means_something", false)):
@@ -125,7 +133,7 @@ static func hotspot_box(
 		hovered,
 		bool(slot.get("show_outline", true))
 	)
-	if style == null:
+	if not _is_a_look(style):
 		return box
 	if has_style_plate(slot, style):
 		box.bg_color = Color(
@@ -222,7 +230,7 @@ static func _make_hotspot(
 		bool(slot.get("backing", true)),
 		bool(slot.get("show_outline", true))
 	)
-	if style != null:
+	if _is_a_look(style):
 		dress_hotspot(button, slot, element, style)
 	button.add_child(_content_for(slot, element, style))
 	# A locked choice is dimmed as well as unclickable, and keeps its lock line even on an art-only slot.
@@ -260,7 +268,7 @@ static func make_hotspot_content(
 ) -> Control:
 	var halo: Color = WORDS_OUTLINE
 	var lock_colour: Color = UITheme.AMBER
-	if plate_style != null:
+	if _is_a_look(plate_style):
 		halo = Color(plate_style.surface, 0.0)
 		lock_colour = plate_style.text_colour(UITheme.AMBER)
 	var holder: Control = Control.new()

@@ -40,6 +40,9 @@ var _streams: Dictionary = {}  # kind -> AudioStreamWAV
 var _set_streams: Dictionary = {}
 var _sets_being_rendered: Dictionary = {}  # set id -> true
 var _game_sound_set: String = SOUND_SET_APP
+# The recordings a journey's style plays in place of the app's sounds, by slot (use_journey_sounds). Empty
+# outside a journey, and for a journey that brings none.
+var _journey_sounds: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_player: int = 0
 
@@ -100,6 +103,24 @@ const GAME_BLIPS: Dictionary = {
 #   loudness multiplies its loudness
 #   voice    the wave a plain sine becomes ("" keeps it); square, saw and noise sounds keep their own
 const SOUND_SET_APP: String = "app"
+
+# Which of a journey's own sounds stands in for each of the app's (MiniGameStyle.SOUND_SLOTS). A sound not listed
+# is always the app's. A tick keeps the pitch the game asks for, so a hint carried by pitch survives.
+const WIN_HARMONY: String = "win_harmony"
+const JOURNEY_SOUND_SLOTS: Dictionary = {
+	"click": MiniGameStyle.SOUND_CLICK,
+	"hover": MiniGameStyle.SOUND_HOVER,
+	"storyboard": MiniGameStyle.SOUND_STORY_LINE,
+	"confirm": MiniGameStyle.SOUND_CONFIRM,
+	"back": MiniGameStyle.SOUND_BACK,
+	"win_sting": MiniGameStyle.SOUND_WIN,
+	WIN_HARMONY: MiniGameStyle.SOUND_WIN,
+	"jackpot_sting": MiniGameStyle.SOUND_WIN,
+	"bust_sting": MiniGameStyle.SOUND_LOSE,
+	"dial_wrong": MiniGameStyle.SOUND_LOSE,
+	"dial_tick": MiniGameStyle.SOUND_TICK,
+	"wheel_tick": MiniGameStyle.SOUND_TICK,
+}
 const SOUND_SETS: Dictionary = {
 	"app": {"pitch": 1.0, "noise": 1.0, "length": 1.0, "loudness": 1.0, "voice": ""},
 	"low": {"pitch": 0.5, "noise": 0.6, "length": 0.8, "loudness": 1.0, "voice": ""},
@@ -395,6 +416,29 @@ func echo_beat(pitch: float) -> void:
 	_play_unjittered("echo_beat", pitch)
 
 
+# ── A journey's own sounds ───────────────────────────────────────────────────
+
+
+# Plays the journey's own recordings in place of the app's sounds, slot by slot (MiniGameStyle.SOUND_SLOTS).
+# `paths` is {slot: file}; a slot with no file, or one that can't be read or runs too long, keeps the app's.
+func use_journey_sounds(paths: Dictionary) -> void:
+	_journey_sounds = {}
+	for slot: String in paths:
+		var recording: AudioStream = StyleFiles.sound(str(paths[slot]))
+		if recording != null and recording.get_length() <= MiniGameStyle.LONGEST_OWN_SOUND_SECS:
+			_journey_sounds[slot] = recording
+
+
+# Goes back to the app's own sounds: on leaving a journey.
+func use_the_apps_own_sounds() -> void:
+	_journey_sounds = {}
+
+
+# The journey's recording that stands in for the app's sound `kind`, or null when it has none.
+func journey_sound_for(kind: String) -> AudioStream:
+	return _journey_sounds.get(JOURNEY_SOUND_SLOTS.get(kind, ""))
+
+
 func _play_unjittered(kind: String, pitch: float) -> void:
 	_start(kind, pitch)
 
@@ -409,12 +453,20 @@ func _start(kind: String, pitch: float) -> void:
 	if not (_game_enabled if is_game else _enabled):
 		return
 	var stream: AudioStream = _stream_for(kind) if is_game else _streams.get(kind)
+	var own: AudioStream = journey_sound_for(kind)
+	if own != null:
+		# The harmony laid over a big win belongs to the app's sting, not to a recording.
+		if kind == WIN_HARMONY:
+			return
+		stream = own
 	if stream == null:
 		return
 	var p: AudioStreamPlayer = _players[_next_player]
 	_next_player = (_next_player + 1) % _players.size()
 	p.stream = stream
-	p.volume_db = (_game_volume_db if is_game else _volume_db) + float(GAIN_DB.get(kind, 0.0))
+	# A recording is played as it was made; the app's own sounds each have a trim of their own.
+	var trim_db: float = 0.0 if own != null else float(GAIN_DB.get(kind, 0.0))
+	p.volume_db = (_game_volume_db if is_game else _volume_db) + trim_db
 	p.pitch_scale = pitch
 	p.play()
 

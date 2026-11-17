@@ -74,26 +74,6 @@ func test_a_game_without_a_style_takes_the_journeys() -> void:
 	assert_str(style.frame).is_equal(MiniGameStyle.FRAME_DOUBLE)
 
 
-func test_a_games_own_style_wins_over_the_journeys() -> void:
-	var journey_style: Dictionary = {"preset": MiniGameStyle.PRESET_BRASS}
-	var definition: Dictionary = {"style": {"preset": MiniGameStyle.PRESET_GLASS}}
-	var style: MiniGameStyle = MiniGameStyle.resolve(
-		journey_style, definition, UITheme.COLOUR_MODE_OFF
-	)
-	assert_str(style.palette).is_equal(MiniGameStyle.PRESET_GLASS)
-	assert_str(style.particles).is_equal(MiniGameStyle.PARTICLES_BUBBLES)
-
-
-# A game can ask for the app's own look inside a journey that uses another style.
-func test_a_game_can_choose_the_apps_own_in_a_styled_journey() -> void:
-	var journey_style: Dictionary = {"preset": MiniGameStyle.PRESET_STONE}
-	var definition: Dictionary = {"style": {"preset": MiniGameStyle.PRESET_APP}}
-	var style: MiniGameStyle = MiniGameStyle.resolve(
-		journey_style, definition, UITheme.COLOUR_MODE_OFF
-	)
-	assert_str(style.palette).is_equal(MiniGameStyle.PRESET_APP)
-
-
 # With no style anywhere, a game resolves to the colours its screen has always used.
 func test_no_style_resolves_to_the_look_games_had_before_styles() -> void:
 	var style: MiniGameStyle = MiniGameStyle.resolve({}, {}, UITheme.COLOUR_MODE_OFF)
@@ -150,43 +130,6 @@ func test_every_palette_has_every_role() -> void:
 
 
 # ── In the journey format ────────────────────────────────────────────────────
-
-
-func test_a_game_definition_keeps_its_own_style() -> void:
-	var definition: Dictionary = MiniGameLibrary.normalize_definition(
-		{"kind": SafeCrackerGame.KIND, "style": {"preset": MiniGameStyle.PRESET_NEON}}
-	)
-	assert_dict(definition["style"]).is_equal({"preset": MiniGameStyle.PRESET_NEON})
-
-
-func test_a_game_definition_without_a_style_takes_the_journeys() -> void:
-	var definition: Dictionary = MiniGameLibrary.new_definition(SafeCrackerGame.KIND)
-	assert_dict(definition["style"]).is_empty()
-
-
-# A Quick-Time Event has no panel, but takes the style's particles and sounds.
-func test_a_quick_time_event_keeps_its_style_too() -> void:
-	var definition: Dictionary = MiniGameLibrary.normalize_definition(
-		{"kind": QuickTimeEventGame.KIND, "style": {"preset": MiniGameStyle.PRESET_BRASS}}
-	)
-	assert_dict(definition["style"]).is_equal({"preset": MiniGameStyle.PRESET_BRASS})
-
-
-func test_a_games_style_survives_the_library_round_trip() -> void:
-	var custom: Dictionary = {
-		"preset": MiniGameStyle.PRESET_CUSTOM,
-		"palette": MiniGameStyle.PRESET_GLASS,
-		"material": MiniGameStyle.MATERIAL_GLOWING,
-		"frame": MiniGameStyle.FRAME_THIN,
-		"particles": MiniGameStyle.PARTICLES_EMBERS,
-		"sounds": MiniGameStyle.SOUNDS_LOW,
-	}
-	var saved: Array = MiniGameLibrary.parse_library(
-		[{"id": "mg_a", "kind": StopTheBarGame.KIND, "style": custom}]
-	)
-	var loaded: Array = MiniGameLibrary.parse_library(saved)
-	assert_dict(loaded[0]["style"]).is_equal(custom)
-
 
 # ── In a rendition ───────────────────────────────────────────────────────────
 
@@ -403,16 +346,165 @@ func test_with_journey_styles_off_a_journey_has_no_style() -> void:
 	assert_dict(JourneyStyle.shown_to_player(stone, false)).is_empty()
 
 
-func test_with_journey_styles_off_a_game_loses_its_own_style_and_accent() -> void:
-	var game: Dictionary = {
-		"kind": SafeCrackerGame.KIND,
-		"style": {"preset": MiniGameStyle.PRESET_GLASS},
-		"accent_color": "#ff0000",
-	}
+# ── A mini-game has no style of its own ──────────────────────────────────────
+
+
+# A game takes the style it is resolved with. A style left on it by an earlier build is ignored.
+func test_a_style_left_on_a_game_is_ignored() -> void:
+	var game: Dictionary = {"style": {"preset": MiniGameStyle.PRESET_GLASS}}
+	var style: MiniGameStyle = MiniGameStyle.resolve(
+		{"preset": MiniGameStyle.PRESET_BRASS}, game, UITheme.COLOUR_MODE_OFF
+	)
+	assert_str(style.palette).is_equal(MiniGameStyle.PRESET_BRASS)
+	var loaded: Dictionary = MiniGameLibrary.normalize_definition(
+		{"kind": SafeCrackerGame.KIND, "style": {"preset": MiniGameStyle.PRESET_NEON}}
+	)
+	assert_bool(loaded.has("style")).is_false()
+
+
+func test_with_journey_styles_off_a_game_loses_its_accent() -> void:
+	var game: Dictionary = {"kind": SafeCrackerGame.KIND, "accent_color": "#ff0000"}
 	assert_dict(JourneyStyle.game_shown_to_player(game, true)).is_equal(game)
 	var plain: Dictionary = JourneyStyle.game_shown_to_player(game, false)
-	assert_bool(plain.has("style")).is_false()
 	assert_bool(plain.has("accent_color")).is_false()
 	assert_str(plain["kind"]).is_equal(SafeCrackerGame.KIND)
 	# The game the journey holds is left as it was.
-	assert_bool(game.has("style")).is_true()
+	assert_bool(game.has("accent_color")).is_true()
+
+
+# ── A place's own look ───────────────────────────────────────────────────────
+
+const CRYPT: Dictionary = {"id": "crypt", "name": "The crypt", "style": {"preset": "gothic"}}
+const GARDEN: Dictionary = {"id": "garden", "name": "The garden", "style": {}}
+
+
+func _journey_with_files() -> Dictionary:
+	return {
+		"preset": MiniGameStyle.PRESET_STONE,
+		"font": "fonts/Blackletter.ttf",
+		"own_sounds": {"click": "sfx/click.wav"},
+	}
+
+
+func test_a_node_in_a_place_with_a_look_takes_it() -> void:
+	var shown: Dictionary = JourneyStyle.at_place(
+		{"preset": MiniGameStyle.PRESET_STONE}, [CRYPT, GARDEN], {"setting": "crypt"}, true
+	)
+	assert_str(shown["preset"]).is_equal(MiniGameStyle.PRESET_GOTHIC)
+
+
+func test_a_node_in_a_place_without_a_look_or_in_no_place_takes_the_journeys() -> void:
+	var journeys: Dictionary = {"preset": MiniGameStyle.PRESET_STONE}
+	for node: Dictionary in [{"setting": "garden"}, {"setting": "gone"}, {}]:
+		var shown: Dictionary = JourneyStyle.at_place(journeys, [CRYPT, GARDEN], node, true)
+		assert_dict(shown).is_equal(journeys)
+
+
+# A place has a look only: the typeface and the sounds heard there are still the journey's.
+func test_a_places_look_keeps_the_journeys_files() -> void:
+	var shown: Dictionary = JourneyStyle.at_place(
+		_journey_with_files(), [CRYPT], {"setting": "crypt"}, true
+	)
+	assert_str(shown["preset"]).is_equal(MiniGameStyle.PRESET_GOTHIC)
+	assert_str(shown["font"]).is_equal("fonts/Blackletter.ttf")
+	assert_dict(shown["own_sounds"]).is_equal({"click": "sfx/click.wav"})
+
+
+func test_with_journey_styles_off_a_place_has_no_look_either() -> void:
+	var shown: Dictionary = JourneyStyle.at_place(
+		_journey_with_files(), [CRYPT], {"setting": "crypt"}, false
+	)
+	assert_dict(shown).is_empty()
+
+
+# A place can pick the app's own look in a styled journey, and its screens are then the app's.
+func test_a_place_can_be_the_apps_own_in_a_styled_journey() -> void:
+	var plain_place: Dictionary = {"id": "office", "style": {"preset": MiniGameStyle.PRESET_APP}}
+	var shown: Dictionary = JourneyStyle.at_place(
+		{"preset": MiniGameStyle.PRESET_STONE}, [plain_place], {"setting": "office"}, true
+	)
+	assert_bool(JourneyStyle.brings_a_look(shown)).is_false()
+
+
+func test_a_look_only_style_carries_no_files() -> void:
+	var look: Dictionary = MiniGameStyle.look_only(_journey_with_files())
+	assert_dict(look).is_equal({"preset": MiniGameStyle.PRESET_STONE})
+	assert_dict(MiniGameStyle.look_only({})).is_empty()
+	assert_dict(MiniGameStyle.look_only(null)).is_empty()
+
+
+func test_a_places_look_is_saved_and_loaded_without_files() -> void:
+	var place: Dictionary = {
+		"id": "crypt",
+		"name": "The crypt",
+		"style": {"preset": MiniGameStyle.PRESET_GOTHIC, "font": "fonts/Blackletter.ttf"},
+	}
+	var disk: Dictionary = JourneyData.coerce_journey_setting(place)
+	assert_dict(disk["Style"]).is_equal({"preset": MiniGameStyle.PRESET_GOTHIC})
+	var back: Dictionary = JourneyData.parse_journey_setting(disk)
+	assert_dict(back["style"]).is_equal({"preset": MiniGameStyle.PRESET_GOTHIC})
+
+
+# A place without a look saves exactly as it did before places had one.
+func test_a_place_without_a_look_writes_none() -> void:
+	var disk: Dictionary = JourneyData.coerce_journey_setting(
+		{"id": "garden", "name": "The garden"}
+	)
+	assert_bool(disk.has("Style")).is_false()
+	assert_dict(JourneyData.parse_journey_setting(disk)["style"]).is_empty()
+
+
+# ── A journey made of parts: each rendition's style belongs to its own nodes ──
+
+const STONE_BASE: Dictionary = {"preset": "stone"}
+const GOTHIC_PART: Dictionary = {"preset": "gothic"}
+
+
+func test_only_the_nodes_a_rendition_adds_take_its_style() -> void:
+	var part_styles: Dictionary = {}
+	var nodes_below: Dictionary = {"gate": {}, "stall": {}}
+	var nodes_now: Dictionary = {"gate": {}, "stall": {}, "crypt": {}, "altar": {}}
+	JourneyRendition.note_part_style(part_styles, nodes_now, nodes_below, GOTHIC_PART, STONE_BASE)
+	assert_dict(part_styles).is_equal({"crypt": GOTHIC_PART, "altar": GOTHIC_PART})
+
+
+# A rendition with no style of its own looks like the base, so its nodes need no record.
+func test_a_part_that_looks_like_the_base_records_nothing() -> void:
+	var part_styles: Dictionary = {}
+	JourneyRendition.note_part_style(
+		part_styles, {"gate": {}, "crypt": {}}, {"gate": {}}, STONE_BASE, STONE_BASE
+	)
+	assert_dict(part_styles).is_empty()
+
+
+# Part 1 keeps part 1's look when part 2 is laid over it.
+func test_a_node_takes_the_style_of_the_part_it_belongs_to() -> void:
+	var journey: Dictionary = {"journey_style": STONE_BASE, "part_styles": {"crypt": GOTHIC_PART}}
+	assert_dict(JourneyStyle.part_style(journey, "gate")).is_equal(STONE_BASE)
+	assert_dict(JourneyStyle.part_style(journey, "crypt")).is_equal(GOTHIC_PART)
+	# Before any node is played, and in a journey that isn't made of parts, it is the journey's.
+	assert_dict(JourneyStyle.part_style(journey, "")).is_equal(STONE_BASE)
+	assert_dict(JourneyStyle.part_style({"journey_style": STONE_BASE}, "gate")).is_equal(STONE_BASE)
+
+
+# A third part with no style of its own carries on the second's; a part can also go back to the app's own.
+func test_parts_stack_and_each_keeps_its_own() -> void:
+	var part_styles: Dictionary = {}
+	var tip: Dictionary = JourneyRendition.style_over(STONE_BASE, {"journey_style": GOTHIC_PART})
+	JourneyRendition.note_part_style(part_styles, {"a": {}, "b": {}}, {"a": {}}, tip, STONE_BASE)
+	tip = JourneyRendition.style_over(tip, {})
+	JourneyRendition.note_part_style(
+		part_styles, {"a": {}, "b": {}, "c": {}}, {"a": {}, "b": {}}, tip, STONE_BASE
+	)
+	assert_dict(part_styles["c"]).is_equal(GOTHIC_PART)
+	var plain: Dictionary = {"preset": MiniGameStyle.PRESET_APP}
+	tip = JourneyRendition.style_over(tip, {"journey_style": plain})
+	JourneyRendition.note_part_style(
+		part_styles,
+		{"a": {}, "b": {}, "c": {}, "d": {}},
+		{"a": {}, "b": {}, "c": {}},
+		tip,
+		STONE_BASE
+	)
+	assert_dict(part_styles["d"]).is_equal(plain)
+	assert_bool(part_styles.has("a")).is_false()

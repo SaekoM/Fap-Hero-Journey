@@ -40,7 +40,8 @@ var _split: HBoxContainer = null  # two-column layout: details left, route right
 var _route_box: VBoxContainer = null
 var _route_view: Control = null  # GraphView in map_mode
 var _route_pane: PanelContainer = null
-# The journey's style, or null when it brings no look of its own and the screen stays the app's (EndScreenStyle).
+# The style of the part of the journey the run ended in, or the app's own where that brings no look. Everything
+# on the screen takes its colours and boxes from it as it is built (EndScreenStyle).
 var _look: MiniGameStyle = null
 var _hs_label: Label = null
 var _run_rank: int = 0  # 1-based scoreboard rank of this run (0 = off-board)
@@ -57,40 +58,20 @@ var _time_target: int = 0  # seconds
 
 func _ready() -> void:
 	UISound.game_complete()
-	_look = _journey_look()
+	_look = JourneyStyle.for_shared_display()
+	# The run's scene has gone and taken the journey's own sounds with it; the end screen is still the journey's.
+	UISound.use_journey_sounds(_look.own_sound_paths)
 	_apply_layout()
 	_apply_theme()
 	_build_confetti()
 	_populate()
 	_back_btn.pressed.connect(_on_back_pressed)
 	_maybe_add_save_run_button()
-	if _look != null:
-		_apply_journey_style()
 	_play_reveal()
 
 
-# The style of the journey just played, as the player sees it, or null when it brings no look of its own.
-func _journey_look() -> MiniGameStyle:
-	var shown_style: Dictionary = JourneyStyle.in_effect()
-	if not JourneyStyle.brings_a_look(shown_style):
-		return null
-	return JourneyStyle.for_screen(shown_style)
-
-
-# Lays the journey's style over the app's own look, once everything on the screen has been built. The words are
-# recoloured by what the app's colour for each was (HudStyle.word_colour), so a colour that means something, like
-# the gold of a new high score, is kept.
-func _apply_journey_style() -> void:
-	_bg.color = EndScreenStyle.ground(_look)
-	var plain: StyleBoxFlat = _panel.get_theme_stylebox("panel") as StyleBoxFlat
-	MiniGamePanel.dress(_panel, EndScreenStyle.panel_box(plain, _look), _look)
-	for divider: HSeparator in [_divider, _score_divider]:
-		divider.add_theme_stylebox_override("separator", EndScreenStyle.divider_box(_look))
-	if _route_pane != null:
-		_route_pane.add_theme_stylebox_override("panel", EndScreenStyle.route_pane_box(_look))
-	MiniGamePanel.style_button(_back_btn, _look.accent, _look)
-	HudStyle.recolour_words(_panel, _look)
-	EndScreenStyle.dress_confetti(_confetti, _look)
+func _exit_tree() -> void:
+	UISound.use_the_apps_own_sounds()
 
 
 func _populate() -> void:
@@ -241,7 +222,9 @@ func _populate_score() -> void:
 				)
 				sep_s.content_margin_top = 1
 				sep_s.content_margin_bottom = 1
-				sep.add_theme_stylebox_override("separator", sep_s)
+				sep.add_theme_stylebox_override(
+					"separator", EndScreenStyle.divider_box(_look, sep_s)
+				)
 				_round_breakdown.add_child(_indent_row(sep, depth))
 
 				var hdr: HBoxContainer = HBoxContainer.new()
@@ -249,7 +232,7 @@ func _populate_score() -> void:
 				hdr.alignment = BoxContainer.ALIGNMENT_CENTER
 				var icon_lbl: Label = Label.new()
 				icon_lbl.text = "⑂"
-				icon_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+				icon_lbl.add_theme_color_override("font_color", _look.accent_words(UITheme.MAGENTA))
 				icon_lbl.add_theme_font_size_override("font_size", 16)
 				hdr.add_child(icon_lbl)
 				var hdr_lbl: Label = Label.new()
@@ -257,7 +240,7 @@ func _populate_score() -> void:
 					hdr_lbl.text = "%s  →  %s" % [fork_title.to_upper(), path_name.to_upper()]
 				else:
 					hdr_lbl.text = tr("FORK  →  %s") % path_name.to_upper()
-				hdr_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+				hdr_lbl.add_theme_color_override("font_color", _look.accent_words(UITheme.MAGENTA))
 				hdr_lbl.add_theme_font_size_override("font_size", 13)
 				hdr_lbl.uppercase = true
 				hdr.add_child(hdr_lbl)
@@ -294,19 +277,24 @@ func _populate_score() -> void:
 					% [round_num, rname.to_upper(), "   ⏭ SKIPPED" if was_skipped else ""]
 				)
 				name_lbl.add_theme_color_override(
-					"font_color", UITheme.TEXT_HINT if was_skipped else UITheme.WHITE_SOFT
+					"font_color",
+					_look.quiet_words(UITheme.TEXT_HINT) if was_skipped else _look.text
 				)
 				name_lbl.add_theme_font_size_override("font_size", 17)
 
 				var time_lbl: Label = Label.new()
 				var secs: int = (entry.get("length_ms", 0) as int) / 1000
 				time_lbl.text = _fmt(secs)
-				time_lbl.add_theme_color_override("font_color", UITheme.PURPLE_TEXT)
+				time_lbl.add_theme_color_override(
+					"font_color", _look.quiet_words(UITheme.PURPLE_TEXT)
+				)
 				time_lbl.add_theme_font_size_override("font_size", 15)
 
 				var act_lbl: Label = Label.new()
 				act_lbl.text = tr("%d ACTIONS") % breakdown.get("actions", 0)
-				act_lbl.add_theme_color_override("font_color", UITheme.PURPLE_TEXT)
+				act_lbl.add_theme_color_override(
+					"font_color", _look.quiet_words(UITheme.PURPLE_TEXT)
+				)
 				act_lbl.add_theme_font_size_override("font_size", 15)
 
 				var detail_lbl: Label = Label.new()
@@ -318,12 +306,14 @@ func _populate_score() -> void:
 						breakdown.get("large", 0)
 					]
 				)
-				detail_lbl.add_theme_color_override("font_color", UITheme.PURPLE_TEXT)
+				detail_lbl.add_theme_color_override(
+					"font_color", _look.quiet_words(UITheme.PURPLE_TEXT)
+				)
 				detail_lbl.add_theme_font_size_override("font_size", 15)
 
 				var pts_lbl: Label = Label.new()
 				pts_lbl.text = str(breakdown.get("score", 0)) + tr(" PTS")
-				pts_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+				pts_lbl.add_theme_color_override("font_color", _look.accent_words(UITheme.MAGENTA))
 				pts_lbl.add_theme_font_size_override("font_size", 17)
 
 				row.add_child(name_lbl)
@@ -347,7 +337,7 @@ func _make_minigame_row(entry: Dictionary) -> Control:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var icon_lbl: Label = Label.new()
 	icon_lbl.text = "◆"
-	icon_lbl.add_theme_color_override("font_color", UITheme.MINIGAME)
+	icon_lbl.add_theme_color_override("font_color", _look.meaning_words(UITheme.MINIGAME))
 	icon_lbl.add_theme_font_size_override("font_size", 16)
 	row.add_child(icon_lbl)
 	var result_lbl: Label = Label.new()
@@ -355,7 +345,7 @@ func _make_minigame_row(entry: Dictionary) -> Control:
 	result_lbl.text = str(entry.get("name", "")).to_upper()
 	if tier != "":
 		result_lbl.text += "  →  " + tier.to_upper()
-	result_lbl.add_theme_color_override("font_color", UITheme.MINIGAME)
+	result_lbl.add_theme_color_override("font_color", _look.meaning_words(UITheme.MINIGAME))
 	result_lbl.add_theme_font_size_override("font_size", 15)
 	row.add_child(result_lbl)
 	return row
@@ -572,7 +562,9 @@ func _maybe_add_save_run_button() -> void:
 	var save_btn := Button.new()
 	save_btn.text = "★ SAVE THIS RUN"
 	save_btn.tooltip_text = "Add this randomized run to your journey library to replay later"
-	UITheme.style_button(save_btn, UITheme.AMBER, 20, 14)
+	HudStyle.style_card_button(
+		save_btn, _look.apps_own_or(UITheme.AMBER, _look.second), _look, 20, 14
+	)
 	var parent: Node = _back_btn.get_parent()
 	parent.add_child(save_btn)
 	parent.move_child(save_btn, _back_btn.get_index())  # sit just above Back to Menu
@@ -648,7 +640,7 @@ func _apply_layout() -> void:
 	var hero_caption: Label = Label.new()
 	hero_caption.text = "FINAL SCORE"
 	hero_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hero_caption.add_theme_color_override("font_color", UITheme.PURPLE_TEXT)
+	hero_caption.add_theme_color_override("font_color", _look.quiet_words(UITheme.PURPLE_TEXT))
 	hero_caption.add_theme_font_size_override("font_size", 13)
 	hero_caption.uppercase = true
 	_hero_box.add_child(hero_caption)
@@ -656,8 +648,9 @@ func _apply_layout() -> void:
 	_hero_score = Label.new()
 	_hero_score.text = "0 PTS"
 	_hero_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hero_score.add_theme_color_override("font_color", UITheme.MAGENTA)
+	_hero_score.add_theme_color_override("font_color", _look.accent_words(UITheme.MAGENTA))
 	_hero_score.add_theme_font_size_override("font_size", 64)
+	StyleFiles.give_heading_font(_hero_score, _look)
 	_hero_score.uppercase = true
 	_hero_box.add_child(_hero_score)
 
@@ -665,8 +658,9 @@ func _apply_layout() -> void:
 	# when the run ranked on the journey's scoreboard.
 	_hs_label = Label.new()
 	_hs_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hs_label.add_theme_color_override("font_color", UITheme.AMBER)
+	_hs_label.add_theme_color_override("font_color", _look.meaning_words(UITheme.AMBER))
 	_hs_label.add_theme_font_size_override("font_size", 20)
+	StyleFiles.give_heading_font(_hs_label, _look)
 	_hs_label.uppercase = true
 	_hs_label.visible = false
 	_hero_box.add_child(_hs_label)
@@ -683,7 +677,7 @@ func _apply_layout() -> void:
 	var route_caption: Label = Label.new()
 	route_caption.text = "YOUR ROUTE"
 	route_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	route_caption.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
+	route_caption.add_theme_color_override("font_color", _look.accent_words(UITheme.PURPLE_BRIGHT))
 	route_caption.add_theme_font_size_override("font_size", 15)
 	route_caption.uppercase = true
 	_route_box.add_child(route_caption)
@@ -695,7 +689,7 @@ func _apply_layout() -> void:
 	rp_style.border_color = UITheme.PURPLE_DARK
 	rp_style.set_border_width_all(1)
 	rp_style.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	route_pane.add_theme_stylebox_override("panel", rp_style)
+	route_pane.add_theme_stylebox_override("panel", EndScreenStyle.route_pane_box(_look, rp_style))
 	route_pane.custom_minimum_size = Vector2(320, ROUTE_PANE_HEIGHT)
 	route_pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	route_pane.clip_contents = true
@@ -736,7 +730,7 @@ func _apply_layout() -> void:
 
 
 func _apply_theme() -> void:
-	_bg.color = UITheme.BG
+	_bg.color = EndScreenStyle.ground(_look)
 
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.PANEL_BG
@@ -755,24 +749,26 @@ func _apply_theme() -> void:
 	s.content_margin_right = 48
 	s.content_margin_top = 48
 	s.content_margin_bottom = 48
-	_panel.add_theme_stylebox_override("panel", s)
+	MiniGamePanel.dress(_panel, EndScreenStyle.panel_box(s, _look), _look)
 
-	_title_lbl.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
+	_title_lbl.add_theme_color_override("font_color", _look.accent_words(UITheme.PURPLE_BRIGHT))
 	_title_lbl.add_theme_font_size_override("font_size", 36)
+	StyleFiles.give_heading_font(_title_lbl, _look)
 	_title_lbl.uppercase = true
 
-	_journey_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+	_journey_lbl.add_theme_color_override("font_color", _look.accent_words(UITheme.MAGENTA))
 	_journey_lbl.add_theme_font_size_override("font_size", 18)
+	StyleFiles.give_heading_font(_journey_lbl, _look)
 	_journey_lbl.uppercase = true
 
 	var sep: StyleBoxFlat = StyleBoxFlat.new()
 	sep.bg_color = UITheme.SEPARATOR
 	sep.content_margin_top = 1
 	sep.content_margin_bottom = 1
-	_divider.add_theme_stylebox_override("separator", sep)
+	_divider.add_theme_stylebox_override("separator", EndScreenStyle.divider_box(_look, sep))
 
 	for lbl: Label in [_stat_rounds, _stat_actions, _stat_time]:
-		lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+		lbl.add_theme_color_override("font_color", _look.text)
 		lbl.add_theme_font_size_override("font_size", 15)
 		lbl.uppercase = true
 
@@ -780,11 +776,16 @@ func _apply_theme() -> void:
 	score_sep.bg_color = UITheme.SEPARATOR
 	score_sep.content_margin_top = 1
 	score_sep.content_margin_bottom = 1
-	_score_divider.add_theme_stylebox_override("separator", score_sep)
+	_score_divider.add_theme_stylebox_override(
+		"separator", EndScreenStyle.divider_box(_look, score_sep)
+	)
 
-	_score_title.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
+	_score_title.add_theme_color_override("font_color", _look.accent_words(UITheme.PURPLE_BRIGHT))
 	_score_title.add_theme_font_size_override("font_size", 18)
+	StyleFiles.give_heading_font(_score_title, _look)
 	_score_title.uppercase = true
 	_score_title.text = "ROUND BREAKDOWN"
 
-	UITheme.style_button(_back_btn, UITheme.PURPLE_BRIGHT, 20, 14)
+	HudStyle.style_card_button(
+		_back_btn, _look.apps_own_or(UITheme.PURPLE_BRIGHT, _look.accent), _look, 20, 14
+	)

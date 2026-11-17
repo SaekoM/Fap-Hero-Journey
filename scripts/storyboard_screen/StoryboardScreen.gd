@@ -623,7 +623,6 @@ func _update_countdown_label() -> void:
 func _add_map_button() -> void:
 	if not show_map_button:
 		return
-	var accent: Color = _style.second if _is_styled() else UITheme.PURPLE_BRIGHT
 	_map_btn = Button.new()
 	_map_btn.text = "◇ MAP"
 	_map_btn.focus_mode = Control.FOCUS_NONE
@@ -639,30 +638,7 @@ func _add_map_button() -> void:
 	_map_btn.offset_bottom = 46
 	_map_btn.pressed.connect(func() -> void: emit_signal("map_requested"))
 	add_child(_map_btn)
-	if _is_styled():
-		StoryboardStyle.style_corner_button(_map_btn, accent, _style)
-		return
-
-	_map_btn.add_theme_color_override("font_color", accent)
-	_map_btn.add_theme_color_override("font_hover_color", UITheme.WHITE_SOFT)
-	_map_btn.add_theme_font_size_override("font_size", 11)
-	var n: StyleBoxFlat = StyleBoxFlat.new()
-	n.bg_color = Color(accent.r, accent.g, accent.b, 0.10)
-	n.border_color = accent
-	n.border_width_left = 1
-	n.border_width_right = 1
-	n.border_width_top = 1
-	n.border_width_bottom = 1
-	n.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	n.content_margin_left = 10
-	n.content_margin_right = 10
-	n.content_margin_top = 4
-	n.content_margin_bottom = 4
-	_map_btn.add_theme_stylebox_override("normal", n)
-	var h: StyleBoxFlat = n.duplicate()
-	h.bg_color = Color(accent.r, accent.g, accent.b, 0.28)
-	_map_btn.add_theme_stylebox_override("hover", h)
-	_map_btn.add_theme_stylebox_override("focus", UITheme.focus_ring_style())
+	StoryboardStyle.style_map_button(_map_btn, _style)
 
 
 # ---------------------------------------------------------------------------
@@ -670,14 +646,9 @@ func _add_map_button() -> void:
 # ---------------------------------------------------------------------------
 
 
-# Whether the journey brings a style of its own. Without one, nothing here is any different from before styles.
-func _is_styled() -> bool:
-	return JourneyStyle.brings_a_look(journey_style)
-
-
 # How far the bar is set in from the screen's edges: a styled bar floats, so its whole frame shows.
 func _bar_margin() -> int:
-	return StoryboardStyle.bar_margin(_is_styled())
+	return StoryboardStyle.bar_margin(_style)
 
 
 # The hint band's two edges, measured up from the bottom of the screen.
@@ -761,10 +732,7 @@ func _apply_layout() -> void:
 
 func _apply_theme() -> void:
 	_apply_text_rules()
-	if _is_styled():
-		_apply_journey_style()
-	else:
-		_apply_the_apps_own_look()
+	_apply_look()
 
 
 # What holds whatever the look: the author's words are shown as written, and how the labels wrap and align.
@@ -783,57 +751,13 @@ func _apply_text_rules() -> void:
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 
-# The bar as a panel in the journey's style, with its frame; the speaker in its accent, the line in its text
-# colour, and SKIP as a small panel of the same.
-func _apply_journey_style() -> void:
+# The bar, the speaker's name, the line and SKIP, each as the style has it (StoryboardStyle).
+func _apply_look() -> void:
 	_vn_bar.add_theme_stylebox_override("panel", StoryboardStyle.bar_box(_style))
-	if MiniGamePanel.has_drawn_frame(_style.frame):
-		_vn_bar.draw.connect(func() -> void: MiniGamePanel.draw_frame(_vn_bar, _style))
+	if MiniGamePanel.draws_over_its_box(_style):
+		_vn_bar.draw.connect(func() -> void: MiniGamePanel.draw_over_box(_vn_bar, _style))
 	_speaker.add_theme_color_override("font_color", StoryboardStyle.speaker_colour(_style))
+	# The speaker's name is a heading; the line itself is story text and stays in the app's font.
+	StyleFiles.give_heading_font(_speaker, _style)
 	_dialogue.add_theme_color_override("font_color", _style.text)
-	StoryboardStyle.style_corner_button(_skip_btn, _style.text_dim, _style)
-
-
-func _apply_the_apps_own_look() -> void:
-	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
-	bar_style.bg_color = UITheme.BAR_BG
-	bar_style.border_color = UITheme.CYAN
-	bar_style.border_width_top = 2
-	bar_style.content_margin_left = 0
-	bar_style.content_margin_right = 0
-	bar_style.content_margin_top = 0
-	bar_style.content_margin_bottom = 0
-	_vn_bar.add_theme_stylebox_override("panel", bar_style)
-	_speaker.add_theme_color_override("font_color", UITheme.CYAN)
-	_dialogue.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
-
-	# Skip button — subtle but readable; uses DARK_TEXT so it doesn't compete
-	# with the dialogue, but brightens on hover.
-	_skip_btn.add_theme_color_override("font_color", UITheme.DARK_TEXT)
-	_skip_btn.add_theme_color_override("font_hover_color", UITheme.WHITE_SOFT)
-	_skip_btn.add_theme_color_override("font_pressed_color", UITheme.BG)
-	_skip_btn.add_theme_font_size_override("font_size", 11)
-
-	var sk_n: StyleBoxFlat = StyleBoxFlat.new()
-	sk_n.bg_color = Color(UITheme.DARK_TEXT.r, UITheme.DARK_TEXT.g, UITheme.DARK_TEXT.b, 0.08)
-	sk_n.border_color = UITheme.DARK_TEXT
-	sk_n.border_width_left = 1
-	sk_n.border_width_right = 1
-	sk_n.border_width_top = 1
-	sk_n.border_width_bottom = 1
-	sk_n.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	sk_n.content_margin_left = 10
-	sk_n.content_margin_right = 10
-	sk_n.content_margin_top = 4
-	sk_n.content_margin_bottom = 4
-	_skip_btn.add_theme_stylebox_override("normal", sk_n)
-
-	var sk_h: StyleBoxFlat = sk_n.duplicate()
-	sk_h.bg_color = Color(UITheme.WHITE_SOFT.r, UITheme.WHITE_SOFT.g, UITheme.WHITE_SOFT.b, 0.15)
-	sk_h.border_color = UITheme.WHITE_SOFT
-	_skip_btn.add_theme_stylebox_override("hover", sk_h)
-
-	var sk_p: StyleBoxFlat = sk_n.duplicate()
-	sk_p.bg_color = UITheme.DARK_TEXT
-	_skip_btn.add_theme_stylebox_override("pressed", sk_p)
-	_skip_btn.add_theme_stylebox_override("focus", UITheme.focus_ring_style())
+	StoryboardStyle.style_skip_button(_skip_btn, _style)

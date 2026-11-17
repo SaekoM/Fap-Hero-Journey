@@ -140,6 +140,14 @@ static func notes(times_ms: Array) -> Array:
 	return points
 
 
+# How far into the script `points` a device should start when it is sent `late_ms` after it was asked for: that
+# far in, so it is level with the screen, and never past the script's end.
+static func catch_up_ms(points: Array, late_ms: int) -> int:
+	if points.is_empty():
+		return 0
+	return clampi(late_ms, 0, int((points[-1] as Dictionary)["t"]))
+
+
 # How long the upstroke takes in a wait of `wait_ms` between two notes: half of it, the downstroke taking the rest.
 static func rise_ms_in(wait_ms: int) -> int:
 	return wait_ms / 2

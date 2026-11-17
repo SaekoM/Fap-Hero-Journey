@@ -46,8 +46,6 @@ func _ready() -> void:
 	_style = JourneyStyle.for_screen(journey_style)
 	_apply_layout()
 	_apply_theme()
-	if _is_styled():
-		_apply_journey_style()
 	_close_btn.pressed.connect(close)
 	InventoryService.InventoryChanged.connect(_refresh)
 	# Counters live in GameState, not InventoryService — refresh the stats block on its own signal so
@@ -77,8 +75,8 @@ func _refresh_stats() -> void:
 	var hdr: Label = Label.new()
 	hdr.text = "STATS"
 	UITheme.style_label(hdr, UITheme.PURPLE_BRIGHT, 12, true)
-	if _is_styled():
-		hdr.add_theme_color_override("font_color", _style.text_colour(_style.second))
+	MiniGamePanel.reletter(hdr, _style.text_colour(_style.second), _style)
+	StyleFiles.give_heading_font(hdr, _style)
 	_stats_box.add_child(HSeparator.new())
 	_stats_box.add_child(hdr)
 
@@ -88,8 +86,7 @@ func _refresh_stats() -> void:
 		n_lbl.text = JourneyData.counter_display_name(defs, str(name)).to_upper()
 		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UITheme.style_label(n_lbl, UITheme.WHITE_SOFT, 12, false)
-		if _is_styled():
-			n_lbl.add_theme_color_override("font_color", _style.text)
+		MiniGamePanel.reletter(n_lbl, _style.text, _style)
 		row.add_child(n_lbl)
 		var v_lbl: Label = Label.new()
 		# A counter with a ceiling reads as "8 / 12": the number alone doesn't say how much is left,
@@ -102,8 +99,7 @@ func _refresh_stats() -> void:
 			else str(value)
 		)
 		UITheme.style_label(v_lbl, UITheme.PURPLE_BRIGHT, 12, true)
-		if _is_styled():
-			v_lbl.add_theme_color_override("font_color", _style.text_colour(_style.second))
+		MiniGamePanel.reletter(v_lbl, _style.text_colour(_style.second), _style)
 		row.add_child(v_lbl)
 		_stats_box.add_child(row)
 
@@ -187,10 +183,10 @@ func _make_item_row(slot_idx: int, data: Dictionary) -> Control:
 	# the row wider and running off the panel; the class tag + duration stay visible on the right.
 	name_lbl.clip_text = true
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name_lbl.add_theme_color_override(
-		"font_color", _style.text if _is_styled() else UITheme.WHITE_SOFT
-	)
+	name_lbl.add_theme_color_override("font_color", _style.text)
 	name_lbl.add_theme_font_size_override("font_size", 14)
+	# An item's name is a heading; what it does is running text and stays in the app's font.
+	StyleFiles.give_heading_font(name_lbl, _style)
 	top_row.add_child(name_lbl)
 
 	# Effect class tag — buff / debuff / modifier, colour-coded.
@@ -359,17 +355,19 @@ func _apply_theme() -> void:
 	panel_style.content_margin_right = 18
 	panel_style.content_margin_top = 18
 	panel_style.content_margin_bottom = 18
-	_panel.add_theme_stylebox_override("panel", panel_style)
+	_panel.add_theme_stylebox_override("panel", InventoryStyle.drawer_box(_style, panel_style))
+	_panel.draw.connect(_draw_drawer_picture)
 
-	_title.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
+	_title.add_theme_color_override("font_color", _style.accent_words(UITheme.PURPLE_BRIGHT))
+	StyleFiles.give_heading_font(_title, _style)
 	_title.add_theme_font_size_override("font_size", 20)
 	_title.uppercase = true
 
-	_subtitle.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	_subtitle.add_theme_color_override("font_color", _quiet_colour())
 	_subtitle.add_theme_font_size_override("font_size", 11)
 	_subtitle.uppercase = true
 
-	_empty_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	_empty_lbl.add_theme_color_override("font_color", _quiet_colour())
 	_empty_lbl.add_theme_font_size_override("font_size", 13)
 	_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -379,8 +377,11 @@ func _apply_theme() -> void:
 # `accent` colours the card outline — a bold left stripe plus a thin border —
 # so the item's effect class (buff / debuff / modifier) reads at a glance.
 func _row_stylebox(accent: Color) -> StyleBoxFlat:
-	if _is_styled():
-		return InventoryStyle.row_box(accent, _style)
+	return InventoryStyle.row_box(accent, _style, _plain_row_box(accent))
+
+
+# An item's row in the app's own look.
+func _plain_row_box(accent: Color) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.CARD_BG
 	s.border_color = accent
@@ -398,32 +399,31 @@ func _row_stylebox(accent: Color) -> StyleBoxFlat:
 # ── The journey's style ──────────────────────────────────────────────────────
 
 
-# Whether the journey brings a look of its own. Without one, nothing here is any different from before styles.
-func _is_styled() -> bool:
-	return JourneyStyle.brings_a_look(journey_style)
-
-
-# Lays the journey's style over the app's own look, which _apply_theme has just given everything.
-func _apply_journey_style() -> void:
-	_panel.add_theme_stylebox_override("panel", InventoryStyle.drawer_box(_style))
-	_title.add_theme_color_override("font_color", _style.text_colour(_style.accent))
-	_subtitle.add_theme_color_override("font_color", _style.text_dim)
-	_empty_lbl.add_theme_color_override("font_color", _style.text_dim)
+# The style's picture down the drawer. Docked to the side, so it runs the drawer's whole height, beside its edge.
+# It draws nothing for a style with no picture.
+func _draw_drawer_picture() -> void:
+	MiniGamePanel.draw_picture_in(
+		_panel,
+		Rect2(Vector2.ZERO, _panel.size).grow_side(
+			SIDE_LEFT, -float(InventoryStyle.DRAWER_EDGE_WIDTH)
+		),
+		_style
+	)
 
 
 func _quiet_colour() -> Color:
-	return _style.text_dim if _is_styled() else UITheme.DARK_TEXT
+	return _style.quiet_words(UITheme.DARK_TEXT)
 
 
 # "CLICK TO ACTIVATE".
 func _prompt_colour() -> Color:
-	return _style.text_colour(_style.accent) if _is_styled() else UITheme.AMBER
+	return _style.accent_words(UITheme.AMBER)
 
 
 # A colour that means something (an item's class, activated): the colour mode's, made readable on the style's
 # surface.
 func _meaning_colour(colour: Color) -> Color:
-	return _style.text_colour(colour) if _is_styled() else colour
+	return _style.meaning_words(colour)
 
 
 # Thin delegate to UITheme — the canonical styling lives there.

@@ -3,9 +3,9 @@ extends VBoxContainer
 
 # Picks a style (MiniGameStyle): a preset, or CUSTOM with each of its five parts, beside a live sample of what it
 # gives. A custom style's palette may be four colours of the author's own. The same picker sets a journey's style
-# and a single game's.
+# and a place's look.
 #
-# Where the thing being styled can go without a style of its own (a game takes the journey's, a rendition its
+# Where the thing being styled can go without a style of its own (a place takes the journey's, a rendition its
 # parent's), the first choice is that, named by `inherit_label`, and it stores {}. A base journey has no such choice:
 # there, the app's own stores {}, so a journey that never picks a style saves exactly as it did before styles.
 
@@ -57,6 +57,9 @@ const SAMPLE_BURST_STRENGTH: float = 0.6
 
 # How tall the sample is, at least. Set before setup().
 var sample_height: float = SAMPLE_HEIGHT
+# Whether the style being picked may carry files of its own: a typeface, a panel picture, sounds
+# (StyleFilesPicker). True for a journey's or a rendition's style; a place has a look only. Set before setup().
+var offers_files: bool = false
 
 var _stored: Dictionary = {}
 var _inherit_label: String = ""
@@ -69,11 +72,13 @@ var _part_pickers: Dictionary = {}  # part -> OptionButton
 var _own_colours_box: VBoxContainer
 var _own_colour_swatches: Dictionary = {}  # role -> ColorPickerButton
 var _accent_warning: Label
+var _files_picker: StyleFilesPicker = null
 var _sample: Sample
 
 
 # `stored` is the style as saved. `inherit_label` names the choice that stores none ("" = there isn't one), and
-# `inherited` is the style that choice gives. `definition` is the game being styled, for its accent colour.
+# `inherited` is the style that choice gives. `definition` may carry an "accent_color" for the sample to be drawn
+# in.
 func setup(
 	stored: Dictionary,
 	inherit_label: String = "",
@@ -164,6 +169,10 @@ func _build() -> void:
 		_part_pickers[part] = picker
 
 	_build_own_colours()
+	if offers_files:
+		_files_picker = StyleFilesPicker.new()
+		_files_picker.changed.connect(_on_files_changed)
+		add_child(_files_picker)
 
 	_sample = Sample.new()
 	_sample.custom_minimum_size = Vector2(0.0, sample_height)
@@ -255,6 +264,8 @@ func _show_stored() -> void:
 		var choices: Array = MiniGameStyle.PART_CHOICES[part]
 		(_part_pickers[part] as OptionButton).selected = maxi(0, choices.find(parts[part]))
 	_show_own_colours(parts)
+	if _files_picker != null:
+		_files_picker.show_files(_stored, not _stored.is_empty())
 	refresh_sample()
 
 
@@ -274,24 +285,12 @@ func _show_own_colours(parts: Dictionary) -> void:
 	_accent_warning.visible = warning != ""
 
 
-# Redraws the sample for what the picker shows now. Also for the editor to call when the game's accent colour
-# changes, which the sample is drawn in.
+# Redraws the sample for what the picker shows now.
 func refresh_sample() -> void:
-	_sample.style = MiniGameStyle.resolve(
-		effective_style(), _game_without_its_stored_style(), UITheme.colour_mode
-	)
+	_sample.style = MiniGameStyle.resolve(effective_style(), _definition, UITheme.colour_mode)
 	_sample.queue_redraw()
 	# So the voice is ready by the time the sample is clicked.
 	UISound.use_game_sound_set(_sample.style.sounds)
-
-
-# The game being styled, minus the style saved on it. A game's own style wins over whatever it is resolved with
-# (MiniGameStyle.chosen_for), and the saved one is only replaced after the picker reports a change, so with it left
-# in the sample would keep showing the choice before this one.
-func _game_without_its_stored_style() -> Dictionary:
-	var game: Dictionary = _definition.duplicate()
-	game.erase("style")
-	return game
 
 
 func _on_preset_selected(index: int) -> void:
@@ -321,10 +320,21 @@ func _on_own_colour_changed(colour: Color, role: String) -> void:
 	_store(MiniGameStyle.normalize(custom))
 
 
+# Stores `style`, a new preset or new parts, keeping the files the style had: changing its look doesn't drop its
+# typeface, its picture or its sounds. Only going back to no style at all does, since there is then no style to
+# carry them.
 func _store(style: Dictionary) -> void:
-	_stored = style
+	_stored = style if style.is_empty() else MiniGameStyle.with_files_of(style, _stored)
 	_show_stored()
-	changed.emit(_stored.duplicate())
+	changed.emit(_stored.duplicate(true))
+
+
+func _on_files_changed(files: Dictionary) -> void:
+	if _stored.is_empty():
+		return
+	_stored = MiniGameStyle.with_files_of(_stored, files)
+	_show_stored()
+	changed.emit(_stored.duplicate(true))
 
 
 func _on_sample_clicked() -> void:
@@ -365,8 +375,10 @@ class Sample:
 
 	func _draw() -> void:
 		draw_style_box(MiniGamePanel.stylebox(style), Rect2(Vector2.ZERO, size))
-		MiniGamePanel.draw_frame(self, style)
-		var font: Font = get_theme_font("font", "Label")
+		MiniGamePanel.draw_over_box(self, style)
+		var font: Font = StyleFiles.heading_font(style)
+		if font == null:
+			font = get_theme_font("font", "Label")
 		var left: float = INSET
 		var top: float = INSET
 		draw_string(

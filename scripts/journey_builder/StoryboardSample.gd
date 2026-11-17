@@ -39,7 +39,7 @@ func is_styled() -> bool:
 
 # Where the bar is in the sample.
 func bar_rect() -> Rect2:
-	var margin: float = StoryboardStyle.bar_margin(is_styled())
+	var margin: float = StoryboardStyle.bar_margin(_style)
 	var height: float = size.y * BAR_HEIGHT_SHARE
 	return Rect2(margin, size.y - margin - height, size.x - 2.0 * margin, height)
 
@@ -50,6 +50,7 @@ func _draw() -> void:
 	if is_styled():
 		draw_style_box(StoryboardStyle.bar_box(_style), bar)
 		draw_set_transform(bar.position)
+		MiniGamePanel.draw_picture_in(self, MiniGamePanel.picture_area(bar.size, _style), _style)
 		MiniGamePanel.draw_frame_in(self, bar.size, _style)
 		draw_set_transform(Vector2.ZERO)
 		_draw_text(bar, StoryboardStyle.speaker_colour(_style), _style.text)
@@ -73,11 +74,15 @@ func _draw_scene() -> void:
 
 func _draw_text(bar: Rect2, speaker_colour: Color, line_colour: Color) -> void:
 	var font: Font = get_theme_font("font", "Label")
+	# The speaker's name is a heading, so it is in the style's typeface where there is one; the line is not.
+	var speaker_font: Font = StyleFiles.heading_font(_style) if is_styled() else null
+	if speaker_font == null:
+		speaker_font = font
 	var left: float = bar.position.x + TEXT_INSET
 	var speaker_baseline: float = bar.position.y + TEXT_INSET + SPEAKER_FONT_SIZE
 	var room: float = bar.size.x - 2.0 * TEXT_INSET
 	draw_string(
-		font,
+		speaker_font,
 		Vector2(left, speaker_baseline),
 		SPEAKER,
 		HORIZONTAL_ALIGNMENT_LEFT,

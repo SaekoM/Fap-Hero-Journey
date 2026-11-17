@@ -69,23 +69,29 @@ func test_an_unreached_node_is_a_faint_card() -> void:
 # The app's white and grey become the style's text; a kind's colour is kept and only made readable.
 func test_a_nodes_words_take_the_styles_text_and_keep_its_kinds_colour() -> void:
 	var girly: MiniGameStyle = _style_of(GIRLY)
-	var name_colour: Color = MapStyle.word_colour(UITheme.WHITE_SOFT, girly)
-	assert_bool(name_colour.is_equal_approx(MapStyle.on_node(girly.text, girly))).is_true()
-	var kind: Color = MapStyle.word_colour(UITheme.CYAN, girly)
+	var name_colour: Color = MapStyle.on_node(girly.text, girly)
+	var kind: Color = MapStyle.on_node(UITheme.CYAN, girly)
 	assert_bool(kind.is_equal_approx(name_colour)).is_false()
-	for shown: Color in [name_colour, kind, MapStyle.word_colour(UITheme.DARK_TEXT, girly)]:
+	var quiet: Color = MapStyle.on_node(girly.quiet_words(UITheme.DARK_TEXT), girly)
+	for shown: Color in [name_colour, kind, quiet]:
 		assert_bool(_shows_on(shown, girly.surface_card, UITheme.MIN_TEXT_CONTRAST)).is_true()
 
 
-func test_a_node_cards_labels_are_recoloured() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
-	var card: PanelContainer = auto_free(PanelContainer.new())
-	var label: Label = Label.new()
-	label.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
-	card.add_child(label)
-	MapStyle.recolour_words(card, gothic)
-	var shown: Color = label.get_theme_color("font_color")
-	assert_bool(shown.is_equal_approx(MapStyle.on_node(gothic.text, gothic))).is_true()
+# In the app's own look a node's words and boxes are the ones the map has always had.
+func test_the_apps_own_map_is_given_back_as_it_was() -> void:
+	var apps_own: MiniGameStyle = _style_of({})
+	var plain: StyleBoxFlat = StyleBoxFlat.new()
+	assert_bool(MapStyle.on_node(UITheme.CYAN, apps_own).is_equal_approx(UITheme.CYAN)).is_true()
+	assert_object(MapStyle.node_box(UITheme.AMBER, false, apps_own, plain)).is_same(plain)
+	assert_object(MapStyle.fog_box(apps_own, plain)).is_same(plain)
+	assert_object(MapStyle.badge_box(UITheme.AMBER, apps_own, plain)).is_same(plain)
+	(
+		assert_bool(MapStyle.path_colour(UITheme.EDGE, apps_own).is_equal_approx(UITheme.EDGE))
+		. is_true()
+	)
+	assert_bool(MapStyle.sits_in_a_panel(apps_own)).is_false()
+	assert_bool(MapStyle.sits_in_a_panel(_style_of(GOTHIC))).is_true()
+	assert_int(MapStyle.signature(apps_own)).is_equal(0)
 
 
 # ── Paths, the marker and the panel ──────────────────────────────────────────
@@ -93,6 +99,8 @@ func test_a_node_cards_labels_are_recoloured() -> void:
 
 func test_paths_take_the_styles_colours_and_show_on_the_maps_ground() -> void:
 	for preset: String in MiniGameStyle.PRESETS:
+		if preset == MiniGameStyle.PRESET_APP:
+			continue  # the app's own look keeps the colours it has always had
 		var style: MiniGameStyle = _style_of({"preset": preset})
 		for plain: Color in [UITheme.EDGE, UITheme.FORK_EDGE, UITheme.TOXIC_GREEN]:
 			var shown: Color = MapStyle.path_colour(plain, style)
@@ -133,7 +141,7 @@ func test_no_style_has_no_signature_and_two_styles_differ() -> void:
 func test_a_graph_view_given_no_style_draws_the_apps_own_nodes() -> void:
 	var view: Control = auto_free(GraphViewScene.instantiate())
 	add_child(view)
-	assert_object(view.journey_look).is_null()
+	assert_bool(view.journey_look.is_apps_own).is_true()
 	var box: StyleBoxFlat = view._node_stylebox(UITheme.AMBER, false)
 	assert_bool(box.bg_color.is_equal_approx(Color(0.04, 0.0, 0.06, 0.96))).is_true()
 	assert_bool(view._path_colour(UITheme.EDGE).is_equal_approx(UITheme.EDGE)).is_true()

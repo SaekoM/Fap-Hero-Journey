@@ -50,8 +50,6 @@ func _ready() -> void:
 	_style = JourneyStyle.for_screen(journey_style)
 	_apply_layout()
 	_apply_theme()
-	if _is_styled():
-		_apply_journey_style()
 	_add_map_button()
 	_continue.pressed.connect(_on_continue_pressed)
 	CoinService.BalanceChanged.connect(_on_balance_changed)
@@ -70,10 +68,7 @@ func _add_map_button() -> void:
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.tooltip_text = "View the journey map (M)"
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if _is_styled():
-		MiniGamePanel.style_button(btn, _style.second, _style)
-	else:
-		_style_button(btn, UITheme.PURPLE_BRIGHT)
+	ShopStyle.style_button(btn, UITheme.PURPLE_BRIGHT, _style.second, _style, false)
 	btn.pressed.connect(func() -> void: emit_signal("map_requested"))
 	_header.add_child(btn)
 	_header.move_child(btn, _coin_badge.get_index())  # Title | MAP | CoinBadge
@@ -299,7 +294,7 @@ func _show_purchase_toast(item_name: String) -> void:
 	s.set_border_width_all(2)
 	s.set_corner_radius_all(8)
 	s.set_content_margin_all(12)
-	toast.add_theme_stylebox_override("panel", ShopStyle.toast_box(_style) if _is_styled() else s)
+	toast.add_theme_stylebox_override("panel", ShopStyle.toast_box(_style, s))
 	var lbl: Label = Label.new()
 	lbl.text = tr("✓  %s  ADDED TO INVENTORY") % item_name.to_upper()
 	lbl.add_theme_color_override("font_color", _on_deep(UITheme.SUCCESS))
@@ -372,8 +367,8 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var card: PanelContainer = PanelContainer.new()
 	card.custom_minimum_size = Vector2(240, 340)
 	card.add_theme_stylebox_override("panel", _card_stylebox(false))
-	if _is_styled() and MiniGamePanel.has_drawn_frame(_style.frame):
-		card.draw.connect(func() -> void: MiniGamePanel.draw_frame(card, _style))
+	if MiniGamePanel.draws_over_its_box(_style):
+		card.draw.connect(func() -> void: MiniGamePanel.draw_over_box(card, _style))
 
 	var inner: MarginContainer = MarginContainer.new()
 	inner.add_theme_constant_override("margin_left", 16)
@@ -410,10 +405,9 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var name_lbl: Label = Label.new()
 	name_lbl.text = (data.get("name", "?") as String).to_upper()
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_lbl.add_theme_color_override(
-		"font_color", _style.text if _is_styled() else UITheme.WHITE_SOFT
-	)
+	name_lbl.add_theme_color_override("font_color", _style.text)
 	name_lbl.add_theme_font_size_override("font_size", 18)
+	StyleFiles.give_heading_font(name_lbl, _style)
 	col.add_child(name_lbl)
 
 	# Description
@@ -421,9 +415,7 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	desc_lbl.text = data.get("description", "")
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc_lbl.add_theme_color_override(
-		"font_color", _style.text_dim if _is_styled() else UITheme.DARK_TEXT
-	)
+	desc_lbl.add_theme_color_override("font_color", _style.quiet_words(UITheme.DARK_TEXT))
 	desc_lbl.add_theme_font_size_override("font_size", 12)
 	col.add_child(desc_lbl)
 
@@ -451,10 +443,7 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var buy: Button = Button.new()
 	buy.text = "> BUY"
 	buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if _is_styled():
-		MiniGamePanel.style_disableable_button(buy, _style.accent, _style)
-	else:
-		_style_button(buy, UITheme.PURPLE_BRIGHT)
+	ShopStyle.style_button(buy, UITheme.PURPLE_BRIGHT, _style.accent, _style)
 	buy.pressed.connect(_on_buy_pressed.bind(id, buy, card))
 	col.add_child(buy)
 
@@ -663,9 +652,10 @@ func _apply_theme() -> void:
 	panel_style.content_margin_right = 28
 	panel_style.content_margin_top = 22
 	panel_style.content_margin_bottom = 22
-	_panel.add_theme_stylebox_override("panel", panel_style)
+	MiniGamePanel.dress(_panel, ShopStyle.panel_box(_style, panel_style), _style)
 
-	_title.add_theme_color_override("font_color", UITheme.MAGENTA)
+	_title.add_theme_color_override("font_color", _style.accent_words(UITheme.MAGENTA))
+	StyleFiles.give_heading_font(_title, _style)
 	_title.add_theme_font_size_override("font_size", 30)
 	_title.uppercase = true
 
@@ -681,59 +671,47 @@ func _apply_theme() -> void:
 	coin_style.content_margin_right = 14
 	coin_style.content_margin_top = 6
 	coin_style.content_margin_bottom = 6
-	_coin_badge.add_theme_stylebox_override("panel", coin_style)
+	_coin_badge.add_theme_stylebox_override("panel", ShopStyle.coin_badge_box(_style, coin_style))
 	# Shrink-center like the MAP button (_add_map_button) instead of filling the header row: the
 	# row is as tall as the 30 px Title, so a FILL badge stretched to that height and read as
 	# bigger than the button beside it. Their content heights already match to within a pixel.
 	_coin_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_coin_lbl.add_theme_color_override("font_color", UITheme.COIN)
+	_coin_lbl.add_theme_color_override("font_color", _on_deep(UITheme.COIN))
 	_coin_lbl.add_theme_font_size_override("font_size", 18)
 
-	_subtitle.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	_subtitle.add_theme_color_override("font_color", _style.quiet_words(UITheme.DARK_TEXT))
 	_subtitle.add_theme_font_size_override("font_size", 12)
 	_subtitle.uppercase = true
 
-	_style_button(_continue, UITheme.AMBER)
+	ShopStyle.style_button(_continue, UITheme.AMBER, _style.accent, _style, false)
 
 
 # ── The journey's style ──────────────────────────────────────────────────────
 
 
-# Whether the journey brings a look of its own. Without one, nothing here is any different from before styles.
-func _is_styled() -> bool:
-	return JourneyStyle.brings_a_look(journey_style)
-
-
-# The style a shop arranged on its backdrop is drawn in: the journey's, or null when it brings no look of its own.
+# The style a shop arranged on its backdrop is drawn in.
 func _arranged_style() -> MiniGameStyle:
-	return _style if _is_styled() else null
+	return _style
 
 
-# Lays the journey's style over the app's own look, which _apply_theme has just given everything.
-func _apply_journey_style() -> void:
-	MiniGamePanel.dress(_panel, ShopStyle.panel_box(_style), _style)
-	_title.add_theme_color_override("font_color", _style.text_colour(_style.accent))
-	_subtitle.add_theme_color_override("font_color", _style.text_dim)
-	_coin_badge.add_theme_stylebox_override("panel", ShopStyle.coin_badge_box(_style))
-	_coin_lbl.add_theme_color_override("font_color", _on_deep(UITheme.COIN))
-	MiniGamePanel.style_button(_continue, _style.accent, _style)
-
-
-# A decorative colour for words on a card: the style's `styled` made readable on its surface, or `plain`, the
-# colour the shop has always used there.
+# A decorative colour for words on a card: the style's `styled` made readable on its surface, or in the app's own
+# look `plain`, the colour the shop has always used there.
 func _on_card(styled: Color, plain: Color) -> Color:
-	return _style.text_colour(styled) if _is_styled() else plain
+	return _style.apps_own_or(plain, _style.text_colour(styled))
 
 
 # A colour that means something (coins, owned, insufficient, success), where it sits on a button, the coin badge or
 # the banner: the colour mode's, made readable on the style's deep surface.
 func _on_deep(colour: Color) -> Color:
-	return ShopStyle.on_deep(colour, _style) if _is_styled() else colour
+	return ShopStyle.on_deep(colour, _style)
 
 
 func _card_stylebox(owned: bool) -> StyleBoxFlat:
-	if _is_styled():
-		return ShopStyle.card_box(_style, owned)
+	return ShopStyle.card_box(_style, owned, _plain_card_box(owned))
+
+
+# An item's card in the app's own look.
+func _plain_card_box(owned: bool) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.CARD_BG_DIM if owned else UITheme.CARD_BG
 	s.border_color = UITheme.TOXIC_GREEN if owned else UITheme.PURPLE_MID
@@ -746,8 +724,3 @@ func _card_stylebox(owned: bool) -> StyleBoxFlat:
 	s.content_margin_top = 0
 	s.content_margin_bottom = 0
 	return s
-
-
-# Thin delegate to UITheme — the canonical styling lives there (incl. the disabled state).
-func _style_button(btn: Button, accent: Color) -> void:
-	UITheme.style_button_subtle(btn, accent)

@@ -64,7 +64,7 @@ func _ready() -> void:
 	_style = JourneyStyle.for_screen(journey_style)
 	_apply_layout()
 	_apply_base_theme()
-	if _is_styled():
+	if ForkStyle.has_a_header_panel(_style):
 		_put_title_on_a_header_panel()
 	_audio = AudioStreamPlayer.new()
 	_audio.bus = "Master"
@@ -186,12 +186,12 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card.clip_contents = true
 
-	if _is_styled():
+	if ForkStyle.cuts_a_card_to_its_frame(_style):
 		_cut_card_to_the_frame(card)
 
 	# Layer 1 — solid bg (always present; shows through when no image)
 	var bg: ColorRect = ColorRect.new()
-	bg.color = _style.surface_card if _is_styled() else Color(0.055, 0.008, 0.086, 1.0)
+	bg.color = ForkStyle.card_ground(_style)
 	_fill(bg)
 	card.add_child(bg)
 
@@ -209,11 +209,8 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 			img_ctl.queue_free()  # falls through to the solid bg layer beneath
 
 	# Layer 3 — gradient: transparent at top, dark at bottom (always, for readability)
-	var grad: Gradient = Gradient.new()
-	grad.set_color(0, Color(0.0, 0.0, 0.0, 0.0))
-	grad.set_color(1, Color(0.0, 0.0, 0.0, 0.90))
 	var grad_tex: GradientTexture2D = GradientTexture2D.new()
-	grad_tex.gradient = ForkStyle.card_fade(_style) if _is_styled() else grad
+	grad_tex.gradient = ForkStyle.card_fade(_style)
 	grad_tex.fill_from = Vector2(0.0, 0.0)
 	grad_tex.fill_to = Vector2(0.0, 1.0)
 	var grad_rect: TextureRect = TextureRect.new()
@@ -224,16 +221,8 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 
 	# Layer 4 — border (transparent fill, just the outline on top of everything)
 	var border: Panel = Panel.new()
-	var border_style: StyleBoxFlat = StyleBoxFlat.new()
-	border_style.bg_color = Color(0, 0, 0, 0)
-	border_style.border_color = UITheme.PURPLE_MID
-	border_style.border_width_left = 1
-	border_style.border_width_right = 1
-	border_style.border_width_top = 1
-	border_style.border_width_bottom = 1
-	border.add_theme_stylebox_override("panel", border_style)
-	if _is_styled():
-		border.add_theme_stylebox_override("panel", ForkStyle.card_frame_box(_style))
+	border.add_theme_stylebox_override("panel", ForkStyle.card_frame_box(_style))
+	if MiniGamePanel.has_drawn_frame(_style.frame):
 		border.draw.connect(func() -> void: MiniGamePanel.draw_frame(border, _style))
 	_fill(border)
 	card.add_child(border)
@@ -266,6 +255,7 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_lbl.add_theme_color_override("font_color", _name_colour())
 	name_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(22))
+	_give_heading_font(name_lbl)
 	col.add_child(name_lbl)
 
 	var desc: String = path_data.get("description", "")
@@ -334,10 +324,7 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 		btn.disabled = true
 	else:
 		btn.text = "> CHOOSE"
-	if _is_styled():
-		ForkStyle.style_choose_button(btn, _style)
-	else:
-		_style_button(btn, UITheme.PURPLE_BRIGHT)
+	ForkStyle.style_choose_button(btn, _style)
 	btn.pressed.connect(_on_path_chosen.bind(index))
 	col.add_child(btn)
 	_choose_buttons.append(btn)
@@ -430,6 +417,7 @@ func _make_list_row(index: int, path_data: Dictionary) -> Button:
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.add_theme_color_override("font_color", _name_colour())
 	name_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(17))
+	_give_heading_font(name_lbl)
 	words.add_child(name_lbl)
 	var detail: String = _row_detail_text(index, path_data)
 	if detail != "":
@@ -453,30 +441,7 @@ func _make_list_row(index: int, path_data: Dictionary) -> Button:
 # A row reads as selected by a tinted fill and a brighter edge, rather than the solid fill of a pressed button, so its
 # text stays readable.
 func _style_list_row(row: Button) -> void:
-	if _is_styled():
-		ForkStyle.style_list_row(row, _style)
-		return
-	var idle: StyleBoxFlat = StyleBoxFlat.new()
-	idle.bg_color = Color(UITheme.PURPLE_BRIGHT, 0.08)
-	idle.border_color = Color(UITheme.PURPLE_MID, 0.8)
-	idle.set_border_width_all(1)
-	idle.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	var hover: StyleBoxFlat = idle.duplicate()
-	hover.bg_color = Color(UITheme.PURPLE_BRIGHT, 0.18)
-	var selected: StyleBoxFlat = idle.duplicate()
-	selected.bg_color = Color(UITheme.PURPLE_BRIGHT, 0.3)
-	selected.border_color = UITheme.PURPLE_BRIGHT
-	selected.set_border_width_all(2)
-	var focus: StyleBoxFlat = StyleBoxFlat.new()
-	focus.draw_center = false
-	focus.border_color = UITheme.WHITE_SOFT
-	focus.set_border_width_all(1)
-	focus.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	row.add_theme_stylebox_override("normal", idle)
-	row.add_theme_stylebox_override("hover", hover)
-	row.add_theme_stylebox_override("pressed", selected)
-	row.add_theme_stylebox_override("hover_pressed", selected)
-	row.add_theme_stylebox_override("focus", focus)
+	ForkStyle.style_list_row(row, _style)
 
 
 # The row's line under the name: its round count, then what it costs or needs, as its card shows them.
@@ -870,10 +835,7 @@ func _add_map_button() -> void:
 	btn.text = "◇ MAP"
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.tooltip_text = "View the journey map (M)"
-	if _is_styled():
-		MiniGamePanel.style_button(btn, _style.second, _style)
-	else:
-		_style_button(btn, UITheme.PURPLE_BRIGHT)
+	ForkStyle.style_map_button(btn, _style)
 	btn.anchor_left = 1.0
 	btn.anchor_right = 1.0
 	btn.offset_left = -132
@@ -928,14 +890,9 @@ func _apply_base_theme() -> void:
 # ── The journey's style ──────────────────────────────────────────────────────
 
 
-# Whether the journey brings a look of its own. Without one, nothing here is any different from before styles.
-func _is_styled() -> bool:
-	return JourneyStyle.brings_a_look(journey_style)
-
-
-# The style a fork arranged on its backdrop is drawn in: the journey's, or null when it brings no look of its own.
+# The style a fork arranged on its backdrop is drawn in.
 func _arranged_style() -> MiniGameStyle:
-	return _style if _is_styled() else null
+	return _style
 
 
 # The title and the line under it, moved onto a panel in the style's frame at the top of the box, so they can be
@@ -945,8 +902,8 @@ func _put_title_on_a_header_panel() -> void:
 	header.custom_minimum_size.x = ForkStyle.HEADER_WIDTH
 	header.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	header.add_theme_stylebox_override("panel", ForkStyle.header_box(_style))
-	if MiniGamePanel.has_drawn_frame(_style.frame):
-		header.draw.connect(func() -> void: MiniGamePanel.draw_frame(header, _style))
+	if MiniGamePanel.draws_over_its_box(_style):
+		header.draw.connect(func() -> void: MiniGamePanel.draw_over_box(header, _style))
 	var words: VBoxContainer = VBoxContainer.new()
 	words.add_theme_constant_override("separation", 6)
 	header.add_child(words)
@@ -956,6 +913,7 @@ func _put_title_on_a_header_panel() -> void:
 		_center_box.remove_child(label)
 		words.add_child(label)
 	_fork_title.add_theme_color_override("font_color", ForkStyle.title_colour(_style))
+	StyleFiles.give_heading_font(_fork_title, _style)
 	_fork_sub.add_theme_color_override("font_color", _style.text_dim)
 
 
@@ -967,31 +925,32 @@ func _cut_card_to_the_frame(card: Control) -> void:
 	card.draw.connect(func() -> void: card.draw_style_box(shape, Rect2(Vector2.ZERO, card.size)))
 
 
-# The colours of the words on a card or a row: the style's on its surface, or the ones the fork has always had.
+# A choice's name is a heading, so under a style it takes the style's typeface where there is one.
+func _give_heading_font(label: Label) -> void:
+	StyleFiles.give_heading_font(label, _style)
+
+
+# The colours of the words on a card or a row: the style's on its surface. Where the app's own look has a shade
+# of its own for one, it is named here.
 func _name_colour() -> Color:
-	return _style.text if _is_styled() else UITheme.WHITE_SOFT
+	return _style.text
 
 
 func _quiet_colour() -> Color:
-	return _style.text_dim if _is_styled() else UITheme.DARK_TEXT
+	return _style.quiet_words(UITheme.DARK_TEXT)
 
 
 # The round count, and a row's line of detail.
 func _tag_colour() -> Color:
-	return _style.text_colour(_style.second) if _is_styled() else UITheme.PURPLE_BRIGHT
+	return _style.second_words(UITheme.PURPLE_BRIGHT)
 
 
 # What a conditional path needs.
 func _requirement_colour() -> Color:
-	return _style.text_colour(_style.accent) if _is_styled() else UITheme.CYAN
+	return _style.accent_words(UITheme.CYAN)
 
 
 # A colour that means something (free, a cost, can't afford): the colour mode's, made readable on the style's
 # surface.
 func _meaning_colour(colour: Color) -> Color:
-	return _style.text_colour(colour) if _is_styled() else colour
-
-
-# Thin delegate to UITheme — the canonical styling lives there.
-func _style_button(btn: Button, accent: Color) -> void:
-	UITheme.style_button_subtle(btn, accent, 14, 10, 14)
+	return _style.meaning_words(colour)

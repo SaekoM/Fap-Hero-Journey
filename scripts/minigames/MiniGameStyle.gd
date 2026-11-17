@@ -2,15 +2,18 @@ class_name MiniGameStyle
 extends RefCounted
 
 # How a journey looks and sounds: five independent parts (palette, material, panel frame, particles and sound set).
-# A journey picks one style, a rendition may have its own, and a mini-game may override it. A preset names all five
+# A journey picks one style, a rendition may have its own, and a place may have a look of its own. A preset names all five
 # parts; CUSTOM lets the author pick each, and its palette may be four colours of the author's own.
 # MINIGAMES_DESIGN.md → "Journey style".
 #
 # A stored style is {} or {preset} or {preset: "custom", palette, material, frame, particles, sounds}, with
-# `colours` {surface, edge, accent, glow} as well when the palette is the author's own:
+# `colours` {surface, edge, accent, glow} as well when the palette is the author's own. Any of them may also carry
+# the author's own files: `font` (a typeface for headings), `picture` {path, fit, strength} (behind every panel)
+# and `own_sounds` {slot: path} (recordings in place of the app's sounds):
 #   on a journey ("Style"), {} means the app's own style, which is how everything looked before styles;
 #   on a rendition ("Style"), {} means its parent's style;
-#   on a game ("style"), {} means the journey's style.
+#   on a place ("Style"), {} means the journey's style; a place's style is a look only, and carries no files.
+# A mini-game has no style of its own: it takes the style of the place its node is in, or the journey's.
 #
 # A style never carries meaning. Good, bad and warning colours stay the player's colour mode's, so a style can't undo
 # a colour-blind palette, and HIGH CONTRAST replaces a style's surfaces and edges as well.
@@ -114,6 +117,55 @@ const OWN_EDGE_DARKER: float = 0.3
 # Ink for a light surface: the surface itself, taken most of the way to black.
 const OWN_INK: float = 0.85
 const OWN_INK_DIM: float = 0.6
+
+# The author's own files a style may carry. They are files like a mini-game's pictures: the save, the loader, a
+# rendition, the package export and the pre-save check all carry them (file_paths, with_file_paths).
+const FONT_KEY: String = "font"
+const FONT_EXTENSIONS: Array[String] = ["ttf", "otf"]
+
+const PICTURE_KEY: String = "picture"
+const PICTURE_FIT_TILE: String = "tile"
+const PICTURE_FIT_STRETCH: String = "stretch"
+const PICTURE_FITS: Array[String] = [PICTURE_FIT_STRETCH, PICTURE_FIT_TILE]
+const PICTURE_FIT_NAMES: Dictionary = {
+	PICTURE_FIT_STRETCH: "Stretched to fill",
+	PICTURE_FIT_TILE: "Tiled",
+}
+# How much of the picture shows through the surface colour, 0-1. Low by default, so words stay readable.
+const DEFAULT_PICTURE_STRENGTH: float = 0.25
+
+# Named "own_sounds" because "sounds" is already the part that picks a voice for the app's built-in sounds.
+const OWN_SOUNDS_KEY: String = "own_sounds"
+const SOUND_CLICK: String = "click"
+const SOUND_HOVER: String = "hover"
+const SOUND_STORY_LINE: String = "story_line"
+const SOUND_CONFIRM: String = "confirm"
+const SOUND_BACK: String = "back"
+const SOUND_WIN: String = "win"
+const SOUND_LOSE: String = "lose"
+const SOUND_TICK: String = "tick"
+const SOUND_SLOTS: Array[String] = [
+	SOUND_CLICK,
+	SOUND_HOVER,
+	SOUND_STORY_LINE,
+	SOUND_CONFIRM,
+	SOUND_BACK,
+	SOUND_WIN,
+	SOUND_LOSE,
+	SOUND_TICK,
+]
+const SOUND_SLOT_NAMES: Dictionary = {
+	SOUND_CLICK: "CLICK",
+	SOUND_HOVER: "HOVER",
+	SOUND_STORY_LINE: "STORY LINE",
+	SOUND_CONFIRM: "CONFIRM",
+	SOUND_BACK: "BACK",
+	SOUND_WIN: "WIN",
+	SOUND_LOSE: "LOSE",
+	SOUND_TICK: "TICK",
+}
+const SOUND_EXTENSIONS: Array[String] = ["wav", "ogg", "mp3"]
+const LONGEST_OWN_SOUND_SECS: float = 5.0
 
 # A colour that sits this close in hue to one that means something, while this vivid, is easy to mistake for it.
 const MEANING_HUE_WINDOW: float = 0.055
@@ -350,6 +402,18 @@ var glow: Color  # bursts, light and celebration
 var text: Color  # words on the surface
 var text_dim: Color  # hints and quieter words
 
+# Whether this is the app's own look: a journey with no style, one that picked the app's own outright, or any
+# journey for a player with journey styles off. A screen always draws through its style's rules (ForkStyle,
+# HudStyle and the rest), and those give the app's own look exactly what it has always had.
+var is_apps_own: bool = true
+
+# The author's own files, each "" or empty when the style has none (StyleFiles loads them).
+var font_path: String = ""  # a typeface for headings
+var picture_path: String = ""  # a picture behind every panel
+var picture_fit: String = PICTURE_FIT_STRETCH
+var picture_strength: float = DEFAULT_PICTURE_STRENGTH
+var own_sound_paths: Dictionary = {}  # slot -> path
+
 
 # A stored style made safe to use: {} when `raw` names no style, otherwise its preset, plus all five parts for a
 # custom one, and its four colours when its palette is the author's own. An unknown preset is no style, and a
@@ -359,7 +423,7 @@ static func normalize(raw: Variant) -> Dictionary:
 		return {}
 	var preset: String = str((raw as Dictionary).get("preset", ""))
 	if preset in PRESETS:
-		return {"preset": preset}
+		return with_files_of({"preset": preset}, raw as Dictionary)
 	if preset != PRESET_CUSTOM:
 		return {}
 	var style: Dictionary = {"preset": PRESET_CUSTOM}
@@ -368,7 +432,89 @@ static func normalize(raw: Variant) -> Dictionary:
 		style[part] = choice if choice in PART_CHOICES[part] else PRESET_PARTS[PRESET_APP][part]
 	if style[PART_PALETTE] == PALETTE_OWN:
 		style[COLOURS_KEY] = normalize_own_colours((raw as Dictionary).get(COLOURS_KEY, {}))
-	return style
+	return with_files_of(style, raw as Dictionary)
+
+
+# ── The author's own files ───────────────────────────────────────────────────
+
+
+# `style` carrying the files `source` carries, made safe to use, and none of its own. A file that isn't named is
+# simply not there: only what is set is kept, so a style with no files stores exactly what it always did.
+static func with_files_of(style: Dictionary, source: Dictionary) -> Dictionary:
+	var out: Dictionary = style.duplicate()
+	for key: String in [FONT_KEY, PICTURE_KEY, OWN_SOUNDS_KEY]:
+		out.erase(key)
+	var font: String = str(source.get(FONT_KEY, "")).strip_edges()
+	if font != "":
+		out[FONT_KEY] = font
+	var picture: Dictionary = normalize_picture(source.get(PICTURE_KEY, {}))
+	if not picture.is_empty():
+		out[PICTURE_KEY] = picture
+	var own_sounds: Dictionary = normalize_own_sounds(source.get(OWN_SOUNDS_KEY, {}))
+	if not own_sounds.is_empty():
+		out[OWN_SOUNDS_KEY] = own_sounds
+	return out
+
+
+# A stored panel picture made safe to use: {} without a path, else {path, fit, strength}.
+static func normalize_picture(raw: Variant) -> Dictionary:
+	if not raw is Dictionary:
+		return {}
+	var path: String = str((raw as Dictionary).get("path", "")).strip_edges()
+	if path == "":
+		return {}
+	var fit: String = str((raw as Dictionary).get("fit", ""))
+	return {
+		"path": path,
+		"fit": fit if fit in PICTURE_FITS else PICTURE_FIT_STRETCH,
+		"strength":
+		clampf(float((raw as Dictionary).get("strength", DEFAULT_PICTURE_STRENGTH)), 0.0, 1.0),
+	}
+
+
+# Stored own sounds made safe to use: {slot: path} for the slots there are, each with a path.
+static func normalize_own_sounds(raw: Variant) -> Dictionary:
+	var sounds: Dictionary = {}
+	if not raw is Dictionary:
+		return sounds
+	for slot: String in SOUND_SLOTS:
+		var path: String = str((raw as Dictionary).get(slot, "")).strip_edges()
+		if path != "":
+			sounds[slot] = path
+	return sounds
+
+
+# Every file a stored style names: its typeface, its panel picture and its own sounds.
+static func file_paths(style: Dictionary) -> Array[String]:
+	var normal: Dictionary = normalize(style)
+	var paths: Array[String] = []
+	if normal.has(FONT_KEY):
+		paths.append(str(normal[FONT_KEY]))
+	if normal.has(PICTURE_KEY):
+		paths.append(str(normal[PICTURE_KEY]["path"]))
+	for slot: String in normal.get(OWN_SOUNDS_KEY, {}):
+		paths.append(str(normal[OWN_SOUNDS_KEY][slot]))
+	return paths
+
+
+# `style` with each file's path replaced by what `new_path` gives for it: how a save makes them journey-relative
+# and a load makes them absolute again. A file `new_path` gives "" for is dropped.
+static func with_file_paths(style: Dictionary, new_path: Callable) -> Dictionary:
+	var normal: Dictionary = normalize(style)
+	if normal.is_empty():
+		return normal
+	var moved: Dictionary = {}
+	if normal.has(FONT_KEY):
+		moved[FONT_KEY] = str(new_path.call(str(normal[FONT_KEY])))
+	if normal.has(PICTURE_KEY):
+		var picture: Dictionary = (normal[PICTURE_KEY] as Dictionary).duplicate()
+		picture["path"] = str(new_path.call(str(picture["path"])))
+		moved[PICTURE_KEY] = picture
+	var own_sounds: Dictionary = {}
+	for slot: String in normal.get(OWN_SOUNDS_KEY, {}):
+		own_sounds[slot] = str(new_path.call(str(normal[OWN_SOUNDS_KEY][slot])))
+	moved[OWN_SOUNDS_KEY] = own_sounds
+	return with_files_of(normal, moved)
 
 
 # An author's four colours made safe to use, each as "#rrggbb". One that is missing or unreadable takes its default.
@@ -423,10 +569,10 @@ static func summary(style: Dictionary) -> String:
 	return "Custom: " + ", ".join(made_of)
 
 
-# The stored style a game plays with: its own if it has one, otherwise the journey's.
-static func chosen_for(journey_style: Dictionary, definition: Dictionary) -> Dictionary:
-	var own: Dictionary = normalize(definition.get("style", {}))
-	return own if not own.is_empty() else normalize(journey_style)
+# `style` without any files: what a place may have. Its typeface, panel picture and sounds are the journey's.
+static func look_only(style: Variant) -> Dictionary:
+	var normal: Dictionary = normalize(style)
+	return normal if normal.is_empty() else with_files_of(normal, {})
 
 
 # The style `definition` draws and sounds with in a journey whose style is `journey_style`, for a player on
@@ -434,8 +580,11 @@ static func chosen_for(journey_style: Dictionary, definition: Dictionary) -> Dic
 static func resolve(
 	journey_style: Dictionary, definition: Dictionary, colour_mode: String
 ) -> MiniGameStyle:
-	var parts: Dictionary = parts_of(chosen_for(journey_style, definition))
+	var chosen: Dictionary = normalize(journey_style)
+	var parts: Dictionary = parts_of(chosen)
 	var style: MiniGameStyle = MiniGameStyle.new()
+	style.is_apps_own = not is_a_look(chosen)
+	style._take_files(chosen)
 	style.palette = parts[PART_PALETTE]
 	style.material = parts[PART_MATERIAL]
 	style.frame = parts[PART_FRAME]
@@ -470,7 +619,27 @@ static func resolve(
 		style.edge_light = HIGH_CONTRAST_EDGE
 		style.text = UITheme.WHITE_SOFT
 		style.text_dim = UITheme.TEXT_HINT
+		# A picture behind the words is exactly what HIGH CONTRAST is there to take away.
+		style.picture_path = ""
 	return style
+
+
+# Takes the author's own files from `chosen`, the stored style in effect.
+func _take_files(chosen: Dictionary) -> void:
+	font_path = str(chosen.get(FONT_KEY, ""))
+	var picture: Dictionary = chosen.get(PICTURE_KEY, {})
+	if not picture.is_empty():
+		picture_path = str(picture["path"])
+		picture_fit = str(picture["fit"])
+		picture_strength = float(picture["strength"])
+	own_sound_paths = (chosen.get(OWN_SOUNDS_KEY, {}) as Dictionary).duplicate()
+
+
+# Whether the stored `style` gives a look other than the app's own. A rendition that picks the app's own over a
+# styled parent counts as without one.
+static func is_a_look(style: Variant) -> bool:
+	var normal: Dictionary = normalize(style)
+	return not normal.is_empty() and normal["preset"] != PRESET_APP
 
 
 # The style a game has in a journey with no style of its own: how games looked before styles.
@@ -490,6 +659,38 @@ func text_colour(colour: Color) -> Color:
 	if not is_light():
 		return UITheme.readable(colour, _opaque_surface())
 	return _darkened(colour, UITheme.MIN_TEXT_CONTRAST)
+
+
+# ── Colours on a screen of the journey ───────────────────────────────────────
+# The app's own look has several quiet shades and several accents where a style has one of each. So a screen
+# names the app's, and under a style gets the style's. These are the only places a screen's colour differs
+# between the two.
+
+
+# `apps_own` in the app's own look, `styled` under a style.
+func apps_own_or(apps_own: Color, styled: Color) -> Color:
+	return apps_own if is_apps_own else styled
+
+
+# Quieter words: a hint, a line of detail.
+func quiet_words(apps_own: Color) -> Color:
+	return apps_own_or(apps_own, text_dim)
+
+
+# Words in the accent.
+func accent_words(apps_own: Color) -> Color:
+	return apps_own if is_apps_own else text_colour(accent)
+
+
+# Words in the lesser accent.
+func second_words(apps_own: Color) -> Color:
+	return apps_own if is_apps_own else text_colour(second)
+
+
+# Words in a colour that means something (a gain, a cost, danger): the colour mode's, made readable on a style's
+# surface.
+func meaning_words(colour: Color) -> Color:
+	return colour if is_apps_own else text_colour(colour)
 
 
 # `colour` for a drawn mark on the surface (a ring, a tick, a cross). Left alone on a dark surface, where every

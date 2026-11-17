@@ -136,6 +136,23 @@ static func style_over(style_below: Dictionary, delta: Dictionary) -> Dictionary
 	return own if not own.is_empty() else style_below
 
 
+# Records, in `part_styles` (node id -> style), the style of every node a rendition has just added: the nodes in
+# `nodes_now` that weren't in `nodes_below`. `part_style` is that rendition's style, or the style it carries on.
+# A node whose part looks like the base is not recorded: it simply takes the journey's style.
+static func note_part_style(
+	part_styles: Dictionary,
+	nodes_now: Dictionary,
+	nodes_below: Dictionary,
+	part_style: Dictionary,
+	base_style: Dictionary
+) -> void:
+	if part_style == base_style:
+		return
+	for node_id: Variant in nodes_now:
+		if not nodes_below.has(node_id):
+			part_styles[str(node_id)] = part_style
+
+
 # Resolves a parsed delta's relative media paths to absolute, against the RENDITION's OWN base folder —
 # its new nodes' media, any anchor-edge (fork choice) images, the slot-fill script/video paths, and its
 # own settings' backgrounds / music and characters' portraits. This is the per-origin half of the
@@ -185,6 +202,11 @@ static func resolve_delta_paths(delta: Dictionary, base: String) -> void:
 						channels[channel] = _resolved_media(str(channels[channel]), base)
 	delta["minigames"] = MiniGameLibrary.library_with_image_paths(
 		delta.get("minigames", []), func(path: String) -> String: return _resolved_media(path, base)
+	)
+	# The rendition's own style keeps its files in the rendition's folder.
+	delta["journey_style"] = MiniGameStyle.with_file_paths(
+		delta.get("journey_style", {}),
+		func(path: String) -> String: return _resolved_media(path, base)
 	)
 	for fill: Variant in delta.get("item_images", []):
 		if fill is Dictionary:

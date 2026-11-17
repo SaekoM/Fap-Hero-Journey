@@ -29,6 +29,9 @@ const VARIANT_PICK_NAME: String = "VariantPick"
 const MAX_ZOOM: float = 3.0
 const ZOOM_STEP: float = 0.05
 
+# Set before setup(): the journey's style, which a place with no look of its own is shown in.
+var journey_style: Dictionary = {}
+
 var _setting: Dictionary = {}
 var _selected: int = 0
 # A just-added setting is only kept if it leaves with a name (BuilderSidePanel drops it otherwise), so
@@ -345,6 +348,9 @@ func _build_side() -> Control:
 	_options_col.add_theme_constant_override("separation", 6)
 	content.add_child(_options_col)
 
+	content.add_child(HSeparator.new())
+	content.add_child(_build_look())
+
 	side.add_child(HSeparator.new())
 	var done: Button = Button.new()
 	done.text = "DONE"
@@ -352,6 +358,36 @@ func _build_side() -> Control:
 	done.pressed.connect(_request_close)
 	side.add_child(done)
 	return side
+
+
+# The place's own look: a style for every storyboard, fork, shop, checkpoint and mini-game whose node is in this
+# place. Left on the journey's style it stores none. It is a look only: the typeface, the panel picture and the
+# sounds are always the journey's.
+func _build_look() -> Control:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	var heading: Label = _label("LOOK  (every screen in this place)")
+	heading.mouse_filter = Control.MOUSE_FILTER_PASS
+	heading.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			(
+				"A style of this place's own, in place of the journey's, for every storyboard, fork, shop, "
+				+ "checkpoint and mini-game whose node is set in it. The typeface, panel picture and sounds stay "
+				+ "the journey's."
+			)
+		)
+	)
+	column.add_child(heading)
+	var picker: MiniGameStylePicker = MiniGameStylePicker.new()
+	column.add_child(picker)
+	picker.setup(_setting.get("style", {}), "The journey's style", journey_style)
+	picker.changed.connect(_on_look_changed)
+	return column
+
+
+func _on_look_changed(style: Dictionary) -> void:
+	_setting["style"] = MiniGameStyle.look_only(style)
 
 
 # ── The selected variant's own fields ───────────────────────────────────────

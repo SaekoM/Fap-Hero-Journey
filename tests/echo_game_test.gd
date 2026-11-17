@@ -339,3 +339,14 @@ func test_the_music_is_low_for_a_round_and_back_once_it_is_scored() -> void:
 	for time_ms: int in THREE_BEATS:
 		view._tap_at(time_ms)
 	assert_bool(view._music_is_low).is_false()
+
+
+# A WiFi Handy gets a rhythm a moment after it was asked for, so it starts that far in, level with the screen.
+func test_a_late_script_starts_where_the_screen_has_got_to() -> void:
+	var points: Array = HandyPoints.notes([800, 1200])
+	assert_int(HandyPoints.catch_up_ms(points, 0)).is_equal(0)
+	assert_int(HandyPoints.catch_up_ms(points, 250)).is_equal(250)
+	# Never before its start, nor past its end.
+	assert_int(HandyPoints.catch_up_ms(points, -40)).is_equal(0)
+	assert_int(HandyPoints.catch_up_ms(points, 9000)).is_equal(1200)
+	assert_int(HandyPoints.catch_up_ms([], 250)).is_equal(0)

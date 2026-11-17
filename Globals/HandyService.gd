@@ -482,7 +482,7 @@ func start_filler_notes(points: Array) -> void:
 	if not _can_fill():
 		return
 	_filler_active = true
-	_queue_filler_script(_notes_script.bind(points))
+	_queue_filler_script(_notes_script.bind(points, Time.get_ticks_msec()))
 
 
 ## Ends the stroke by gliding from wherever it is to the middle. With no stroke playing yet there's nothing to
@@ -601,11 +601,14 @@ func _walk_script(fastest_ms: int, slowest_ms: int, slowdown_ms: int) -> Diction
 	}
 
 
-func _notes_script(points: Array) -> Dictionary:
+# A rhythm asked for at `asked_ms`. It is built at the moment it is sent, which is later by the device's set-up
+# round trip, so it starts that far in: the device joins the rhythm where the screen has got to, rather than
+# playing the whole of it late.
+func _notes_script(points: Array, asked_ms: int) -> Dictionary:
 	return {
 		"points": points,
 		"loop": false,
-		"start_time": 0,
+		"start_time": HandyPoints.catch_up_ms(points, Time.get_ticks_msec() - asked_ms),
 	}
 
 

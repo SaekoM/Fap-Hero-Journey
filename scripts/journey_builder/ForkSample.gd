@@ -84,7 +84,7 @@ func _make_header() -> Control:
 	header.custom_minimum_size.x = HEADER_WIDTH
 	header.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	header.add_theme_stylebox_override("panel", ForkStyle.header_box(_style))
-	header.draw.connect(func() -> void: MiniGamePanel.draw_frame(header, _style))
+	header.draw.connect(func() -> void: MiniGamePanel.draw_over_box(header, _style))
 	header.add_child(words)
 	return header
 

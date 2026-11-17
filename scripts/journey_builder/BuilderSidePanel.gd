@@ -1797,7 +1797,7 @@ func _make_arrange_button(node: Dictionary, elements_source: Callable) -> Contro
 	button.pressed.connect(
 		func() -> void:
 			var editor: NodeLayoutEditor = NodeLayoutEditor.new()
-			editor.journey_style = _arrangement_style()
+			editor.journey_style = _arrangement_style(node)
 			_owner.add_child(editor)
 			# Asked for HERE, not when the button was built. A shop's slot count follows its item list,
 			# and a fork's choices follow its edges — both can change while this panel is up, and a list
@@ -1823,11 +1823,14 @@ func _make_arrange_button(node: Dictionary, elements_source: Callable) -> Contro
 
 # The backdrop a node will actually show, resolved against the BUILDER's settings library rather than
 # GameState's — the journey being edited is not the one loaded for play.
-# The style the arrangement editor draws its boxes in: the journey's, as the builder holds it now, or null when it
-# brings no look of its own. A player's JOURNEY STYLES switch has no say here: this is the creator's view.
-func _arrangement_style() -> MiniGameStyle:
-	var stored: Dictionary = _owner.journey_style_in_effect()
-	return JourneyStyle.for_screen(stored) if JourneyStyle.brings_a_look(stored) else null
+# The style the arrangement editor draws `node`'s boxes in: the look of the place the node is in, or the journey's,
+# as the builder holds them now; null when that brings no look of its own. A player's JOURNEY STYLES switch has no
+# say here: this is the creator's view.
+func _arrangement_style(node: Dictionary) -> MiniGameStyle:
+	var stored: Dictionary = JourneyStyle.at_place(
+		_owner.journey_style_in_effect(), _owner._journey_settings, node, true
+	)
+	return JourneyStyle.for_screen(stored)
 
 
 func _builder_background_view(node: Dictionary) -> Dictionary:
@@ -2349,6 +2352,7 @@ func _open_setting_editor_modal(setting_idx: int, is_new: bool = false) -> void:
 		return
 	var setting: Dictionary = _owner._journey_settings[setting_idx]
 	var editor: SettingEditor = SettingEditor.new()
+	editor.journey_style = _owner.journey_style_in_effect()
 	_owner.add_child(editor)
 	editor.setup(setting, is_new)
 	editor.closed.connect(func() -> void: _close_setting_editor(setting_idx, setting, is_new))

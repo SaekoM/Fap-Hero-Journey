@@ -24,8 +24,21 @@ func _storyboard(journey_style: Dictionary) -> StoryboardScreen:
 
 
 func test_only_a_styled_bar_floats() -> void:
-	assert_int(StoryboardStyle.bar_margin(false)).is_equal(0)
-	assert_int(StoryboardStyle.bar_margin(true)).is_equal(StoryboardStyle.FLOATING_MARGIN)
+	assert_int(StoryboardStyle.bar_margin(_style_of({}))).is_equal(0)
+	assert_int(StoryboardStyle.bar_margin(_style_of(GOTHIC))).is_equal(
+		StoryboardStyle.FLOATING_MARGIN
+	)
+
+
+# The app's own bar is the docked one it has always been: a line across its top and no other edge.
+func test_the_apps_own_bar_is_docked_with_a_line_across_its_top() -> void:
+	var apps_own: MiniGameStyle = _style_of({})
+	var box: StyleBoxFlat = StoryboardStyle.bar_box(apps_own)
+	assert_bool(box.bg_color.is_equal_approx(UITheme.BAR_BG)).is_true()
+	assert_bool(box.border_color.is_equal_approx(UITheme.CYAN)).is_true()
+	assert_int(box.border_width_top).is_equal(StoryboardStyle.APPS_BAR_TOP_LINE)
+	assert_int(box.border_width_left).is_equal(0)
+	assert_bool(StoryboardStyle.speaker_colour(apps_own).is_equal_approx(UITheme.CYAN)).is_true()
 
 
 func test_the_bar_takes_the_styles_surface_and_frame_and_adds_no_margin() -> void:

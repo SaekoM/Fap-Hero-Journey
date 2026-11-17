@@ -17,7 +17,6 @@ func test_a_game_keeps_what_is_not_about_one_particular_game() -> void:
 	definition["accent_color"] = "ff8800"
 	definition["attempts"] = 3
 	definition["retry_cost"] = {"coins": 5}
-	definition["style"] = {"preset": MiniGameStyle.PRESET_STONE}
 	var changed: Dictionary = MiniGameEditor.as_type(definition, ShellGame.KIND)
 	assert_str(changed["kind"]).is_equal(ShellGame.KIND)
 	assert_str(changed["id"]).is_equal(definition["id"])
@@ -26,7 +25,6 @@ func test_a_game_keeps_what_is_not_about_one_particular_game() -> void:
 	assert_str(changed["accent_color"]).is_equal("ff8800")
 	assert_int(changed["attempts"]).is_equal(3)
 	assert_int(changed["retry_cost"]["coins"]).is_equal(5)
-	assert_str(changed["style"]["preset"]).is_equal(MiniGameStyle.PRESET_STONE)
 
 
 func test_the_settings_become_the_new_types_own() -> void:

@@ -48,6 +48,8 @@ func test_meaning_colours_can_be_read_on_every_presets_deep_surface() -> void:
 		UITheme.COIN, UITheme.TOXIC_GREEN, UITheme.DANGER, UITheme.SUCCESS
 	]
 	for preset: String in MiniGameStyle.PRESETS:
+		if preset == MiniGameStyle.PRESET_APP:
+			continue  # the app's own look keeps the colours it has always had
 		var style: MiniGameStyle = _style_of({"preset": preset})
 		for meaning: Color in meanings:
 			var shown: Color = ShopStyle.on_deep(meaning, style)

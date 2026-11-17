@@ -102,7 +102,7 @@ var _loop_predecessors_built: bool = false
 var map_mode: bool = false
 # The journey's style, for the player's map only (MapStyle), or null: the builder's canvas and an exported picture
 # of the map are never given one, and stay the app's. Set before set_graph.
-var journey_look: MiniGameStyle = null
+var journey_look: MiniGameStyle = MiniGameStyle.app_style()
 
 # Pan / zoom state
 var _pan_offset: Vector2 = Vector2(40, 40)
@@ -999,8 +999,6 @@ func _build_graph_node(
 	id: String, node: Dictionary, disp: Dictionary, is_terminal: bool, overlay: Dictionary
 ) -> Control:
 	var ctrl: Control = _make_node(disp, is_terminal)
-	if journey_look != null:
-		MapStyle.recolour_words(ctrl, journey_look)
 	ctrl.position = node.get("pos", Vector2.ZERO)
 	ctrl.set_meta("graph_node_id", id)
 	# player-facing map is read-only; ghosted rendition parent nodes are read-only too (no
@@ -1183,16 +1181,12 @@ func _make_fog_node() -> Control:
 	sb.corner_radius_top_right = 6
 	sb.corner_radius_bottom_left = 6
 	sb.corner_radius_bottom_right = 6
-	panel.add_theme_stylebox_override("panel", sb)
-	if journey_look != null:
-		panel.add_theme_stylebox_override("panel", MapStyle.fog_box(journey_look))
+	panel.add_theme_stylebox_override("panel", MapStyle.fog_box(journey_look, sb))
 	var lbl: Label = Label.new()
 	lbl.text = "?"
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	if journey_look != null:
-		lbl.add_theme_color_override("font_color", journey_look.text_dim)
+	lbl.add_theme_color_override("font_color", journey_look.quiet_words(UITheme.TEXT_HINT))
 	lbl.add_theme_font_size_override("font_size", 28)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(lbl)
@@ -1886,7 +1880,7 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 	# Icon
 	var icon_lbl: Label = Label.new()
 	icon_lbl.text = icon
-	icon_lbl.add_theme_color_override("font_color", accent)
+	icon_lbl.add_theme_color_override("font_color", MapStyle.on_node(accent, journey_look))
 	icon_lbl.add_theme_font_size_override("font_size", 22)
 	icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	icon_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1898,7 +1892,9 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 	if item.get("is_start", false):
 		var start_lbl: Label = Label.new()
 		start_lbl.text = "START"
-		start_lbl.add_theme_color_override("font_color", UITheme.CYAN)
+		start_lbl.add_theme_color_override(
+			"font_color", MapStyle.on_node(UITheme.CYAN, journey_look)
+		)
 		start_lbl.add_theme_font_size_override("font_size", 11)
 		start_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		start_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1909,7 +1905,9 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 	if item.get("is_finish", false):
 		var finish_lbl: Label = Label.new()
 		finish_lbl.text = "🏁 DEFAULT"  # the journey's default aftercare entry
-		finish_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+		finish_lbl.add_theme_color_override(
+			"font_color", MapStyle.on_node(UITheme.MAGENTA, journey_look)
+		)
 		finish_lbl.add_theme_font_size_override("font_size", 11)
 		finish_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		finish_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1925,7 +1923,9 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 
 	var primary_lbl: Label = Label.new()
 	primary_lbl.text = primary
-	primary_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	primary_lbl.add_theme_color_override(
+		"font_color", MapStyle.on_node(journey_look.text, journey_look)
+	)
 	primary_lbl.add_theme_font_size_override("font_size", 13)
 	# Ellipsis rather than a hard clip: a name cut mid-word with no mark reads as the name itself, so an
 	# author cannot tell "Trading with the Comn" from a typo. The panel already stops the mouse in the
@@ -1936,7 +1936,9 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 
 	var secondary_lbl: Label = Label.new()
 	secondary_lbl.text = secondary
-	secondary_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	secondary_lbl.add_theme_color_override(
+		"font_color", MapStyle.on_node(journey_look.quiet_words(UITheme.DARK_TEXT), journey_look)
+	)
 	secondary_lbl.add_theme_font_size_override("font_size", 10)
 	secondary_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	secondary_lbl.uppercase = true
@@ -1953,7 +1955,9 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 		panel.tooltip_text = warning
 		var warn_lbl: Label = Label.new()
 		warn_lbl.text = "⚠"
-		warn_lbl.add_theme_color_override("font_color", UITheme.STATUS_WARNING)
+		warn_lbl.add_theme_color_override(
+			"font_color", MapStyle.on_node(UITheme.STATUS_WARNING, journey_look)
+		)
 		warn_lbl.add_theme_font_size_override("font_size", 18)
 		warn_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		warn_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2038,19 +2042,14 @@ func _marker_badge(glyph: String, tip: String, accent: Color) -> PanelContainer:
 	style.content_margin_right = 6
 	style.content_margin_top = 1
 	style.content_margin_bottom = 1
-	if journey_look != null:
-		# The badge sits on the node's card, a step deeper, with the card's corners.
-		style.bg_color = Color(journey_look.surface_deep, 1.0)
-		style.border_color = MapStyle.on_node(accent, journey_look)
-		MiniGamePanel.give_button_corners(style, journey_look)
-	badge.add_theme_stylebox_override("panel", style)
+	badge.add_theme_stylebox_override("panel", MapStyle.badge_box(accent, journey_look, style))
 	# Hover explains it in the editor; the player's map lets the mouse through, as every node there does.
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE if map_mode else Control.MOUSE_FILTER_PASS
 	badge.tooltip_text = tip
 	var label: Label = Label.new()
 	label.text = glyph
 	label.add_theme_font_size_override("font_size", MARKER_GLYPH_SIZE)
-	label.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	label.add_theme_color_override("font_color", MapStyle.on_node(journey_look.text, journey_look))
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.add_child(label)
 	return badge
@@ -2058,12 +2057,17 @@ func _marker_badge(glyph: String, tip: String, accent: Color) -> PanelContainer:
 
 # The colour a path is drawn in: the app's `plain`, or what the journey's style makes of it on the player's map.
 func _path_colour(plain: Color) -> Color:
-	return MapStyle.path_colour(plain, journey_look) if journey_look != null else plain
+	return MapStyle.path_colour(plain, journey_look)
 
 
 func _node_stylebox(accent: Color, selected: bool, terminal: bool = false) -> StyleBoxFlat:
-	if journey_look != null:
-		return MapStyle.node_box(accent, terminal, journey_look)
+	return MapStyle.node_box(
+		accent, terminal, journey_look, _plain_node_box(accent, selected, terminal)
+	)
+
+
+# A node's card in the app's own look, which is also the builder's canvas: the only place a node is ever selected.
+func _plain_node_box(accent: Color, selected: bool, terminal: bool) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = Color(0.04, 0.0, 0.06, 0.96)
 	# Selection is WHITE, not more of the node's own colour. Every node type already glows in its accent

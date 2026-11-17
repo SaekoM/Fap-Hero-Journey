@@ -78,6 +78,8 @@ var _open_child_id: String = ""
 const CAUSE_SETTING_MEDIA_MISSING: String = "setting_media_missing"
 # A mini-game's own picture is stored still, no larger than this.
 const GAME_IMAGE_CAP: Vector2i = Vector2i(1024, 1024)
+# A style's panel picture is stored no larger than this: it lies behind panels, tiled or stretched.
+const STYLE_PICTURE_CAP: Vector2i = Vector2i(1024, 1024)
 # What a mini-game's picture may be. A GIF keeps its first frame.
 const GAME_IMAGE_EXTENSIONS: Array[String] = ["png", "jpg", "jpeg", "webp", "gif"]
 const CAUSE_SHOP_SLOTS_SHORT: String = "shop_slots_short"
@@ -6069,6 +6071,8 @@ func _write_rendition_pack() -> Dictionary:
 	var minigames: Array = await _store_minigame_images_for_save(
 		_rendition_owned_minigames(), paths, modal
 	)
+	# The rendition's own style and its files; with none it plays with its parent's, files and all.
+	var style_for_save: Dictionary = await _store_style_files_for_save(_journey_style, paths, modal)
 	if modal:
 		modal.queue_free()
 	if _save_aborted:
@@ -6092,7 +6096,7 @@ func _write_rendition_pack() -> Dictionary:
 		"flags": _rendition_owned_flags(),
 		"items": items,
 		"minigames": minigames,
-		"journey_style": _journey_style,
+		"journey_style": style_for_save,
 		"item_images": item_images,
 	}
 	var data: Dictionary = JourneyRendition.coerce_rendition(rendition)
@@ -6147,6 +6151,109 @@ func _store_minigame_images_for_save(library: Array, paths: Dictionary, modal: C
 	return MiniGameLibrary.library_with_image_paths(
 		library, func(path: String) -> String: return str(stored.get(path, ""))
 	)
+
+
+# The journey's style as saved: its typeface, its panel picture and its own sounds stored in this save's folder,
+# and their paths made journey-relative. The picture is stored still and no larger than STYLE_PICTURE_CAP.
+func _store_style_files_for_save(
+	style: Dictionary, paths: Dictionary, modal: Control
+) -> Dictionary:
+	var normal: Dictionary = MiniGameStyle.normalize(style)
+	var picture: String = str(
+		(normal.get(MiniGameStyle.PICTURE_KEY, {}) as Dictionary).get("path", "")
+	)
+	var stored: Dictionary = {}  # the creator's file → its journey-relative path
+	for source: String in MiniGameStyle.file_paths(normal):
+		if source == picture:
+			stored[source] = await _store_journey_image(
+				source,
+				paths["abs_dir"],
+				paths["abs_media_dir"],
+				"style_picture",
+				paths["copied_images"],
+				STYLE_PICTURE_CAP,
+				modal,
+				true
+			)
+		else:
+			stored[source] = _pool_small_file(source, paths["abs_dir"])
+	return MiniGameStyle.with_file_paths(
+		normal, func(path: String) -> String: return str(stored.get(path, ""))
+	)
+
+
+# A style's file that has moved or gone since it was picked, or is of a kind the app can't use. Blocks the save,
+# as a game's missing picture does: storing nothing would quietly drop what the creator chose.
+func _collect_style_file_issues(issues: Array, style: Dictionary) -> void:
+	var normal: Dictionary = MiniGameStyle.normalize(style)
+	var problems: Array[Dictionary] = style_file_problems(normal, _save_source_exists)
+	problems.append_array(_own_sounds_that_run_too_long(normal))
+	for problem: Dictionary in problems:
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_MISSING_SOURCE,
+					"item": "Journey style",
+					"detail": problem["detail"],
+					"hint":
+					"Pick the file again in JOURNEY INFO → JOURNEY STYLE → EDIT STYLE, or remove it.",
+				}
+			)
+		)
+
+
+# The style's own sounds that run longer than a sound may, as [{detail}]. They would be left out in play, so the
+# creator is told before the save rather than finding the app's sound where theirs should be.
+func _own_sounds_that_run_too_long(style: Dictionary) -> Array[Dictionary]:
+	var too_long: Array[Dictionary] = []
+	var own_sounds: Dictionary = style.get(MiniGameStyle.OWN_SOUNDS_KEY, {})
+	for slot: String in own_sounds:
+		var recording: AudioStream = StyleFiles.sound(str(own_sounds[slot]))
+		if recording != null and recording.get_length() > MiniGameStyle.LONGEST_OWN_SOUND_SECS:
+			(
+				too_long
+				. append(
+					{
+						"detail":
+						(
+							"The %s sound runs %.1f seconds; a sound may run %d at most."
+							% [
+								MiniGameStyle.SOUND_SLOT_NAMES[slot],
+								recording.get_length(),
+								int(MiniGameStyle.LONGEST_OWN_SOUND_SECS),
+							]
+						)
+					}
+				)
+			)
+	return too_long
+
+
+# What is wrong with the files `style` names, as [{detail}]: one that `exists` says is gone, a typeface that
+# isn't a TTF or OTF, or a sound that isn't a WAV, OGG or MP3.
+static func style_file_problems(style: Dictionary, exists: Callable) -> Array[Dictionary]:
+	var problems: Array[Dictionary] = []
+	var font: String = str(style.get(MiniGameStyle.FONT_KEY, ""))
+	if font != "" and not font.get_extension().to_lower() in MiniGameStyle.FONT_EXTENSIONS:
+		problems.append({"detail": "The typeface must be a TTF or OTF file: %s" % font})
+	var own_sounds: Dictionary = style.get(MiniGameStyle.OWN_SOUNDS_KEY, {})
+	for slot: String in own_sounds:
+		var sound: String = str(own_sounds[slot])
+		if not sound.get_extension().to_lower() in MiniGameStyle.SOUND_EXTENSIONS:
+			problems.append(
+				{
+					"detail":
+					(
+						"The %s sound must be a WAV, OGG or MP3 file: %s"
+						% [MiniGameStyle.SOUND_SLOT_NAMES[slot], sound]
+					)
+				}
+			)
+	for path: String in MiniGameStyle.file_paths(style):
+		if not bool(exists.call(path)):
+			problems.append({"detail": "A file no longer exists at: %s" % path})
+	return problems
 
 
 # A game's picture whose file has moved or gone since it was picked. Blocks the save, as a missing item image
@@ -6507,6 +6614,7 @@ func _collect_rendition_presave_issues() -> Array:
 	_badge_pass_active = false  # a save is never answered from the badge cache (see _save_source_exists)
 	var issues: Array = []
 	_collect_minigame_image_issues(issues, _rendition_owned_minigames())
+	_collect_style_file_issues(issues, _journey_style)
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var ordinals: Dictionary = JourneyGraph.type_ordinals(nodes)
 	for id: String in nodes:
@@ -7064,6 +7172,7 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 	var minigames_for_save: Array = await _store_minigame_images_for_save(
 		_journey_minigames, paths, modal
 	)
+	var style_for_save: Dictionary = await _store_style_files_for_save(_journey_style, paths, modal)
 
 	# The journey's own score — several tracks, shuffled at runtime.
 	var journey_bgm_out: Array = []
@@ -7120,8 +7229,8 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 	)
 	_journey_id = str(result["JourneyId"])
 	# Only written once a style is chosen, so a journey that never picks one saves exactly as before.
-	if not _journey_style.is_empty():
-		result[MiniGameStyle.JOURNEY_KEY] = MiniGameStyle.normalize(_journey_style)
+	if not style_for_save.is_empty():
+		result[MiniGameStyle.JOURNEY_KEY] = style_for_save
 	result.merge(node_block)  # adds Format, Start, Nodes
 	result["Comments"] = _serialize_comments(_graph_model.get("comments", []))
 	result["Groups"] = _serialize_groups(_graph_model.get("groups", []))
@@ -8792,6 +8901,7 @@ func _collect_presave_issues_graph() -> Array:
 	var issues: Array = []
 	_collect_settings_library_issues(issues)
 	_collect_minigame_image_issues(issues, _journey_minigames)
+	_collect_style_file_issues(issues, _journey_style)
 	_collect_journey_meta_issues(issues)
 
 	var nodes: Dictionary = _graph_model.get("nodes", {})

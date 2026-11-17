@@ -33,6 +33,8 @@ func test_the_hud_bar_is_solid_and_edged_along_its_top() -> void:
 func test_coins_and_gains_can_be_read_on_every_presets_bar() -> void:
 	var meanings: Array[Color] = [UITheme.COIN, UITheme.PAIR_GAIN, UITheme.PAIR_LOSS]
 	for preset: String in MiniGameStyle.PRESETS:
+		if preset == MiniGameStyle.PRESET_APP:
+			continue  # the app's own look keeps the colours it has always had
 		var style: MiniGameStyle = _style_of({"preset": preset})
 		for meaning: Color in meanings:
 			assert_bool(_can_be_read(HudStyle.on_bar(meaning, style), style.surface)).is_true()
@@ -108,44 +110,66 @@ func test_a_boss_card_keeps_its_red_edge() -> void:
 
 func test_the_apps_words_become_the_styles_and_meanings_are_kept() -> void:
 	var girly: MiniGameStyle = _style_of(GIRLY)
-	(
-		assert_bool(HudStyle.word_colour(UITheme.WHITE_SOFT, girly).is_equal_approx(girly.text))
-		. is_true()
-	)
-	(
-		assert_bool(HudStyle.word_colour(UITheme.TEXT_HINT, girly).is_equal_approx(girly.text_dim))
-		. is_true()
-	)
+	assert_bool(girly.quiet_words(UITheme.TEXT_HINT).is_equal_approx(girly.text_dim)).is_true()
 	var accent: Color = girly.text_colour(girly.accent)
-	assert_bool(HudStyle.word_colour(UITheme.MAGENTA, girly).is_equal_approx(accent)).is_true()
+	assert_bool(girly.accent_words(UITheme.MAGENTA).is_equal_approx(accent)).is_true()
 	# A colour that means something is not swapped for the style's, only made readable.
-	var danger: Color = HudStyle.word_colour(UITheme.DANGER, girly)
+	var danger: Color = girly.meaning_words(UITheme.DANGER)
 	assert_bool(danger.is_equal_approx(accent)).is_false()
 	assert_bool(_can_be_read(danger, girly.surface)).is_true()
 	assert_bool(danger.r > danger.g and danger.r > danger.b).is_true()
 
 
-func test_a_cards_words_are_recoloured_once_it_is_built() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
-	var card: PanelContainer = auto_free(PanelContainer.new())
-	var column: VBoxContainer = VBoxContainer.new()
-	card.add_child(column)
-	var name_label: Label = Label.new()
-	name_label.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
-	column.add_child(name_label)
-	var untouched: Label = Label.new()  # never given a colour, so it is left to the theme
-	column.add_child(untouched)
-	HudStyle.recolour_words(card, gothic)
-	assert_bool(name_label.get_theme_color("font_color").is_equal_approx(gothic.text)).is_true()
-	assert_bool(untouched.has_theme_color_override("font_color")).is_false()
+# The app's own look is a style like any other, and its rules give back exactly what the round has always had.
+func test_the_apps_own_look_keeps_every_box_and_colour_it_had() -> void:
+	var apps_own: MiniGameStyle = _style_of({})
+	assert_bool(apps_own.is_apps_own).is_true()
+	assert_bool(_style_of(GOTHIC).is_apps_own).is_false()
+	var plain: StyleBoxFlat = _plain_card_box()
+	assert_object(HudStyle.card_box(plain, apps_own, false)).is_same(plain)
+	assert_object(HudStyle.bar_box(apps_own, plain)).is_same(plain)
+	assert_object(HudStyle.chip_box(UITheme.SUCCESS, apps_own, plain)).is_same(plain)
+	assert_object(HudStyle.toast_box(apps_own, plain)).is_same(plain)
+	assert_object(HudStyle.pop_box(UITheme.SUCCESS, apps_own, plain)).is_same(plain)
+	assert_object(HudStyle.progress_track_box(apps_own, plain)).is_same(plain)
+	assert_object(HudStyle.progress_fill_box(apps_own, plain)).is_same(plain)
+	# Its words are the colours the app has always used, whatever shade that is.
+	assert_bool(apps_own.text.is_equal_approx(UITheme.WHITE_SOFT)).is_true()
+	(
+		assert_bool(apps_own.quiet_words(UITheme.DARK_TEXT).is_equal_approx(UITheme.DARK_TEXT))
+		. is_true()
+	)
+	assert_bool(apps_own.accent_words(UITheme.CYAN).is_equal_approx(UITheme.CYAN)).is_true()
+	assert_bool(apps_own.second_words(UITheme.AMBER).is_equal_approx(UITheme.AMBER)).is_true()
+	assert_bool(apps_own.meaning_words(UITheme.DANGER).is_equal_approx(UITheme.DANGER)).is_true()
+	assert_bool(HudStyle.on_bar(UITheme.COIN, apps_own).is_equal_approx(UITheme.COIN)).is_true()
+	assert_bool(HudStyle.on_plate(UITheme.COIN, apps_own).is_equal_approx(UITheme.COIN)).is_true()
+
+
+# A style that only picks the app's own preset, or a player with journey styles off, is the app's own look.
+func test_picking_the_apps_own_preset_is_the_apps_own_look() -> void:
+	assert_bool(_style_of({"preset": MiniGameStyle.PRESET_APP}).is_apps_own).is_true()
+	(
+		assert_bool(
+			JourneyStyle.for_screen(JourneyStyle.shown_to_player(GOTHIC, false)).is_apps_own
+		)
+		. is_true()
+	)
+	(
+		assert_bool(JourneyStyle.for_screen(JourneyStyle.shown_to_player(GOTHIC, true)).is_apps_own)
+		. is_false()
+	)
 
 
 # ── The beat bar ─────────────────────────────────────────────────────────────
 
 
 func test_without_a_style_the_beat_bar_keeps_its_colours() -> void:
-	assert_bool(BeatBar.track_colour(null).is_equal_approx(UITheme.PURPLE_MID)).is_true()
-	assert_bool(BeatBar.hit_line_colour(null).is_equal_approx(UITheme.MAGENTA)).is_true()
+	var apps_own: MiniGameStyle = _style_of({})
+	assert_bool(BeatBar.track_colour(apps_own).is_equal_approx(UITheme.PURPLE_MID)).is_true()
+	assert_bool(BeatBar.hit_line_colour(apps_own).is_equal_approx(UITheme.MAGENTA)).is_true()
+	var bar: BeatBar = auto_free(BeatBar.new())
+	assert_bool(bar.journey_look.is_apps_own).is_true()
 
 
 # Horror's accent is a dark red: on the bar's dark scrim it is lifted until it shows.

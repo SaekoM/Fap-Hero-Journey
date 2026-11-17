@@ -5,7 +5,9 @@ extends RefCounted
 # step 6.
 #
 # The map is drawn by GraphView, which is also the builder's canvas and the picture a creator exports. Those stay
-# the app's: only a GraphView handed a style (GraphView.journey_look) uses any of this.
+# the app's: a GraphView starts on the app's own look, and only the player's map is handed a journey's
+# (GraphView.journey_look). GraphView always draws through these rules; in the app's own look each gives back
+# `plain`, the box or colour the map has always had.
 #
 # Every kind of node keeps its own colour (the owner's choice): a player reads the map by them. The style gives a
 # node's card its surface, its corners and its words, colours the paths between nodes, and frames the whole map
@@ -21,7 +23,11 @@ const FOG_EDGE_ALPHA: float = 0.55
 
 # A node's card: the style's card surface with the frame's corners, edged in the colour of the node's kind. A
 # journey's first and last nodes are edged more heavily and glow, as they always have.
-static func node_box(kind_colour: Color, terminal: bool, look: MiniGameStyle) -> StyleBoxFlat:
+static func node_box(
+	kind_colour: Color, terminal: bool, look: MiniGameStyle, plain: StyleBoxFlat = null
+) -> StyleBoxFlat:
+	if _keeps(plain, look):
+		return plain
 	var edge: Color = MiniGameStyle.readable_on(
 		kind_colour, look.surface_card, UITheme.MIN_UI_CONTRAST
 	)
@@ -38,7 +44,9 @@ static func node_box(kind_colour: Color, terminal: bool, look: MiniGameStyle) ->
 
 
 # A node the player hasn't reached: a faint card of the style's deep surface.
-static func fog_box(look: MiniGameStyle) -> StyleBoxFlat:
+static func fog_box(look: MiniGameStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
+	if _keeps(plain, look):
+		return plain
 	var box: StyleBoxFlat = StyleBoxFlat.new()
 	box.bg_color = Color(look.surface_deep, FOG_ALPHA)
 	box.border_color = Color(look.edge, FOG_EDGE_ALPHA)
@@ -48,35 +56,49 @@ static func fog_box(look: MiniGameStyle) -> StyleBoxFlat:
 	return box
 
 
-# `colour` made readable on a node's card.
+# Whether the whole map sits in a framed panel: under a style it does (the owner's choice); the app's own map
+# fills the screen.
+static func sits_in_a_panel(look: MiniGameStyle) -> bool:
+	return not look.is_apps_own
+
+
+# The map's title: `apps_own` in the app's own look, the style's accent under one, readable on the map's ground.
+static func title_colour(look: MiniGameStyle, apps_own: Color) -> Color:
+	if look.is_apps_own:
+		return apps_own
+	return MiniGameStyle.readable_on(look.accent, look.surface_deep, UITheme.MIN_TEXT_CONTRAST)
+
+
+# `colour` for words on a node's card: made readable on a style's card, and left as it is on the app's own. The
+# colour of a kind of node, or of its start or finish mark, is passed as it is and so keeps its meaning.
 static func on_node(colour: Color, look: MiniGameStyle) -> Color:
+	if look.is_apps_own:
+		return colour
 	return MiniGameStyle.readable_on(colour, look.surface_card, UITheme.MIN_TEXT_CONTRAST)
 
 
-# What a word in the app's `plain` colour becomes on a node of `look`. The app's white is the style's text and
-# its greys the dim text. Anything else is the colour of a kind of node, or of its start or finish mark, and is
-# kept, only made readable on the card.
-static func word_colour(plain: Color, look: MiniGameStyle) -> Color:
-	if plain.is_equal_approx(UITheme.WHITE_SOFT):
-		return on_node(look.text, look)
-	if plain.is_equal_approx(UITheme.DARK_TEXT) or plain.is_equal_approx(UITheme.TEXT_HINT):
-		return on_node(look.text_dim, look)
-	return on_node(plain, look)
+# A badge on a node's card: a step deeper than the card, with its corners, edged in `accent`.
+static func badge_box(accent: Color, look: MiniGameStyle, plain: StyleBoxFlat) -> StyleBoxFlat:
+	if _keeps(plain, look):
+		return plain
+	var box: StyleBoxFlat = plain.duplicate()
+	box.bg_color = Color(look.surface_deep, 1.0)
+	box.border_color = on_node(accent, look)
+	MiniGamePanel.give_button_corners(box, look)
+	return box
 
 
-# Recolours every label of a node card for `look` (word_colour), once the card is built.
-static func recolour_words(node_card: Node, look: MiniGameStyle) -> void:
-	for found: Node in node_card.find_children("*", "Label", true, false):
-		var label: Label = found as Label
-		if label.has_theme_color_override("font_color"):
-			var plain: Color = label.get_theme_color("font_color")
-			label.add_theme_color_override("font_color", word_colour(plain, look))
+# Whether a rule hands back `plain`, the app's own box: in the app's own look, where it was given one.
+static func _keeps(plain: StyleBoxFlat, look: MiniGameStyle) -> bool:
+	return look.is_apps_own and plain != null
 
 
 # The colour of a path between two nodes. The app's plain path is the style's light edge and a fork's path its
 # accent; any other (a loop, a rendition's overlay) says something and is kept. All are made to show on the map's
 # ground.
 static func path_colour(plain: Color, look: MiniGameStyle) -> Color:
+	if look.is_apps_own:
+		return plain
 	var styled: Color = plain
 	if plain.is_equal_approx(UITheme.EDGE):
 		styled = look.edge_light
@@ -85,8 +107,11 @@ static func path_colour(plain: Color, look: MiniGameStyle) -> Color:
 	return MiniGameStyle.readable_on(styled, look.surface_deep, UITheme.MIN_UI_CONTRAST)
 
 
-# The colour of the mark that shows where the player is: the style's glow, made to show on the map's ground.
-static func marker_colour(look: MiniGameStyle) -> Color:
+# The colour of the mark that shows where the player is: the style's glow, made to show on the map's ground. In
+# the app's own look it is `apps_own`, where one is given.
+static func marker_colour(look: MiniGameStyle, apps_own: Variant = null) -> Color:
+	if look.is_apps_own and apps_own != null:
+		return apps_own
 	return MiniGameStyle.readable_on(look.glow, look.surface_deep, UITheme.MIN_UI_CONTRAST)
 
 
@@ -101,7 +126,7 @@ static func panel_box(look: MiniGameStyle) -> StyleBoxFlat:
 # A number that changes whenever `look` would draw a node differently, for GraphView to tell when the cards it
 # has kept can't be reused. 0 for no style.
 static func signature(look: MiniGameStyle) -> int:
-	if look == null:
+	if look == null or look.is_apps_own:
 		return 0
 	return (
 		[

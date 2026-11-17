@@ -2233,13 +2233,18 @@ static func _focus_from(
 
 
 static func coerce_journey_setting(src: Dictionary) -> Dictionary:
-	return {
+	var out: Dictionary = {
 		"Id": str(src.get("id", "")),
 		"Name": str(src.get("name", "")),
 		"Backgrounds": coerce_backgrounds(src.get("backgrounds", [])),
 		"Bgm": str(src.get("bgm", "")),
 		"BgmVolume": float(src.get("bgm_volume", DEFAULT_BGM_VOLUME)),
 	}
+	# The place's own look. Only written once one is chosen, so a place without one saves exactly as before.
+	var look: Dictionary = MiniGameStyle.look_only(src.get("style", {}))
+	if not look.is_empty():
+		out["Style"] = look
+	return out
 
 
 static func coerce_journey_settings(list: Array) -> Array:
@@ -2260,6 +2265,8 @@ static func parse_journey_setting(raw: Dictionary) -> Dictionary:
 		"backgrounds": parse_backgrounds(raw.get("Backgrounds", [])),
 		"bgm": str(raw.get("Bgm", "")),
 		"bgm_volume": float(raw.get("BgmVolume", DEFAULT_BGM_VOLUME)),
+		# {} = the journey's style. A look only: a place carries no typeface, picture or sounds of its own.
+		"style": MiniGameStyle.look_only(raw.get("Style", {})),
 	}
 
 

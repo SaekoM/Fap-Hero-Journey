@@ -14,13 +14,16 @@
   buttons and progress, the effect chips, toasts, gain pops, the reveal, encounter and boss intro cards, the
   beat bar's track and hit line, and the finish button take the style, with every meaning colour kept. The player's map sits in a panel of the
   style, its nodes on cards of it, with each kind of node keeping its own colour. The end screen's panel, words, route and confetti are the
-  style's too: a style that throws hearts rains hearts. Ten presets ship: **The app's
+  style's too: a style that throws hearts rains hearts. A style can also carry **files of your own**: a **typeface** (TTF or
+  OTF) for headings, a **panel picture** behind every panel, tiled or stretched and as faint as you set it, and
+  **your own sounds** in eight slots (click, hover, story line, confirm, back, win, lose, tick). They are saved,
+  loaded, packaged and checked with the journey like its other art. Ten presets ship: **The app's
   own**, **Stone**, **Brass**, **Neon**, **Paper**, **Glass**, **Gothic**, **Horror**, **Girly** and **Cyberpunk**.
   Each is a palette, a material, a panel frame, a kind of particle and a voice for the built-in sounds, and
   **Custom** lets you mix the five, or pick **Your own colours**: a surface, an edge, an accent and a glow, with the
   text kept readable on whatever you choose. New frames **Ornate** and **Rounded**, and new particles **Ash**,
   **Drips**, **Hearts** and **Glitch**; every kind of particle now has a shape and a way of moving of its own
-  (splinters, stars, teardrops, rings that pop, flakes, long drops), except Sparks, the app's own burst. A game can take a **STYLE** of its own, and a rendition can set one or keep
+  (splinters, stars, teardrops, rings that pop, flakes, long drops), except Sparks, the app's own burst. A **setting** can take a **LOOK** of its own for every screen in that place, and a rendition can set a style or keep
   its parent's. A sample under the picker shows the style: click it for its burst and its sounds. Players can turn
   every journey's style off with **OPTIONS → GENERAL → ACCESSIBILITY → JOURNEY STYLES**. Styles never change
   what a colour or a sound means: good and bad colours stay the player's colour mode's, and a Safe-Cracker's click
@@ -91,6 +94,8 @@
 
 ### ◆ Fixes
 
+- On the end screen, **SAVE THIS RUN** and the rules between a fork's rounds now take the journey's style.
+- The finish button's letters sit on the same line as the other HUD buttons' in the app's own look too.
 - **A character who changes place on a storyboard line no longer shows their old picture in the new place.**
   They now leave the old place with their exit, then appear in the new one with the new expression and its
   entrance.
