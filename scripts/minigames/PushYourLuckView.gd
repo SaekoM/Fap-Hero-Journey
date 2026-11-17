@@ -91,7 +91,7 @@ const BAG_TILES: Array = [
 ]
 
 var _definition: Dictionary
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _game: PushYourLuckGame
 var _character: GameCharacterView = null  # stands outside the panel; owned by MiniGameScreen
@@ -123,10 +123,10 @@ func setup(
 	game: PushYourLuckGame,
 	device: MiniGameDevice,
 	character: GameCharacterView,
-	style: MiniGameStyle = null
+	style: JourneyStyle = null
 ) -> void:
 	_definition = definition
-	_style = style if style != null else MiniGameStyle.app_style(definition)
+	_style = style if style != null else JourneyStyle.app_style(definition)
 	_accent = _style.accent
 	_game = game
 	_device = device
@@ -701,7 +701,7 @@ func _label(color: Color, font_size: int, text: String = "") -> Label:
 func _button(text: String, accent: Color) -> Button:
 	var button: Button = Button.new()
 	button.text = text
-	MiniGamePanel.style_button(button, accent, _style)
+	StylePanel.style_button(button, accent, _style)
 	return button
 
 
@@ -714,7 +714,7 @@ class RiskMeter:
 	const MOVE_SECS: float = 0.3
 
 	# The game's style; the view sets it. Until then, the app's own.
-	var style: MiniGameStyle = MiniGameStyle.app_style()
+	var style: JourneyStyle = JourneyStyle.app_style()
 	var accent: Color = Color.WHITE
 	var _risk: float = 0.0  # 0–1
 

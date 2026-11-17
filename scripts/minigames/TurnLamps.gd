@@ -17,7 +17,7 @@ const PULSE_SPEED: float = 5.0
 
 var game: TurnScoreGame
 # The game's style; the view sets it. Until then, the app's own.
-var style: MiniGameStyle = MiniGameStyle.app_style()
+var style: JourneyStyle = JourneyStyle.app_style()
 var accent: Color = Color.WHITE
 var current: int = -1  # the turn being played
 var tally_index: int = -1  # the lamp the ending is counting

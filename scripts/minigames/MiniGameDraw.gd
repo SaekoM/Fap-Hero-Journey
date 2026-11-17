@@ -1,7 +1,7 @@
 class_name MiniGameDraw
 extends RefCounted
 
-# The shapes a mini-game is drawn from, each drawn in the game's material (MiniGameStyle.material). A game says what
+# The shapes a mini-game is drawn from, each drawn in the game's material (JourneyStyle.material). A game says what
 # a shape is (a well, a slab, a disc) and never how it looks, so one material here reaches every game.
 # MINIGAMES_DESIGN.md → "Game style".
 #
@@ -56,26 +56,26 @@ const RING_GLOSS_WIDTH: float = 0.3
 
 
 # The ground of a track set into the panel. Draw its contents next, then well_edge.
-static func well(canvas: CanvasItem, rect: Rect2, style: MiniGameStyle) -> void:
+static func well(canvas: CanvasItem, rect: Rect2, style: JourneyStyle) -> void:
 	canvas.draw_rect(rect, style.surface_deep)
 	match style.material:
-		MiniGameStyle.MATERIAL_ROUGH:
+		JourneyStyle.MATERIAL_ROUGH:
 			_draw_flecks(canvas, fleck_points(rect), style.surface_deep)
-		MiniGameStyle.MATERIAL_BEVELLED:
+		JourneyStyle.MATERIAL_BEVELLED:
 			# Sunk: the shadow falls inside the top and left.
 			_draw_bevel(canvas, rect, style.surface_deep, false)
-		MiniGameStyle.MATERIAL_GLOSSY:
+		JourneyStyle.MATERIAL_GLOSSY:
 			canvas.draw_rect(_gloss_band(rect), Color(Color.WHITE, GLOSS_ALPHA * 0.5))
 
 
 # The outline of a well, over whatever it holds.
-static func well_edge(canvas: CanvasItem, rect: Rect2, style: MiniGameStyle) -> void:
+static func well_edge(canvas: CanvasItem, rect: Rect2, style: JourneyStyle) -> void:
 	match style.material:
-		MiniGameStyle.MATERIAL_ROUGH:
+		JourneyStyle.MATERIAL_ROUGH:
 			canvas.draw_rect(rect, style.edge, false, ROUGH_EDGE_WIDTH)
-		MiniGameStyle.MATERIAL_GLOWING:
+		JourneyStyle.MATERIAL_GLOWING:
 			_draw_rect_glow(canvas, rect, style.edge_light)
-		MiniGameStyle.MATERIAL_DRAWN:
+		JourneyStyle.MATERIAL_DRAWN:
 			_draw_rect_ink(canvas, rect, style.edge)
 		_:
 			canvas.draw_rect(rect, style.edge_light, false, WELL_EDGE_WIDTH)
@@ -100,24 +100,24 @@ static func centre_crop(picture_size: Vector2, shape: Vector2) -> Rect2:
 
 
 # A solid piece in `colour`.
-static func slab(canvas: CanvasItem, rect: Rect2, colour: Color, style: MiniGameStyle) -> void:
+static func slab(canvas: CanvasItem, rect: Rect2, colour: Color, style: JourneyStyle) -> void:
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return
 	match style.material:
-		MiniGameStyle.MATERIAL_ROUGH:
+		JourneyStyle.MATERIAL_ROUGH:
 			canvas.draw_rect(rect, colour)
 			_draw_flecks(canvas, fleck_points(rect), colour)
-		MiniGameStyle.MATERIAL_BEVELLED:
+		JourneyStyle.MATERIAL_BEVELLED:
 			canvas.draw_rect(rect, colour)
 			_draw_bevel(canvas, rect, colour, true)
-		MiniGameStyle.MATERIAL_GLOWING:
+		JourneyStyle.MATERIAL_GLOWING:
 			canvas.draw_rect(rect, Color(colour, colour.a * GLOW_FILL_ALPHA))
 			_draw_rect_glow(canvas, rect, colour)
-		MiniGameStyle.MATERIAL_DRAWN:
+		JourneyStyle.MATERIAL_DRAWN:
 			canvas.draw_rect(rect, colour)
 			# The ink and the gloss fade with the piece they are on.
 			_draw_rect_ink(canvas, rect, Color(style.edge, style.edge.a * colour.a))
-		MiniGameStyle.MATERIAL_GLOSSY:
+		JourneyStyle.MATERIAL_GLOSSY:
 			canvas.draw_rect(rect, colour)
 			canvas.draw_rect(_gloss_band(rect), Color(Color.WHITE, GLOSS_ALPHA * colour.a))
 		_:
@@ -129,16 +129,16 @@ static func slab(canvas: CanvasItem, rect: Rect2, colour: Color, style: MiniGame
 
 # A round piece in `colour`.
 static func disc(
-	canvas: CanvasItem, centre: Vector2, radius: float, colour: Color, style: MiniGameStyle
+	canvas: CanvasItem, centre: Vector2, radius: float, colour: Color, style: JourneyStyle
 ) -> void:
 	if radius <= 0.0:
 		return
 	match style.material:
-		MiniGameStyle.MATERIAL_ROUGH:
+		JourneyStyle.MATERIAL_ROUGH:
 			canvas.draw_circle(centre, radius, colour)
 			var box: Rect2 = Rect2(centre - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
 			_draw_flecks(canvas, points_within(fleck_points(box), centre, radius), colour)
-		MiniGameStyle.MATERIAL_BEVELLED:
+		JourneyStyle.MATERIAL_BEVELLED:
 			canvas.draw_circle(centre, radius, colour)
 			var rim: float = radius - BEVEL_WIDTH / 2.0
 			var light: Color = Color(colour.lightened(BEVEL_LIGHTEN), colour.a)
@@ -150,7 +150,7 @@ static func disc(
 			canvas.draw_arc(
 				centre, rim, -PI * 0.25, PI * 0.75, DISC_POINTS, dark, BEVEL_WIDTH, true
 			)
-		MiniGameStyle.MATERIAL_GLOWING:
+		JourneyStyle.MATERIAL_GLOWING:
 			canvas.draw_circle(centre, radius, Color(colour, colour.a * GLOW_FILL_ALPHA))
 			for halo: int in GLOW_HALO_WIDTHS.size():
 				var faint: Color = Color(colour, colour.a * GLOW_HALO_ALPHAS[halo])
@@ -158,7 +158,7 @@ static func disc(
 					centre, radius, 0.0, TAU, DISC_POINTS, faint, GLOW_HALO_WIDTHS[halo], true
 				)
 			canvas.draw_arc(centre, radius, 0.0, TAU, DISC_POINTS, colour, GLOW_LINE_WIDTH, true)
-		MiniGameStyle.MATERIAL_DRAWN:
+		JourneyStyle.MATERIAL_DRAWN:
 			canvas.draw_circle(centre, radius, colour)
 			var second_pass: Color = Color(style.edge, INK_SECOND_PASS_ALPHA)
 			canvas.draw_arc(
@@ -172,7 +172,7 @@ static func disc(
 				true
 			)
 			canvas.draw_arc(centre, radius, 0.0, TAU, DISC_POINTS, style.edge, INK_WIDTH, true)
-		MiniGameStyle.MATERIAL_GLOSSY:
+		JourneyStyle.MATERIAL_GLOSSY:
 			canvas.draw_circle(centre, radius, colour)
 			var spot_at: Vector2 = centre - Vector2(radius, radius) * GLOSS_SPOT_OFFSET
 			canvas.draw_circle(spot_at, radius * GLOSS_SPOT_SIZE, Color(Color.WHITE, GLOSS_ALPHA))
@@ -192,7 +192,7 @@ static func ring_segment(
 	from: float,
 	to: float,
 	colour: Color,
-	style: MiniGameStyle
+	style: JourneyStyle
 ) -> void:
 	if to <= from or width <= 0.0 or radius <= 0.0:
 		return
@@ -200,29 +200,29 @@ static func ring_segment(
 	var outer: float = radius + width / 2.0
 	var inner: float = radius - width / 2.0
 	match style.material:
-		MiniGameStyle.MATERIAL_ROUGH:
+		JourneyStyle.MATERIAL_ROUGH:
 			canvas.draw_arc(centre, radius, from, to, points, colour, width, true)
 			var stone_edge: Color = Color(style.edge, style.edge.a * colour.a)
 			canvas.draw_arc(centre, outer, from, to, points, stone_edge, ROUGH_EDGE_WIDTH, true)
 			canvas.draw_arc(centre, inner, from, to, points, stone_edge, ROUGH_EDGE_WIDTH, true)
-		MiniGameStyle.MATERIAL_BEVELLED:
+		JourneyStyle.MATERIAL_BEVELLED:
 			canvas.draw_arc(centre, radius, from, to, points, colour, width, true)
 			var light: Color = Color(colour.lightened(BEVEL_LIGHTEN), colour.a)
 			var dark: Color = Color(colour.darkened(BEVEL_DARKEN), colour.a)
 			var lip: float = BEVEL_WIDTH / 2.0
 			canvas.draw_arc(centre, outer - lip, from, to, points, light, BEVEL_WIDTH, true)
 			canvas.draw_arc(centre, inner + lip, from, to, points, dark, BEVEL_WIDTH, true)
-		MiniGameStyle.MATERIAL_GLOWING:
+		JourneyStyle.MATERIAL_GLOWING:
 			var faint: Color = Color(colour, colour.a * GLOW_FILL_ALPHA)
 			canvas.draw_arc(centre, radius, from, to, points, faint, width, true)
 			canvas.draw_arc(centre, outer, from, to, points, colour, GLOW_LINE_WIDTH, true)
 			canvas.draw_arc(centre, inner, from, to, points, colour, GLOW_LINE_WIDTH, true)
-		MiniGameStyle.MATERIAL_DRAWN:
+		JourneyStyle.MATERIAL_DRAWN:
 			canvas.draw_arc(centre, radius, from, to, points, colour, width, true)
 			var ink: Color = Color(style.edge, style.edge.a * colour.a)
 			canvas.draw_arc(centre, outer, from, to, points, ink, INK_WIDTH, true)
 			canvas.draw_arc(centre, inner, from, to, points, ink, INK_WIDTH, true)
-		MiniGameStyle.MATERIAL_GLOSSY:
+		JourneyStyle.MATERIAL_GLOSSY:
 			canvas.draw_arc(centre, radius, from, to, points, colour, width, true)
 			var shine: Color = Color(Color.WHITE, GLOSS_ALPHA * colour.a)
 			var shine_at: float = radius + width * RING_GLOSS_OFFSET

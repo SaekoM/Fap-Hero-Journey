@@ -22,7 +22,7 @@ const FALLBACK_STEP: float = 0.14
 # How far a locked choice is dimmed: still readable, plainly not available.
 const LOCKED_TINT: Color = Color(1, 1, 1, 0.55)
 
-# Under a journey's style (MiniGameStyle; MINIGAMES_DESIGN.md → "Journey style", the arranged pass) a control whose
+# Under a journey's style (JourneyStyle; MINIGAMES_DESIGN.md → "Journey style", the arranged pass) a control whose
 # author gave it no colours takes the style: its plate is the style's surface, its words the style's text, its
 # outline the style's edge, and its corners the frame's. A colour the author set on a slot still wins, and a slot
 # with no plate keeps white outlined words, since they sit straight on the painting.
@@ -46,7 +46,7 @@ const WORDS_OUTLINE: Color = Color(0, 0, 0, 0.85)
 # `style` is the journey's style, or null for a journey that brings no look of its own: the controls are then
 # exactly as they have always been.
 static func apply(
-	backdrop: JourneyImage, node: Dictionary, elements: Array, style: MiniGameStyle = null
+	backdrop: JourneyImage, node: Dictionary, elements: Array, style: JourneyStyle = null
 ) -> Dictionary:
 	var drawn: Dictionary = {}
 	if backdrop == null or not JourneyData.has_layout(node):
@@ -71,7 +71,7 @@ static func apply(
 # is open, like a shop item that has just been bought. The control keeps its position; what it says changes, and
 # so does its outline, when the element's accent means something and has changed (a slot now owned).
 static func refill(
-	control: Button, node: Dictionary, element: Dictionary, style: MiniGameStyle = null
+	control: Button, node: Dictionary, element: Dictionary, style: JourneyStyle = null
 ) -> void:
 	for child: Node in control.get_children():
 		control.remove_child(child)
@@ -87,20 +87,20 @@ static func refill(
 
 # Whether `style` gives the placed controls a look of its own. With none given, or the app's own, they are exactly
 # as their author made them.
-static func _is_a_look(style: MiniGameStyle) -> bool:
+static func _is_a_look(style: JourneyStyle) -> bool:
 	return style != null and not style.is_apps_own
 
 
 # Whether `slot`'s plate is the style's: there is a style, the slot has a plate, and its author gave the plate no
 # colour of their own.
-static func has_style_plate(slot: Dictionary, style: MiniGameStyle) -> bool:
+static func has_style_plate(slot: Dictionary, style: JourneyStyle) -> bool:
 	return (
 		_is_a_look(style) and bool(slot.get("backing", true)) and not _has_own_colour(slot, "plate")
 	)
 
 
 # The colour of a placed control's words: its author's, else the style's on the style's plate, else white.
-static func words_colour(slot: Dictionary, style: MiniGameStyle) -> Color:
+static func words_colour(slot: Dictionary, style: JourneyStyle) -> Color:
 	var fallback: Color = style.text if has_style_plate(slot, style) else UITheme.WHITE_SOFT
 	return JourneyData.slot_color(slot, "text", fallback)
 
@@ -109,7 +109,7 @@ static func words_colour(slot: Dictionary, style: MiniGameStyle) -> Color:
 # accent means something (a shop slot that is owned, affordable or not) and otherwise the style's edge, lit to its
 # accent under the pointer; else the element's accent, as it has always been.
 static func outline_colour(
-	slot: Dictionary, element: Dictionary, style: MiniGameStyle, hovered: bool
+	slot: Dictionary, element: Dictionary, style: JourneyStyle, hovered: bool
 ) -> Color:
 	var accent: Color = element.get("accent", UITheme.CYAN) as Color
 	if not _is_a_look(style):
@@ -122,7 +122,7 @@ static func outline_colour(
 
 # One state of a placed control's box. Without a style it is UITheme's, unchanged.
 static func hotspot_box(
-	slot: Dictionary, element: Dictionary, style: MiniGameStyle, hovered: bool
+	slot: Dictionary, element: Dictionary, style: JourneyStyle, hovered: bool
 ) -> StyleBoxFlat:
 	var accent: Color = element.get("accent", UITheme.CYAN) as Color
 	var outline: Color = outline_colour(slot, element, style, hovered)
@@ -139,13 +139,13 @@ static func hotspot_box(
 		box.bg_color = Color(
 			style.surface, STYLE_PLATE_HOVER_ALPHA if hovered else STYLE_PLATE_ALPHA
 		)
-	MiniGamePanel.give_button_corners(box, style)
+	StylePanel.give_button_corners(box, style)
 	return box
 
 
 # The box of a placed control that can't be pressed, under a style: quieter, on the style's deeper surface.
 static func disabled_hotspot_box(
-	slot: Dictionary, element: Dictionary, style: MiniGameStyle
+	slot: Dictionary, element: Dictionary, style: JourneyStyle
 ) -> StyleBoxFlat:
 	var box: StyleBoxFlat = hotspot_box(slot, element, style, false)
 	if has_style_plate(slot, style):
@@ -158,7 +158,7 @@ static func disabled_hotspot_box(
 
 # Dresses a placed control in `style`: its box in every state.
 static func dress_hotspot(
-	button: Button, slot: Dictionary, element: Dictionary, style: MiniGameStyle
+	button: Button, slot: Dictionary, element: Dictionary, style: JourneyStyle
 ) -> void:
 	var lit: StyleBoxFlat = hotspot_box(slot, element, style, true)
 	button.add_theme_stylebox_override("normal", hotspot_box(slot, element, style, false))
@@ -170,13 +170,13 @@ static func dress_hotspot(
 
 # What goes inside the control placed at `slot`: the element's art and words, in the colours the slot and the
 # style give them. A slot may draw its art and nothing else, so its label is dropped here, for every screen.
-static func _content_for(slot: Dictionary, element: Dictionary, style: MiniGameStyle) -> Control:
+static func _content_for(slot: Dictionary, element: Dictionary, style: JourneyStyle) -> Control:
 	var content: Dictionary = element
 	if not bool(slot.get("show_label", true)):
 		content = element.duplicate()
 		content["label"] = ""
 		content["sub"] = ""
-	var plate_style: MiniGameStyle = style if has_style_plate(slot, style) else null
+	var plate_style: JourneyStyle = style if has_style_plate(slot, style) else null
 	return make_hotspot_content(content, words_colour(slot, style), plate_style)
 
 
@@ -210,7 +210,7 @@ static func _fallback_slot(index: int) -> Dictionary:
 # One placed control: sized and positioned from its image-space slot, following the art as the window
 # changes shape. Its plate and outline colours are the author's, falling back to the element's accent.
 static func _make_hotspot(
-	backdrop: JourneyImage, slot: Dictionary, element: Dictionary, style: MiniGameStyle
+	backdrop: JourneyImage, slot: Dictionary, element: Dictionary, style: JourneyStyle
 ) -> Button:
 	var area: Rect2 = Rect2(
 		float(slot.get("x", 0.0)),
@@ -264,7 +264,7 @@ static func _make_hotspot(
 # dark plate or straight on the painting. On the style's plate they need no halo, and the lock line is made
 # readable on its surface.
 static func make_hotspot_content(
-	element: Dictionary, color: Color, plate_style: MiniGameStyle = null
+	element: Dictionary, color: Color, plate_style: JourneyStyle = null
 ) -> Control:
 	var halo: Color = WORDS_OUTLINE
 	var lock_colour: Color = UITheme.AMBER

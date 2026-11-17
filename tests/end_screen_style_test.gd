@@ -3,12 +3,12 @@ extends GdUnitTestSuite
 # How the end screen takes the journey's style: EndScreenStyle's rules. The screen itself reads the run just played
 # from the game's state, so these cover what it calls.
 
-const GOTHIC: Dictionary = {"preset": MiniGameStyle.PRESET_GOTHIC}
-const GIRLY: Dictionary = {"preset": MiniGameStyle.PRESET_GIRLY}
+const GOTHIC: Dictionary = {"preset": JourneyStyle.PRESET_GOTHIC}
+const GIRLY: Dictionary = {"preset": JourneyStyle.PRESET_GIRLY}
 
 
-func _style_of(stored: Dictionary) -> MiniGameStyle:
-	return MiniGameStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
+func _style_of(stored: Dictionary) -> JourneyStyle:
+	return JourneyStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
 
 
 func _plain_panel_box() -> StyleBoxFlat:
@@ -18,7 +18,7 @@ func _plain_panel_box() -> StyleBoxFlat:
 
 
 func test_the_screen_stands_on_the_styles_deep_surface() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	(
 		assert_bool(EndScreenStyle.ground(girly).is_equal_approx(Color(girly.surface_deep, 1.0)))
 		. is_true()
@@ -26,7 +26,7 @@ func test_the_screen_stands_on_the_styles_deep_surface() -> void:
 
 
 func test_the_panel_is_the_styles_and_keeps_its_room() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var box: StyleBoxFlat = EndScreenStyle.panel_box(_plain_panel_box(), gothic)
 	assert_bool(box.bg_color.is_equal_approx(gothic.surface)).is_true()
 	assert_float(box.content_margin_left).is_equal(48.0)
@@ -34,22 +34,22 @@ func test_the_panel_is_the_styles_and_keeps_its_room() -> void:
 
 
 func test_the_route_pane_is_the_maps_ground_with_the_frames_corners() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	var box: StyleBoxFlat = EndScreenStyle.route_pane_box(girly)
 	assert_bool(box.bg_color.is_equal_approx(Color(girly.surface_deep, 1.0))).is_true()
-	assert_int(box.corner_radius_top_left).is_equal(MiniGamePanel.BUTTON_ROUNDED_RADIUS)
+	assert_int(box.corner_radius_top_left).is_equal(StylePanel.BUTTON_ROUNDED_RADIUS)
 	assert_float(box.content_margin_left).is_equal(0.0)
 
 
 func test_a_divider_is_a_thin_rule_in_the_styles_edge() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var box: StyleBoxFlat = EndScreenStyle.divider_box(gothic)
 	assert_bool(Color(box.bg_color, 1.0).is_equal_approx(Color(gothic.edge, 1.0))).is_true()
 
 
 # The words keep what they mean: the gold of a new high score is not swapped for the style's accent.
 func test_a_high_scores_gold_is_kept_and_the_apps_accents_become_the_styles() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var accent: Color = gothic.text_colour(gothic.accent)
 	assert_bool(gothic.accent_words(UITheme.MAGENTA).is_equal_approx(accent)).is_true()
 	assert_bool(gothic.accent_words(UITheme.PURPLE_BRIGHT).is_equal_approx(accent)).is_true()
@@ -59,7 +59,7 @@ func test_a_high_scores_gold_is_kept_and_the_apps_accents_become_the_styles() ->
 
 # With no style the end screen's ground, rules and panel are the ones it has always had.
 func test_the_apps_own_end_screen_is_given_back_as_it_was() -> void:
-	var apps_own: MiniGameStyle = _style_of({})
+	var apps_own: JourneyStyle = _style_of({})
 	var plain: StyleBoxFlat = StyleBoxFlat.new()
 	assert_bool(EndScreenStyle.ground(apps_own).is_equal_approx(UITheme.BG)).is_true()
 	assert_object(EndScreenStyle.panel_box(plain, apps_own)).is_same(plain)
@@ -79,7 +79,7 @@ func _confetti() -> CPUParticles2D:
 
 
 func test_confetti_falls_in_four_of_the_styles_colours() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var colours: PackedColorArray = EndScreenStyle.confetti_colours(gothic)
 	assert_int(colours.size()).is_equal(EndScreenStyle.CONFETTI_OFFSETS.size())
 	var confetti: CPUParticles2D = _confetti()
@@ -100,13 +100,13 @@ func test_confetti_takes_the_shape_of_the_styles_particles_at_the_same_size() ->
 
 # A style whose particles are plain squares leaves confetti as the squares it has always been.
 func test_square_particles_leave_confetti_square() -> void:
-	var sparks: MiniGameStyle = (
-		MiniGameStyle
+	var sparks: JourneyStyle = (
+		JourneyStyle
 		. resolve(
 			{
-				"preset": MiniGameStyle.PRESET_CUSTOM,
-				"palette": MiniGameStyle.PRESET_STONE,
-				"particles": MiniGameStyle.PARTICLES_SPARKS,
+				"preset": JourneyStyle.PRESET_CUSTOM,
+				"palette": JourneyStyle.PRESET_STONE,
+				"particles": JourneyStyle.PARTICLES_SPARKS,
 			},
 			{},
 			UITheme.COLOUR_MODE_OFF

@@ -34,7 +34,7 @@ const PIP_RADIUS: float = 6.0
 const PIP_SPACING: float = 20.0
 
 # The game's style; LockView sets it. Only a lock that takes the style draws with it.
-var style: MiniGameStyle = MiniGameStyle.app_style()
+var style: JourneyStyle = JourneyStyle.app_style()
 var numbers: int = 1  # how many numbers this lock has to give up
 var opened: float = 0.0  # numbers opened so far; passes through fractions as each one animates
 var release: float = 0.0  # 0 = locked, 1 = the final release has finished

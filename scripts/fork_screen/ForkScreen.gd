@@ -37,10 +37,10 @@ var _resolution: String = "choice"  # how this fork resolves
 var _cond_metric: String = "score"  # conditional metric (score/coins/item)
 var _default_path: int = 0  # conditional fallback path index
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
-# Set by GameLoop before the screen is added: the journey's style as the player sees it (JourneyStyle.in_effect).
+# Set by GameLoop before the screen is added: the journey's style as the player sees it (StyleInEffect.in_effect).
 # {} = the app's own, which leaves the fork exactly as it has always been (ForkStyle).
 var journey_style: Dictionary = {}
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 var show_round_counts: bool = true  # GameLoop clears this when the journey hides fork "N ROUNDS" tags
 
 var _cond_decider: String = "game"  # conditional: "game" (auto-spin) or "player" (gated pick)
@@ -61,7 +61,7 @@ var _audio: AudioStreamPlayer = null
 
 
 func _ready() -> void:
-	_style = JourneyStyle.for_screen(journey_style)
+	_style = StyleInEffect.for_screen(journey_style)
 	_apply_layout()
 	_apply_base_theme()
 	if ForkStyle.has_a_header_panel(_style):
@@ -222,8 +222,8 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 	# Layer 4 — border (transparent fill, just the outline on top of everything)
 	var border: Panel = Panel.new()
 	border.add_theme_stylebox_override("panel", ForkStyle.card_frame_box(_style))
-	if MiniGamePanel.has_drawn_frame(_style.frame):
-		border.draw.connect(func() -> void: MiniGamePanel.draw_frame(border, _style))
+	if StylePanel.has_drawn_frame(_style.frame):
+		border.draw.connect(func() -> void: StylePanel.draw_frame(border, _style))
 	_fill(border)
 	card.add_child(border)
 
@@ -267,6 +267,7 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.add_theme_color_override("font_color", _quiet_colour())
 		desc_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(13))
+		StyleFiles.give_story_font(desc_lbl, _style)
 		col.add_child(desc_lbl)
 
 	# round_count = rounds distinct to this branch, up to the fork's convergence (GameState.CurrentFork fills
@@ -430,6 +431,7 @@ func _make_list_row(index: int, path_data: Dictionary) -> Button:
 			"font_color", _meaning_colour(UITheme.ERROR_SOFT) if blocked else _tag_colour()
 		)
 		detail_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(12))
+		StyleFiles.give_story_font(detail_lbl, _style)
 		words.add_child(detail_lbl)
 
 	_let_clicks_through(margin)
@@ -883,6 +885,7 @@ func _apply_base_theme() -> void:
 
 	_fork_sub.add_theme_color_override("font_color", UITheme.DARK_TEXT)
 	_fork_sub.add_theme_font_size_override("font_size", UITheme.story_font_size(15))
+	StyleFiles.give_story_font(_fork_sub, _style)
 	_fork_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_fork_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -891,7 +894,7 @@ func _apply_base_theme() -> void:
 
 
 # The style a fork arranged on its backdrop is drawn in.
-func _arranged_style() -> MiniGameStyle:
+func _arranged_style() -> JourneyStyle:
 	return _style
 
 
@@ -902,8 +905,8 @@ func _put_title_on_a_header_panel() -> void:
 	header.custom_minimum_size.x = ForkStyle.HEADER_WIDTH
 	header.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	header.add_theme_stylebox_override("panel", ForkStyle.header_box(_style))
-	if MiniGamePanel.draws_over_its_box(_style):
-		header.draw.connect(func() -> void: MiniGamePanel.draw_over_box(header, _style))
+	if StylePanel.draws_over_its_box(_style):
+		header.draw.connect(func() -> void: StylePanel.draw_over_box(header, _style))
 	var words: VBoxContainer = VBoxContainer.new()
 	words.add_theme_constant_override("separation", 6)
 	header.add_child(words)

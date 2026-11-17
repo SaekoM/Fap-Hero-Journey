@@ -1,7 +1,7 @@
 class_name HudStyle
 extends RefCounted
 
-# How the round's own display takes the journey's style (MiniGameStyle). MINIGAMES_DESIGN.md → "Journey style",
+# How the round's own display takes the journey's style (JourneyStyle). MINIGAMES_DESIGN.md → "Journey style",
 # step 5.
 #
 # The HUD bar stays docked edge to edge under the video, so it takes the style's colours but no frame (the
@@ -11,7 +11,7 @@ extends RefCounted
 # curse, the boss's red.
 #
 # GameLoop always draws through these. Each takes `plain`, the box the app's own look has always used there, and
-# gives it back for the app's own look (MiniGameStyle.is_apps_own); a preview with no `plain` to give is drawn by
+# gives it back for the app's own look (JourneyStyle.is_apps_own); a preview with no `plain` to give is drawn by
 # the style's rule in the app's palette.
 
 const BAR_PAD_X: int = 20
@@ -32,7 +32,7 @@ const POP_BORDER: int = 2
 
 
 # The HUD bar: the style's surface, with its edge along the top, where it meets the video.
-static func bar_box(style: MiniGameStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
+static func bar_box(style: JourneyStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
 	if _keeps(plain, style):
 		return plain
 	var box: StyleBoxFlat = StyleBoxFlat.new()
@@ -47,54 +47,54 @@ static func bar_box(style: MiniGameStyle, plain: StyleBoxFlat = null) -> StyleBo
 
 
 # A colour for words on the HUD bar: `colour` made readable on the style's surface.
-static func on_bar(colour: Color, style: MiniGameStyle) -> Color:
+static func on_bar(colour: Color, style: JourneyStyle) -> Color:
 	return style.meaning_words(colour)
 
 
 # A colour for words or an edge on a plate over the video: `colour` made readable on the style's deep surface.
-static func on_plate(colour: Color, style: MiniGameStyle) -> Color:
+static func on_plate(colour: Color, style: JourneyStyle) -> Color:
 	if style.is_apps_own:
 		return colour
-	return MiniGameStyle.readable_on(colour, style.surface_deep, UITheme.MIN_TEXT_CONTRAST)
+	return JourneyStyle.readable_on(colour, style.surface_deep, UITheme.MIN_TEXT_CONTRAST)
 
 
 # Whether a rule hands back `plain`, the app's own box: under the app's own look, where it was given one.
-static func _keeps(plain: StyleBoxFlat, style: MiniGameStyle) -> bool:
+static func _keeps(plain: StyleBoxFlat, style: JourneyStyle) -> bool:
 	return style.is_apps_own and plain != null
 
 
 # The round's progress: a track set into the bar, and its fill in the accent.
-static func progress_track_box(style: MiniGameStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
+static func progress_track_box(style: JourneyStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
 	if _keeps(plain, style):
 		return plain
 	return _progress_box(style.surface_deep, style)
 
 
-static func progress_fill_box(style: MiniGameStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
+static func progress_fill_box(style: JourneyStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
 	if _keeps(plain, style):
 		return plain
 	return _progress_box(
-		MiniGameStyle.readable_on(style.accent, style.surface_deep, UITheme.MIN_UI_CONTRAST), style
+		JourneyStyle.readable_on(style.accent, style.surface_deep, UITheme.MIN_UI_CONTRAST), style
 	)
 
 
-static func _progress_box(colour: Color, style: MiniGameStyle) -> StyleBoxFlat:
+static func _progress_box(colour: Color, style: JourneyStyle) -> StyleBoxFlat:
 	var box: StyleBoxFlat = StyleBoxFlat.new()
 	box.bg_color = colour
 	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	MiniGamePanel.give_button_corners(box, style)
+	StylePanel.give_button_corners(box, style)
 	return box
 
 
 # Styles one of the HUD bar's buttons, at the bar's own smaller size. The app's own look letters each in a
 # colour of its own, `apps_own`; a style has its accent and its lesser accent to share between them, `colour`.
 static func style_bar_button(
-	button: Button, colour: Color, style: MiniGameStyle, apps_own: Variant = null
+	button: Button, colour: Color, style: JourneyStyle, apps_own: Variant = null
 ) -> void:
 	if style.is_apps_own and apps_own != null:
 		UITheme.style_button_subtle(button, apps_own, BAR_BUTTON_PAD_X, BAR_BUTTON_PAD_Y, 13, true)
 		return
-	MiniGamePanel.style_disableable_button(button, colour, style)
+	StylePanel.style_disableable_button(button, colour, style)
 	button.add_theme_font_size_override("font_size", BAR_BUTTON_FONT_SIZE)
 	for state: String in ["normal", "hover", "pressed", "disabled"]:
 		var box: StyleBoxFlat = button.get_theme_stylebox(state) as StyleBoxFlat
@@ -107,11 +107,11 @@ static func style_bar_button(
 # A card shown over the video, in the style's surface and frame, with the room `plain` (the app's own box for
 # it) has. An edge whose colour means something is kept.
 static func card_box(
-	plain: StyleBoxFlat, style: MiniGameStyle, keeps_its_edge: bool
+	plain: StyleBoxFlat, style: JourneyStyle, keeps_its_edge: bool
 ) -> StyleBoxFlat:
 	if _keeps(plain, style):
 		return plain
-	var box: StyleBoxFlat = MiniGamePanel.stylebox(style)
+	var box: StyleBoxFlat = StylePanel.stylebox(style)
 	box.content_margin_left = plain.content_margin_left
 	box.content_margin_right = plain.content_margin_right
 	box.content_margin_top = plain.content_margin_top
@@ -124,24 +124,24 @@ static func card_box(
 # Styles a button on a card or over the video, lettered and edged in `colour`, with the room the app's own look
 # gives it there.
 static func style_card_button(
-	button: Button, colour: Color, style: MiniGameStyle, pad_x: int = 16, pad_y: int = 10
+	button: Button, colour: Color, style: JourneyStyle, pad_x: int = 16, pad_y: int = 10
 ) -> void:
 	if style.is_apps_own:
 		UITheme.style_button(button, colour, pad_x, pad_y)
 		return
-	MiniGamePanel.style_button(button, colour, style)
+	StylePanel.style_button(button, colour, style)
 
 
 # A heading on a card or a screen: lettered in `colour`, which the caller has already taken from the style, and in
 # the style's typeface where it has one. A figure that counts up is not a heading and stays in the app's font.
-static func make_heading(label: Label, colour: Color, style: MiniGameStyle) -> void:
+static func make_heading(label: Label, colour: Color, style: JourneyStyle) -> void:
 	label.add_theme_color_override("font_color", colour)
 	StyleFiles.give_heading_font(label, style)
 
 
 # A small plate over the video, edged in `edge`: an effect's chip, a toast, a pop.
-static func plate_box(edge: Color, pad_x: int, pad_y: int, style: MiniGameStyle) -> StyleBoxFlat:
-	var box: StyleBoxFlat = MiniGamePanel.button_box(
+static func plate_box(edge: Color, pad_x: int, pad_y: int, style: JourneyStyle) -> StyleBoxFlat:
+	var box: StyleBoxFlat = StylePanel.button_box(
 		on_plate(edge, style), Color(style.surface_deep, PLATE_ALPHA), style
 	)
 	box.set_border_width_all(1)
@@ -154,7 +154,7 @@ static func plate_box(edge: Color, pad_x: int, pad_y: int, style: MiniGameStyle)
 
 # An active effect's chip, edged and lettered in the colour that says what kind of effect it is.
 static func chip_box(
-	meaning: Color, style: MiniGameStyle, plain: StyleBoxFlat = null
+	meaning: Color, style: JourneyStyle, plain: StyleBoxFlat = null
 ) -> StyleBoxFlat:
 	if _keeps(plain, style):
 		return plain
@@ -162,7 +162,7 @@ static func chip_box(
 
 
 # A toast across the top of the screen, edged in the style's accent.
-static func toast_box(style: MiniGameStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
+static func toast_box(style: JourneyStyle, plain: StyleBoxFlat = null) -> StyleBoxFlat:
 	if _keeps(plain, style):
 		return plain
 	var box: StyleBoxFlat = plate_box(style.accent, TOAST_PAD_X, TOAST_PAD_Y, style)
@@ -172,7 +172,7 @@ static func toast_box(style: MiniGameStyle, plain: StyleBoxFlat = null) -> Style
 
 # A pop that reports a gain or a loss, edged in the colour of what happened.
 static func pop_box(
-	what_happened: Color, style: MiniGameStyle, plain: StyleBoxFlat = null
+	what_happened: Color, style: JourneyStyle, plain: StyleBoxFlat = null
 ) -> StyleBoxFlat:
 	if _keeps(plain, style):
 		return plain

@@ -1553,6 +1553,17 @@ func _build_accessibility_section(display_section: VBoxContainer) -> VBoxContain
 	)
 	_add_accessibility_toggle(
 		section,
+		"STORY TEXT IN JOURNEY FONTS",
+		SettingsService.get_story_fonts(),
+		SettingsService.set_story_fonts,
+		(
+			"A journey can show its story text in a typeface of its own. Turn this off and story text is "
+			+ "always in the app's font, while the rest of the journey's style stays. Applies from the next "
+			+ "screen."
+		)
+	)
+	_add_accessibility_toggle(
+		section,
 		"MINI-GAME ASSIST",
 		SettingsService.get_minigame_assist(),
 		SettingsService.set_minigame_assist,

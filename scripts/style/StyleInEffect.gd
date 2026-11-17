@@ -1,7 +1,7 @@
-class_name JourneyStyle
+class_name StyleInEffect
 extends RefCounted
 
-# Which style is in effect for the player, inside the journey they are playing. A journey's style (MiniGameStyle) is
+# Which style is in effect for the player, inside the journey they are playing. A journey's style (JourneyStyle) is
 # the creator's, and a place in it may have a look of its own; whether any of it shows is the player's, by
 # OPTIONS → ACCESSIBILITY → JOURNEY STYLES. With that off, every journey looks and sounds as the app does.
 # MINIGAMES_DESIGN.md → "Journey style".
@@ -52,18 +52,18 @@ static func at_place(
 ) -> Dictionary:
 	if not styles_on:
 		return {}
-	var journeys: Dictionary = MiniGameStyle.normalize(journey_style)
+	var journeys: Dictionary = JourneyStyle.normalize(journey_style)
 	var place: Dictionary = JourneyData.setting_by_id(settings, str(node_data.get("setting", "")))
-	var places_look: Dictionary = MiniGameStyle.look_only(place.get("style", {}))
+	var places_look: Dictionary = JourneyStyle.look_only(place.get("style", {}))
 	if places_look.is_empty():
 		return journeys
-	return MiniGameStyle.with_files_of(places_look, journeys)
+	return JourneyStyle.with_files_of(places_look, journeys)
 
 
 # The style the player's mini-game `definition` draws and sounds with, in a journey whose style is `journey_style`.
-static func for_game(journey_style: Dictionary, definition: Dictionary) -> MiniGameStyle:
+static func for_game(journey_style: Dictionary, definition: Dictionary) -> JourneyStyle:
 	var styles_on: bool = SettingsService.get_journey_styles()
-	return MiniGameStyle.resolve(
+	return JourneyStyle.resolve(
 		shown_to_player(journey_style, styles_on),
 		game_shown_to_player(definition, styles_on),
 		UITheme.colour_mode
@@ -73,31 +73,31 @@ static func for_game(journey_style: Dictionary, definition: Dictionary) -> MiniG
 # The style a screen of the journey draws with, when `shown_style` is what in_effect() gave: the journey's, or the
 # app's own where it brings no look. Screens have no accent of their own, so it is the palette's. A typeface, a
 # picture and sounds only come with a look, so the app's own has none.
-static func for_screen(shown_style: Dictionary) -> MiniGameStyle:
+static func for_screen(shown_style: Dictionary) -> JourneyStyle:
 	var with_a_look: Dictionary = shown_style if brings_a_look(shown_style) else {}
-	return MiniGameStyle.resolve(with_a_look, {}, UITheme.colour_mode)
+	return JourneyStyle.resolve(with_a_look, {}, UITheme.colour_mode)
 
 
 # The style the screen of the node with `node_data` draws with: its place's look, else its part's.
-static func for_screen_at(node_data: Dictionary) -> MiniGameStyle:
+static func for_screen_at(node_data: Dictionary) -> JourneyStyle:
 	return for_screen(in_effect_at(node_data))
 
 
 # The style a display shared by the whole run draws with (the HUD, the map, the end screen): the style of the
 # part being played.
-static func for_shared_display() -> MiniGameStyle:
+static func for_shared_display() -> JourneyStyle:
 	return for_screen(in_effect())
 
 
 # Whether `shown_style` gives a screen a look other than the app's own. Without one a screen is left exactly as it
 # was before styles; a rendition that picks the app's own over a styled parent counts as without.
 static func brings_a_look(shown_style: Dictionary) -> bool:
-	return MiniGameStyle.is_a_look(shown_style)
+	return JourneyStyle.is_a_look(shown_style)
 
 
 # `journey_style` as a player sees it: itself, or no style at all with their journey styles off.
 static func shown_to_player(journey_style: Dictionary, styles_on: bool) -> Dictionary:
-	return MiniGameStyle.normalize(journey_style) if styles_on else {}
+	return JourneyStyle.normalize(journey_style) if styles_on else {}
 
 
 # `definition` as a player sees it: itself, or without its accent colour with their journey styles off.

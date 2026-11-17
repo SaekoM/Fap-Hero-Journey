@@ -82,14 +82,14 @@ var _moving_on_stage: Dictionary = {}
 var _stage_generation: int = 0  # bumped every line, so an entrance waiting on a dissolve knows it was overtaken
 
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
-# Set by GameLoop before the screen is added: the journey's style as the player sees it (JourneyStyle.in_effect).
+# Set by GameLoop before the screen is added: the journey's style as the player sees it (StyleInEffect.in_effect).
 # {} = the app's own, which leaves the storyboard exactly as it has always been.
 var journey_style: Dictionary = {}
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 
 
 func _ready() -> void:
-	_style = JourneyStyle.for_screen(journey_style)
+	_style = StyleInEffect.for_screen(journey_style)
 	_apply_layout()
 	_setup_bg_image()  # after _apply_layout: it reads $BgImage's finished expand/stretch
 	_apply_theme()
@@ -754,10 +754,11 @@ func _apply_text_rules() -> void:
 # The bar, the speaker's name, the line and SKIP, each as the style has it (StoryboardStyle).
 func _apply_look() -> void:
 	_vn_bar.add_theme_stylebox_override("panel", StoryboardStyle.bar_box(_style))
-	if MiniGamePanel.draws_over_its_box(_style):
-		_vn_bar.draw.connect(func() -> void: MiniGamePanel.draw_over_box(_vn_bar, _style))
+	if StylePanel.draws_over_its_box(_style):
+		_vn_bar.draw.connect(func() -> void: StylePanel.draw_over_box(_vn_bar, _style))
 	_speaker.add_theme_color_override("font_color", StoryboardStyle.speaker_colour(_style))
-	# The speaker's name is a heading; the line itself is story text and stays in the app's font.
+	# The speaker's name is a heading. The line is story text, and takes the typeface only where the author chose.
 	StyleFiles.give_heading_font(_speaker, _style)
+	StyleFiles.give_story_font(_dialogue, _style)
 	_dialogue.add_theme_color_override("font_color", _style.text)
 	StoryboardStyle.style_skip_button(_skip_btn, _style)

@@ -28,7 +28,7 @@ const ITEMS: Array[Dictionary] = [
 const COINS_HELD: int = 120
 
 var _stored: Dictionary = {}
-var _style: MiniGameStyle = MiniGameStyle.app_style()
+var _style: JourneyStyle = JourneyStyle.app_style()
 var _content: Control = null
 
 
@@ -38,13 +38,13 @@ func _init() -> void:
 
 # Shows `stored`, a journey's style as it is saved: {} is the app's own.
 func show_style(stored: Dictionary) -> void:
-	_stored = MiniGameStyle.normalize(stored)
-	_style = JourneyStyle.for_screen(_stored)
+	_stored = JourneyStyle.normalize(stored)
+	_style = StyleInEffect.for_screen(_stored)
 	_rebuild()
 
 
 func is_styled() -> bool:
-	return JourneyStyle.brings_a_look(_stored)
+	return StyleInEffect.brings_a_look(_stored)
 
 
 func _draw() -> void:
@@ -61,7 +61,7 @@ func _rebuild() -> void:
 	)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if is_styled():
-		MiniGamePanel.dress(panel, ShopStyle.panel_box(_style), _style)
+		StylePanel.dress(panel, ShopStyle.panel_box(_style), _style)
 	else:
 		panel.add_theme_stylebox_override("panel", _plain_panel_box())
 	add_child(panel)
@@ -109,7 +109,7 @@ func _make_card(item: Dictionary) -> Control:
 	var card: PanelContainer = PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if is_styled():
-		MiniGamePanel.dress(card, ShopStyle.card_box(_style, owned), _style)
+		StylePanel.dress(card, ShopStyle.card_box(_style, owned), _style)
 	else:
 		var edge: Color = UITheme.TOXIC_GREEN if owned else UITheme.PURPLE_MID
 		var ground: Color = UITheme.CARD_BG_DIM if owned else UITheme.CARD_BG
@@ -147,7 +147,7 @@ func _make_buy_button(item: Dictionary) -> Button:
 	button.disabled = bool(item["owned"]) or not affordable
 	var meaning: Color = UITheme.TOXIC_GREEN if item["owned"] else UITheme.DANGER
 	if is_styled():
-		MiniGamePanel.style_disableable_button(button, _style.accent, _style)
+		StylePanel.style_disableable_button(button, _style.accent, _style)
 		meaning = ShopStyle.on_deep(meaning, _style)
 	else:
 		UITheme.style_button_subtle(button, UITheme.PURPLE_BRIGHT)
@@ -166,7 +166,7 @@ func _make_continue_button() -> Button:
 	button.text = "CONTINUE"
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	if is_styled():
-		MiniGamePanel.style_button(button, _style.accent, _style)
+		StylePanel.style_button(button, _style.accent, _style)
 	else:
 		UITheme.style_button_subtle(button, UITheme.AMBER)
 	button.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)

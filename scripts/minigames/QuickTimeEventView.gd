@@ -90,7 +90,7 @@ var dim: float = 0.0:
 
 # The game's style: set by GameLoop before setup(). A Quick-Time Event has no panel, so only its bursts and its
 # sounds follow it. Until set, the app's own.
-var style: MiniGameStyle = MiniGameStyle.app_style()
+var style: JourneyStyle = JourneyStyle.app_style()
 # The words its creator changed (MiniGameWords): set by GameLoop before setup().
 var words: Dictionary = {}
 var _game: QuickTimeEventGame

@@ -33,10 +33,10 @@ var _price_mult: float = 1.0  # per-shop price multiplier from journey config
 var _cards_flow: HFlowContainer = null
 
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
-# Set by GameLoop before the screen is added: the journey's style as the player sees it (JourneyStyle.in_effect).
+# Set by GameLoop before the screen is added: the journey's style as the player sees it (StyleInEffect.in_effect).
 # {} = the app's own, which leaves the shop exactly as it has always been (ShopStyle).
 var journey_style: Dictionary = {}
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 
 # Auto-advance countdown (journey opt-in). GameLoop sets auto_advance_secs before setup(); when >0 the
 # shop auto-continues after that many seconds (so a player can't linger to "rest"). Mirrors ForkScreen.
@@ -47,7 +47,7 @@ var _countdown_lbl: Label = null
 
 
 func _ready() -> void:
-	_style = JourneyStyle.for_screen(journey_style)
+	_style = StyleInEffect.for_screen(journey_style)
 	_apply_layout()
 	_apply_theme()
 	_add_map_button()
@@ -367,8 +367,8 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var card: PanelContainer = PanelContainer.new()
 	card.custom_minimum_size = Vector2(240, 340)
 	card.add_theme_stylebox_override("panel", _card_stylebox(false))
-	if MiniGamePanel.draws_over_its_box(_style):
-		card.draw.connect(func() -> void: MiniGamePanel.draw_over_box(card, _style))
+	if StylePanel.draws_over_its_box(_style):
+		card.draw.connect(func() -> void: StylePanel.draw_over_box(card, _style))
 
 	var inner: MarginContainer = MarginContainer.new()
 	inner.add_theme_constant_override("margin_left", 16)
@@ -417,6 +417,7 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	desc_lbl.add_theme_color_override("font_color", _style.quiet_words(UITheme.DARK_TEXT))
 	desc_lbl.add_theme_font_size_override("font_size", 12)
+	StyleFiles.give_story_font(desc_lbl, _style)
 	col.add_child(desc_lbl)
 
 	# Stats row: duration
@@ -652,7 +653,7 @@ func _apply_theme() -> void:
 	panel_style.content_margin_right = 28
 	panel_style.content_margin_top = 22
 	panel_style.content_margin_bottom = 22
-	MiniGamePanel.dress(_panel, ShopStyle.panel_box(_style, panel_style), _style)
+	StylePanel.dress(_panel, ShopStyle.panel_box(_style, panel_style), _style)
 
 	_title.add_theme_color_override("font_color", _style.accent_words(UITheme.MAGENTA))
 	StyleFiles.give_heading_font(_title, _style)
@@ -681,6 +682,7 @@ func _apply_theme() -> void:
 
 	_subtitle.add_theme_color_override("font_color", _style.quiet_words(UITheme.DARK_TEXT))
 	_subtitle.add_theme_font_size_override("font_size", 12)
+	StyleFiles.give_story_font(_subtitle, _style)
 	_subtitle.uppercase = true
 
 	ShopStyle.style_button(_continue, UITheme.AMBER, _style.accent, _style, false)
@@ -690,7 +692,7 @@ func _apply_theme() -> void:
 
 
 # The style a shop arranged on its backdrop is drawn in.
-func _arranged_style() -> MiniGameStyle:
+func _arranged_style() -> JourneyStyle:
 	return _style
 
 

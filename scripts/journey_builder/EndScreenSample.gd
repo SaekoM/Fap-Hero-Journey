@@ -47,7 +47,7 @@ func _build(root: Control) -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(spacer)
 	var back: Button = _picture_of_a_button("BACK TO MENU")
-	MiniGamePanel.style_button(back, _style.accent, _style)
+	StylePanel.style_button(back, _style.accent, _style)
 	back.add_theme_font_size_override("font_size", ROW_FONT_SIZE)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(back)

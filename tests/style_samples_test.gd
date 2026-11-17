@@ -3,8 +3,8 @@ extends GdUnitTestSuite
 # The style editor's pictures of the round's display, the map and the end screen (HudSample, MapSample,
 # EndScreenSample), and what they share (StyleSampleBase).
 
-const GOTHIC: Dictionary = {"preset": MiniGameStyle.PRESET_GOTHIC}
-const GIRLY: Dictionary = {"preset": MiniGameStyle.PRESET_GIRLY}
+const GOTHIC: Dictionary = {"preset": JourneyStyle.PRESET_GOTHIC}
+const GIRLY: Dictionary = {"preset": JourneyStyle.PRESET_GIRLY}
 
 
 func _shown(sample: StyleSampleBase, stored: Dictionary) -> StyleSampleBase:
@@ -25,7 +25,7 @@ func test_every_preview_builds_for_every_preset_and_for_none() -> void:
 	for sample: StyleSampleBase in samples:
 		_shown(sample, {})
 		assert_bool(sample.is_styled()).is_false()
-		for preset: String in MiniGameStyle.PRESETS:
+		for preset: String in JourneyStyle.PRESETS:
 			sample.show_style({"preset": preset})
 			assert_object(sample._content).is_not_null()
 			assert_bool(_labels_of(sample).size() > 0).is_true()
@@ -42,7 +42,7 @@ func test_showing_another_style_replaces_the_picture() -> void:
 
 
 func test_the_rounds_bar_shows_the_score_in_the_accent_and_coins_in_their_own_colour() -> void:
-	var gothic: MiniGameStyle = MiniGameStyle.resolve(GOTHIC, {}, UITheme.colour_mode)
+	var gothic: JourneyStyle = JourneyStyle.resolve(GOTHIC, {}, UITheme.colour_mode)
 	var sample: StyleSampleBase = _shown(auto_free(HudSample.new()), GOTHIC)
 	var colours: Dictionary = {}
 	for label: Label in _labels_of(sample):
@@ -78,7 +78,7 @@ func test_the_maps_nodes_are_placed_inside_its_panel() -> void:
 
 # The end screen's new high score keeps its gold under a style.
 func test_the_end_screens_high_score_keeps_its_gold() -> void:
-	var gothic: MiniGameStyle = MiniGameStyle.resolve(GOTHIC, {}, UITheme.colour_mode)
+	var gothic: JourneyStyle = JourneyStyle.resolve(GOTHIC, {}, UITheme.colour_mode)
 	var sample: StyleSampleBase = _shown(auto_free(EndScreenSample.new()), GOTHIC)
 	var high_score_lines: int = 0
 	for label: Label in _labels_of(sample):

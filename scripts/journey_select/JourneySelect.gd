@@ -116,6 +116,10 @@ var _rendition_btn: Button = null
 # (lazily) and repositioned against the modal's right edge when the modal opens
 # or the viewport resizes. _scoreboard_content holds the per-journey rows.
 var _scoreboard_panel: PanelContainer = null
+# The style the detail page is drawn in: that of the journey (or rendition) it shows, or the app's own
+# (JourneyDetailStyle). Everything on the page takes its colours and boxes from it.
+var _page_look: JourneyStyle = JourneyStyle.app_style()
+var _page_dividers: Array[HSeparator] = []
 var _scoreboard_content: VBoxContainer = null
 const SCOREBOARD_PANEL_W: int = 300
 const SCOREBOARD_PANEL_GAP: int = 16
@@ -360,28 +364,13 @@ func _apply_theme() -> void:
 	UITheme.style_option_button(_tag_filter)
 	_style_label(_count_label, UITheme.PURPLE_TEXT, 12, true)
 
-	_style_modal_panel()
-
-	_style_label(_modal_title, UITheme.PURPLE_BRIGHT, 22, true)
-	_style_label(_modal_author, UITheme.PURPLE_TEXT, 13, false)
-	_style_label(_modal_diff, UITheme.MAGENTA, 15, true)
-	_style_label(_modal_desc, UITheme.WHITE_SOFT, 12, false)
 	_modal_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-
-	_style_label(_stat_rounds, UITheme.WHITE_SOFT, 13, true)
-	_style_label(_stat_actions, UITheme.WHITE_SOFT, 13, true)
-	_style_label(_stat_length, UITheme.WHITE_SOFT, 13, true)
 	_stat_finish = Label.new()
-	_style_label(_stat_finish, UITheme.AFTERCARE_EDGE, 11, true)
 	_stat_finish.visible = false
 	var stats_row: Control = _stat_length.get_parent()
 	stats_row.get_parent().add_child(_stat_finish)
 	stats_row.get_parent().move_child(_stat_finish, stats_row.get_index() + 1)
 
-	_style_label(_rounds_hdr, UITheme.TEXT_HINT, 11, true)
-
-	var sep_style: StyleBoxFlat = StyleBoxFlat.new()
-	sep_style.bg_color = UITheme.SEPARATOR
 	for sep_path in [
 		"DetailModal/ModalPanel/ModalLayout/DetailsColumn/StatsDivider",
 		"DetailModal/ModalPanel/ModalLayout/DetailsColumn/RoundsDivider",
@@ -389,12 +378,126 @@ func _apply_theme() -> void:
 	]:
 		var sep: HSeparator = get_node_or_null(sep_path)
 		if sep:
-			sep.add_theme_stylebox_override("separator", sep_style)
+			_page_dividers.append(sep)
 
 	_backdrop.color = Color(0.0, 0.0, 0.0, 0.85)
+	# Connected once; what it draws follows the look of whichever journey the page shows.
+	_modal_panel.draw.connect(_draw_over_page_panel.bind(_modal_panel))
+	_dress_page()
 
 
-func _style_modal_panel() -> void:
+# ── The journey's look on its detail page ────────────────────────────────────
+
+
+# Dresses the detail page in the style of the journey it shows, or of the rendition picked on it: its panels,
+# its words, its rules and its buttons (JourneyDetailStyle). The page is built once and kept, so this runs each
+# time what it shows changes; what is rebuilt for each journey (the round list, the scoreboard's rows) takes its
+# colours from _page_look as it is built. The list behind the page and the app's sounds are left alone.
+func _dress_page() -> void:
+	_page_look = JourneyDetailStyle.look_for(
+		_page_style_stored(), SettingsService.get_journey_styles(), UITheme.colour_mode
+	)
+	var look: JourneyStyle = _page_look
+	_modal_panel.add_theme_stylebox_override(
+		"panel", JourneyDetailStyle.panel_box(look, _plain_modal_box())
+	)
+	_modal_panel.queue_redraw()
+	_dress_scoreboard_panel()
+
+	_letter_page_label(
+		_modal_title, UITheme.PURPLE_BRIGHT, look.accent_words(UITheme.PURPLE_BRIGHT), 22
+	)
+	JourneyDetailStyle.give_heading_font(_modal_title, look)
+	_style_label(_modal_author, UITheme.PURPLE_TEXT, 13, false)
+	StylePanel.reletter(_modal_author, look.text_dim, look)
+	_style_label(_modal_desc, UITheme.WHITE_SOFT, 12, false)
+	StylePanel.reletter(_modal_desc, look.text, look)
+	for stat: Label in [_stat_rounds, _stat_actions, _stat_length]:
+		_letter_page_label(stat, UITheme.WHITE_SOFT, look.text, 13)
+	_letter_page_label(
+		_stat_finish, UITheme.AFTERCARE_EDGE, look.meaning_words(UITheme.AFTERCARE_EDGE), 11
+	)
+	_letter_page_label(_rounds_hdr, UITheme.TEXT_HINT, look.text_dim, 11)
+	_colour_difficulty()
+
+	var plain_rule: StyleBoxFlat = StyleBoxFlat.new()
+	plain_rule.bg_color = UITheme.SEPARATOR
+	for divider: HSeparator in _page_dividers:
+		divider.add_theme_stylebox_override(
+			"separator", JourneyDetailStyle.divider_box(look, plain_rule)
+		)
+
+	_style_page_button(_edit_btn, UITheme.PURPLE_MID, look.second)
+	# DELETE's red is what it means, under any style.
+	_style_page_button(_delete_btn, UITheme.DANGER, UITheme.DANGER)
+	if _export_btn != null:
+		_style_page_button(_export_btn, UITheme.CYAN, look.second)
+	if _rendition_btn != null:
+		_style_page_button(_rendition_btn, UITheme.PURPLE_MID, look.second)
+	_style_run_buttons()
+
+
+# The stored style the page shows: the rendition's own where one is picked and has one, otherwise the journey's.
+func _page_style_stored() -> Dictionary:
+	var renditions_own: Dictionary = JourneyStyle.normalize(
+		_selected_rendition.get("journey_style", {})
+	)
+	if not renditions_own.is_empty():
+		return renditions_own
+	return _current_journey.get("journey_style", {})
+
+
+# An upper-case label on the page: `apps_own` in the app's own look, `styled` under a style.
+func _letter_page_label(label: Label, apps_own: Color, styled: Color, font_size: int) -> void:
+	_style_label(label, apps_own, font_size, true)
+	StylePanel.reletter(label, styled, _page_look)
+
+
+func _style_page_button(button: Button, apps_own: Color, styled: Color) -> void:
+	JourneyDetailStyle.style_button(button, apps_own, styled, _page_look)
+
+
+# PLAY, and the buttons that resume a run. With a run to resume, RESUME is the main button and PLAY, which would
+# start over, is the lesser one.
+func _style_run_buttons() -> void:
+	var look: JourneyStyle = _page_look
+	if _resume_btn != null:
+		_style_page_button(_resume_btn, UITheme.AMBER, look.accent)
+		_style_page_button(_play_btn, UITheme.PURPLE_MID, look.second)
+	else:
+		_style_page_button(_play_btn, UITheme.PURPLE_BRIGHT, look.accent)
+	if _rend_resume_btn != null:
+		_style_page_button(_rend_resume_btn, UITheme.CYAN, look.accent)
+	if is_instance_valid(_rend_delete_btn):
+		_style_page_button(_rend_delete_btn, UITheme.MAGENTA, look.second)
+
+
+# The difficulty keeps the colour that says how hard the journey is, made readable on a style's surface.
+func _colour_difficulty() -> void:
+	var difficulty: String = _current_journey.get("difficulty", "Unknown")
+	_style_label(_modal_diff, UITheme.MAGENTA, 15, true)
+	_modal_diff.add_theme_color_override(
+		"font_color", _page_look.meaning_words(UITheme.difficulty_color(difficulty))
+	)
+
+
+# The style's picture and the lines of its frame, over the box of one of the page's two panels. It draws
+# nothing in the app's own look.
+func _draw_over_page_panel(panel: Control) -> void:
+	StylePanel.draw_over_box(panel, _page_look)
+
+
+func _dress_scoreboard_panel() -> void:
+	if _scoreboard_panel == null:
+		return
+	_scoreboard_panel.add_theme_stylebox_override(
+		"panel", JourneyDetailStyle.panel_box(_page_look, _plain_scoreboard_box())
+	)
+	_scoreboard_panel.queue_redraw()
+
+
+# The detail page's panel in the app's own look.
+func _plain_modal_box() -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.PANEL_BG
 	s.border_color = UITheme.PURPLE_BRIGHT
@@ -412,7 +515,7 @@ func _style_modal_panel() -> void:
 	s.content_margin_right = 28
 	s.content_margin_top = 28
 	s.content_margin_bottom = 28
-	_modal_panel.add_theme_stylebox_override("panel", s)
+	return s
 
 
 # Thin delegates to UITheme — the canonical styling lives there. Args preserve this screen's padding.
@@ -1799,13 +1902,14 @@ func _apply_modal_size() -> void:
 
 
 func _populate_modal(journey: Dictionary) -> void:
+	# A journey opens on its base, so the page starts in the journey's own style.
+	_selected_rendition = {}
+	_dress_page()
 	_modal_title.text = journey.get("title", "Unknown")
 	_modal_author.text = tr("by ") + (journey.get("author", tr("Unknown")) as String)
 
 	var diff: String = journey.get("difficulty", "Unknown")
 	_modal_diff.text = "◆  " + diff.to_upper()
-	var diff_color: Color = UITheme.difficulty_color(diff)
-	_modal_diff.add_theme_color_override("font_color", diff_color)
 
 	# Tag chips — rebuilt each time the modal opens (named so the prior row,
 	# if any, can be removed first).
@@ -1861,6 +1965,19 @@ func _ensure_scoreboard_panel() -> void:
 	_scoreboard_panel = PanelContainer.new()
 	_scoreboard_panel.name = "ScoreboardPanel"
 	_scoreboard_panel.custom_minimum_size = Vector2(SCOREBOARD_PANEL_W, 0)
+	_scoreboard_panel.draw.connect(_draw_over_page_panel.bind(_scoreboard_panel))
+	_dress_scoreboard_panel()
+
+	_scoreboard_content = VBoxContainer.new()
+	_scoreboard_content.add_theme_constant_override("separation", 6)
+	_scoreboard_content.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_scoreboard_panel.add_child(_scoreboard_content)
+
+	_modal.add_child(_scoreboard_panel)
+
+
+# The scoreboard's panel in the app's own look.
+func _plain_scoreboard_box() -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.PANEL_BG
 	s.border_color = UITheme.PURPLE_BRIGHT
@@ -1876,14 +1993,7 @@ func _ensure_scoreboard_panel() -> void:
 	s.content_margin_right = 18
 	s.content_margin_top = 20
 	s.content_margin_bottom = 20
-	_scoreboard_panel.add_theme_stylebox_override("panel", s)
-
-	_scoreboard_content = VBoxContainer.new()
-	_scoreboard_content.add_theme_constant_override("separation", 6)
-	_scoreboard_content.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_scoreboard_panel.add_child(_scoreboard_content)
-
-	_modal.add_child(_scoreboard_panel)
+	return s
 
 
 # Rebuilds the floating HIGH SCORES panel from the journey's recorded runs
@@ -1903,15 +2013,16 @@ func _populate_scoreboard(journey: Dictionary) -> void:
 	title.text = "HIGH SCORES"
 	title.uppercase = true
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	title.add_theme_color_override("font_color", _page_look.text)
 	title.add_theme_font_size_override("font_size", 13)
+	StyleFiles.give_heading_font(title, _page_look)
 	hdr.add_child(title)
 	if not runs.is_empty():
 		var clear_btn: Button = Button.new()
 		clear_btn.text = "CLEAR"
 		clear_btn.focus_mode = Control.FOCUS_NONE
 		clear_btn.add_theme_font_size_override("font_size", 10)
-		clear_btn.add_theme_color_override("font_color", UITheme.DANGER)
+		clear_btn.add_theme_color_override("font_color", _page_look.meaning_words(UITheme.DANGER))
 		clear_btn.flat = true
 		clear_btn.pressed.connect(_on_clear_scores_pressed)
 		hdr.add_child(clear_btn)
@@ -1924,7 +2035,7 @@ func _populate_scoreboard(journey: Dictionary) -> void:
 		var empty: Label = Label.new()
 		empty.text = "No runs yet — play it!"
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty.add_theme_color_override("font_color", UITheme.PURPLE_TEXT)
+		empty.add_theme_color_override("font_color", _page_look.quiet_words(UITheme.PURPLE_TEXT))
 		empty.add_theme_font_size_override("font_size", 11)
 		_scoreboard_content.add_child(empty)
 	else:
@@ -1953,33 +2064,39 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 	var rank_lbl: Label = Label.new()
 	rank_lbl.text = "%d." % rank
 	rank_lbl.custom_minimum_size = Vector2(22, 0)
-	rank_lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+	rank_lbl.add_theme_color_override("font_color", _page_look.quiet_words(UITheme.TEXT_HINT))
 	rank_lbl.add_theme_font_size_override("font_size", 12)
 	row.add_child(rank_lbl)
 
 	var score_lbl: Label = Label.new()
 	score_lbl.text = _format_score(int(run.get("score", 0)))
 	score_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	score_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	score_lbl.add_theme_color_override("font_color", _page_look.text)
 	score_lbl.add_theme_font_size_override("font_size", 12)
 	row.add_child(score_lbl)
 
 	var outcome_lbl: Label = Label.new()
 	if bool(run.get("completed", false)):
 		outcome_lbl.text = "✓ COMPLETE"
-		outcome_lbl.add_theme_color_override("font_color", UITheme.SUCCESS)
+		outcome_lbl.add_theme_color_override(
+			"font_color", _page_look.meaning_words(UITheme.SUCCESS)
+		)
 	else:
 		outcome_lbl.text = (
 			tr("✗ ROUND %d/%d") % [int(run.get("rounds_done", 0)), int(run.get("rounds_total", 0))]
 		)
-		outcome_lbl.add_theme_color_override("font_color", UITheme.ERROR_SOFT)
+		outcome_lbl.add_theme_color_override(
+			"font_color", _page_look.meaning_words(UITheme.ERROR_SOFT)
+		)
 	outcome_lbl.add_theme_font_size_override("font_size", 11)
 	row.add_child(outcome_lbl)
 
 	if bool(run.get("assisted", false)):
 		var assisted_lbl: Label = Label.new()
 		assisted_lbl.text = "ASSISTED"
-		assisted_lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+		assisted_lbl.add_theme_color_override(
+			"font_color", _page_look.quiet_words(UITheme.TEXT_HINT)
+		)
 		assisted_lbl.add_theme_font_size_override("font_size", 11)
 		row.add_child(assisted_lbl)
 
@@ -1987,7 +2104,7 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 	date_lbl.text = _format_short_date(str(run.get("date", "")))
 	date_lbl.custom_minimum_size = Vector2(56, 0)
 	date_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	date_lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+	date_lbl.add_theme_color_override("font_color", _page_look.quiet_words(UITheme.TEXT_HINT))
 	date_lbl.add_theme_font_size_override("font_size", 11)
 	row.add_child(date_lbl)
 
@@ -2089,14 +2206,16 @@ func _update_node_view(journey: Dictionary) -> void:
 			lbl.custom_minimum_size = Vector2(col[1], 0)
 		if col[2]:
 			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+		lbl.add_theme_color_override("font_color", _page_look.quiet_words(UITheme.TEXT_HINT))
 		lbl.add_theme_font_size_override("font_size", 10)
 		lbl.uppercase = true
 		hdr.add_child(lbl)
 	var hdr_line: HSeparator = HSeparator.new()
 	var hdr_style: StyleBoxFlat = StyleBoxFlat.new()
 	hdr_style.bg_color = Color(UITheme.SEPARATOR.r, UITheme.SEPARATOR.g, UITheme.SEPARATOR.b, 0.3)
-	hdr_line.add_theme_stylebox_override("separator", hdr_style)
+	hdr_line.add_theme_stylebox_override(
+		"separator", JourneyDetailStyle.divider_box(_page_look, hdr_style)
+	)
 	_round_list.add_child(hdr_line)
 
 	_add_seq_to_list(
@@ -2314,7 +2433,7 @@ func _refresh_rendition_selector(journey: Dictionary) -> void:
 	var del_btn: Button = Button.new()
 	del_btn.text = "🗑"
 	del_btn.tooltip_text = "Delete this rendition"
-	_style_button(del_btn, UITheme.MAGENTA)
+	_style_page_button(del_btn, UITheme.MAGENTA, _page_look.second)
 	del_btn.visible = false
 	del_btn.pressed.connect(_confirm_delete_rendition)
 	_carousel.set_side_control(del_btn)
@@ -2330,7 +2449,10 @@ func _on_carousel_selected(idx: int) -> void:
 	_selected_rendition = {} if idx <= 0 or idx > rends.size() else (rends[idx - 1] as Dictionary)
 	if _rend_delete_btn != null:
 		_rend_delete_btn.visible = idx != 0
+	# A rendition with a style of its own shows the page in it.
+	_dress_page()
 	_update_node_view_for_selection()
+	_populate_scoreboard(_current_journey)
 
 
 # Creates or removes the Resume button based on whether the current journey
@@ -2343,7 +2465,6 @@ func _refresh_resume_button(journey: Dictionary) -> void:
 		if _resume_btn == null:
 			_resume_btn = Button.new()
 			_resume_btn.text = "▶  RESUME"
-			_style_button(_resume_btn, UITheme.AMBER)
 			_resume_btn.pressed.connect(_on_resume_pressed)
 			var action_row: HBoxContainer = _play_btn.get_parent()
 			action_row.add_child(_resume_btn)
@@ -2352,13 +2473,12 @@ func _refresh_resume_button(journey: Dictionary) -> void:
 			# (after add_child, which is where the global wiring hooks it).
 			UISound.mute_button(_resume_btn)
 		_play_btn.text = "↻  NEW RUN"
-		_style_button(_play_btn, UITheme.PURPLE_MID)
 	else:
 		if _resume_btn != null:
 			_resume_btn.queue_free()
 			_resume_btn = null
 		_play_btn.text = "▶  PLAY"
-		_style_button(_play_btn, UITheme.PURPLE_BRIGHT)
+	_style_run_buttons()
 
 
 # Loads the save file for the current journey, restores game state into the
@@ -2562,7 +2682,7 @@ func _refresh_rend_resume_button() -> void:
 		if _rend_resume_btn == null:
 			_rend_resume_btn = Button.new()
 			_rend_resume_btn.text = "▶  RESUME PART 2"
-			_style_button(_rend_resume_btn, UITheme.CYAN)
+			_style_page_button(_rend_resume_btn, UITheme.CYAN, _page_look.accent)
 			_rend_resume_btn.pressed.connect(_on_rend_resume_pressed)
 			var action_row: HBoxContainer = _play_btn.get_parent()
 			action_row.add_child(_rend_resume_btn)
@@ -2688,7 +2808,9 @@ func _add_seq_to_list(
 				else:
 					shop_lbl.text = "  ◆  SHOP"
 				shop_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				shop_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+				shop_lbl.add_theme_color_override(
+					"font_color", _page_look.accent_words(UITheme.MAGENTA)
+				)
 				shop_lbl.add_theme_font_size_override("font_size", 11)
 				shop_row.add_child(shop_lbl)
 				list.add_child(_maybe_blur(_indent_wrap(shop_row, indent), str(shop.get("id", ""))))
@@ -2712,7 +2834,9 @@ func _add_seq_to_list(
 					sb_coins_lbl.text = "♦ %d" % sb_coins
 					sb_coins_lbl.custom_minimum_size = Vector2(72, 0)
 					sb_coins_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-					sb_coins_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+					sb_coins_lbl.add_theme_color_override(
+						"font_color", _page_look.accent_words(UITheme.MAGENTA)
+					)
 					sb_coins_lbl.add_theme_font_size_override("font_size", 12)
 					sb_row.add_child(sb_coins_lbl)
 				list.add_child(
@@ -2727,7 +2851,9 @@ func _add_seq_to_list(
 				var order_lbl: Label = Label.new()
 				order_lbl.text = "%02d." % order
 				order_lbl.custom_minimum_size = Vector2(36, 0)
-				order_lbl.add_theme_color_override("font_color", UITheme.PURPLE_TEXT)
+				order_lbl.add_theme_color_override(
+					"font_color", _page_look.quiet_words(UITheme.PURPLE_TEXT)
+				)
 				order_lbl.add_theme_font_size_override("font_size", 12)
 				row.add_child(order_lbl)
 				var name_lbl: Label = Label.new()
@@ -2735,7 +2861,8 @@ func _add_seq_to_list(
 				name_lbl.text = ("⚔  " + round_name_text) if is_boss else round_name_text
 				name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				name_lbl.add_theme_color_override(
-					"font_color", UITheme.DANGER if is_boss else UITheme.WHITE_SOFT
+					"font_color",
+					_page_look.meaning_words(UITheme.DANGER) if is_boss else _page_look.text
 				)
 				name_lbl.add_theme_font_size_override("font_size", 13)
 				row.add_child(name_lbl)
@@ -2746,21 +2873,25 @@ func _add_seq_to_list(
 				dur_lbl.text = ("~" if is_pool else "") + _format_duration(dur_secs)
 				dur_lbl.custom_minimum_size = Vector2(56, 0)
 				dur_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-				dur_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+				dur_lbl.add_theme_color_override("font_color", _page_look.text)
 				dur_lbl.add_theme_font_size_override("font_size", 12)
 				row.add_child(dur_lbl)
 				var acts_lbl: Label = Label.new()
 				acts_lbl.text = str(round_data.get("action_count", 0)) + tr(" actions")
 				acts_lbl.custom_minimum_size = Vector2(72, 0)
 				acts_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-				acts_lbl.add_theme_color_override("font_color", UITheme.PURPLE_TEXT)
+				acts_lbl.add_theme_color_override(
+					"font_color", _page_look.quiet_words(UITheme.PURPLE_TEXT)
+				)
 				acts_lbl.add_theme_font_size_override("font_size", 12)
 				row.add_child(acts_lbl)
 				var coins_lbl: Label = Label.new()
 				coins_lbl.text = "♦ " + str(round_data.get("coins", 0))
 				coins_lbl.custom_minimum_size = Vector2(72, 0)
 				coins_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-				coins_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+				coins_lbl.add_theme_color_override(
+					"font_color", _page_look.accent_words(UITheme.MAGENTA)
+				)
 				coins_lbl.add_theme_font_size_override("font_size", 12)
 				row.add_child(coins_lbl)
 				list.add_child(
@@ -2800,7 +2931,7 @@ func _add_fork_to_list(list: VBoxContainer, fork: Dictionary, indent: int) -> vo
 	else:
 		fork_lbl.text = tr("⑂  FORK  (%d PATHS)") % paths.size()
 	fork_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fork_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
+	fork_lbl.add_theme_color_override("font_color", _page_look.accent_words(UITheme.MAGENTA))
 	fork_lbl.add_theme_font_size_override("font_size", 11)
 	fork_row.add_child(fork_lbl)
 	var fork_id: String = str(fork.get("id", ""))
@@ -2817,7 +2948,9 @@ func _add_fork_to_list(list: VBoxContainer, fork: Dictionary, indent: int) -> vo
 		var path_lbl: Label = Label.new()
 		path_lbl.text = tr("▸  PATH %d: %s") % [pi + 1, path_name.to_upper()]
 		path_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		path_lbl.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
+		path_lbl.add_theme_color_override(
+			"font_color", _page_look.second_words(UITheme.PURPLE_BRIGHT)
+		)
 		path_lbl.add_theme_font_size_override("font_size", 11)
 		path_row.add_child(path_lbl)
 		list.add_child(_maybe_blur(_indent_wrap(path_row, indent + 1), fork_id))

@@ -88,4 +88,4 @@ func _make_bar() -> PanelContainer:
 
 
 func _draw_bar_picture(bar: Control) -> void:
-	MiniGamePanel.draw_picture_in(bar, Rect2(Vector2.ZERO, bar.size), _style)
+	StylePanel.draw_picture_in(bar, Rect2(Vector2.ZERO, bar.size), _style)

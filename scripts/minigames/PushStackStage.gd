@@ -66,9 +66,9 @@ const DOME_POINTS: int = 48
 
 var art: StackArt
 # The game's style; the view sets it. Until then, the app's own.
-var style: MiniGameStyle = MiniGameStyle.app_style()
+var style: JourneyStyle = JourneyStyle.app_style()
 # What a drawn object's table is drawn in, whatever the game's style.
-var _apps_own_style: MiniGameStyle = MiniGameStyle.app_style()
+var _apps_own_style: JourneyStyle = JourneyStyle.app_style()
 var accent: Color = Color.WHITE
 var pieces: int = 1
 var most_pieces: int = 1
@@ -209,7 +209,7 @@ func _table_y() -> float:
 
 # What the table, the outline and the dust are drawn in: the game's style under a look that takes it, and the app's
 # own under a drawn object, which keeps the table it has always stood on.
-func _furniture() -> MiniGameStyle:
+func _furniture() -> JourneyStyle:
 	return style if art.takes_style() else _apps_own_style
 
 

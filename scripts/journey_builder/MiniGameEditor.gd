@@ -21,6 +21,8 @@ const KIND_NAMES: Dictionary = {
 	EchoGame.KIND: "Echo",
 	MemoryPairsGame.KIND: "Memory Pairs",
 	SlidePuzzleGame.KIND: "Slide Puzzle",
+	QuizGame.KIND: "Quiz",
+	RedLightGame.KIND: "Red Light, Green Light",
 }
 # The games a node can host, in the order the builder offers them. Quick-Time Event runs on a boss
 # timeline instead (phase 3).
@@ -34,6 +36,8 @@ const NODE_KINDS: Array[String] = [
 	EchoGame.KIND,
 	MemoryPairsGame.KIND,
 	SlidePuzzleGame.KIND,
+	QuizGame.KIND,
+	RedLightGame.KIND,
 ]
 # A mini-game is meant to be over within this (owner, 2026-11-12).
 const QUICK_GAME_SECS: int = 300
@@ -52,6 +56,8 @@ const LIBRARY_KINDS: Array[String] = [
 	EchoGame.KIND,
 	MemoryPairsGame.KIND,
 	SlidePuzzleGame.KIND,
+	QuizGame.KIND,
+	RedLightGame.KIND,
 	QuickTimeEventGame.KIND,
 ]
 # How far above the current top a new pot tier starts.
@@ -111,7 +117,7 @@ var _library_list: VBoxContainer = null  # the open library modal's rows, else n
 var _left_as_type: Dictionary = {}
 var _style_summary: Label = null  # JOURNEY INFO's line saying what the journey's style is, else null or freed
 # The open game editor's sample of the journey's style in the game's accent colour, else null or freed.
-var _game_style_sample: MiniGameStylePicker.Sample = null
+var _game_style_sample: JourneyStylePicker.Sample = null
 
 
 func _init(owner: JourneyBuilder, panel: BuilderSidePanel) -> void:
@@ -194,9 +200,9 @@ func make_style_section() -> Control:
 static func style_summary_text(
 	stored: Dictionary, in_rendition: bool, parents: Dictionary
 ) -> String:
-	if in_rendition and MiniGameStyle.normalize(stored).is_empty():
-		return "The parent's style (%s)" % MiniGameStyle.summary(parents)
-	return MiniGameStyle.summary(stored)
+	if in_rendition and JourneyStyle.normalize(stored).is_empty():
+		return "The parent's style (%s)" % JourneyStyle.summary(parents)
+	return JourneyStyle.summary(stored)
 
 
 func _update_style_summary() -> void:
@@ -226,7 +232,7 @@ func open_style_editor() -> void:
 	scroll.custom_minimum_size = Vector2(STYLE_CHOICES_WIDTH, 0.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_child(scroll)
-	var style_picker: MiniGameStylePicker = MiniGameStylePicker.new()
+	var style_picker: JourneyStylePicker = JourneyStylePicker.new()
 	style_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	style_picker.offers_files = true
 	var beside_the_scroll_bar: MarginContainer = MarginContainer.new()
@@ -257,7 +263,7 @@ func open_style_editor() -> void:
 
 # The right of the style editor: the style on each screen that takes it, one at a time, chosen by the buttons above.
 # The mini-game sample is the picker's own; the others follow every change the picker reports.
-func _make_style_previews(style_picker: MiniGameStylePicker) -> Control:
+func _make_style_previews(style_picker: JourneyStylePicker) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -310,6 +316,21 @@ func _make_style_previews(style_picker: MiniGameStylePicker) -> Control:
 	for preview_name: String in buttons:
 		(buttons[preview_name] as Button).pressed.connect(show_preview.bind(preview_name))
 	show_preview.call(STYLE_PREVIEW_STORYBOARD)
+	# The style's transition, played once over whichever preview is showing.
+	var play_transition: Callable = func() -> void:
+		var look: JourneyStyle = StyleInEffect.for_screen(style_picker.effective_style())
+		for preview_name: String in previews:
+			var preview: Control = previews[preview_name]
+			if preview.visible:
+				TransitionStyle.play_over(preview, look)
+	var play: Button = Button.new()
+	play.text = "▶ PLAY THE TRANSITION"
+	play.tooltip_text = UITheme.wrap_tip(
+		"Plays how the screen closes and opens between two nodes in this style, over the preview."
+	)
+	UITheme.style_button(play, UITheme.PURPLE_MID, 8, 8, STYLE_PREVIEW_BUTTON_FONT_SIZE)
+	play.pressed.connect(play_transition)
+	box.add_child(play)
 	return box
 
 
@@ -606,6 +627,10 @@ func _fill_definition(body: VBoxContainer, definition: Dictionary, rebuild: Call
 			_add_memory_pairs_knobs(body, definition)
 		SlidePuzzleGame.KIND:
 			_add_slide_puzzle_knobs(body, definition)
+		QuizGame.KIND:
+			_add_quiz_knobs(body, definition)
+		RedLightGame.KIND:
+			_add_red_light_knobs(body, definition)
 		QuickTimeEventGame.KIND:
 			_add_quick_time_event_knobs(body, definition)
 
@@ -924,8 +949,8 @@ func _add_style(body: VBoxContainer, definition: Dictionary) -> void:
 		else "A game over a playing round has no panel, so only its bursts and its sounds follow a style."
 	)
 	body.add_child(_panel._side_field_label("LOOK", tip))
-	_game_style_sample = MiniGameStylePicker.Sample.new()
-	_game_style_sample.custom_minimum_size = Vector2(0.0, MiniGameStylePicker.SAMPLE_HEIGHT)
+	_game_style_sample = JourneyStylePicker.Sample.new()
+	_game_style_sample.custom_minimum_size = Vector2(0.0, JourneyStylePicker.SAMPLE_HEIGHT)
 	_game_style_sample.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_game_style_sample.clicked.connect(_burst_style_sample)
 	body.add_child(_game_style_sample)
@@ -936,7 +961,7 @@ func _add_style(body: VBoxContainer, definition: Dictionary) -> void:
 func _show_style_sample(definition: Dictionary) -> void:
 	if not is_instance_valid(_game_style_sample):
 		return
-	_game_style_sample.style = MiniGameStyle.resolve(
+	_game_style_sample.style = JourneyStyle.resolve(
 		_owner.journey_style_in_effect(), definition, UITheme.colour_mode
 	)
 	_game_style_sample.queue_redraw()
@@ -946,7 +971,7 @@ func _burst_style_sample() -> void:
 	MiniGameFx.burst(
 		_game_style_sample,
 		_game_style_sample.size / 2.0,
-		MiniGameStylePicker.SAMPLE_BURST_STRENGTH,
+		JourneyStylePicker.SAMPLE_BURST_STRENGTH,
 		_game_style_sample.style
 	)
 
@@ -1580,6 +1605,208 @@ func _add_gets_harder(
 	body: VBoxContainer, knobs: Dictionary, ranges: Dictionary, tip: String
 ) -> void:
 	body.add_child(_knob_row(knobs, "harder_pct", "GETS HARDER", ranges, "%", tip))
+
+
+func _add_red_light_knobs(body: VBoxContainer, definition: Dictionary) -> void:
+	var knobs: Dictionary = definition["knobs"]
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_hint(
+					(
+						"A track runs from start to finish under a light. Holding on green moves the player along; "
+						+ "when it turns red they must have let go. Being caught costs ground and play goes on. "
+						+ "Reaching the finish scores 100 less 10 for each catch, never under 50; running out of "
+						+ "time scores half the share of the track covered."
+					)
+				)
+			)
+		)
+	)
+	var ranges: Dictionary = RedLightGame.KNOB_RANGES
+	var length_hint: Label = _panel._side_hint("")
+	var refresh_hint: Callable = func(_value: int = 0) -> void:
+		length_hint.text = red_light_summary(knobs)
+	var rows: Array = [
+		["distance_s", "TRACK", " s", "Seconds of holding it takes to reach the finish."],
+		["time_limit_s", "TIME LIMIT", " s", "The game ends when this runs out."],
+		["green_min_ms", "GREEN, SHORTEST", " ms", "The shortest a green lasts."],
+		[
+			"green_max_ms",
+			"GREEN, LONGEST",
+			" ms",
+			"The longest a green lasts. Kept at least as long as the shortest."
+		],
+		["red_min_ms", "RED, SHORTEST", " ms", "The shortest a red lasts."],
+		[
+			"red_max_ms",
+			"RED, LONGEST",
+			" ms",
+			"The longest a red lasts. Kept at least as long as the shortest."
+		],
+		[
+			"grace_ms",
+			"GRACE",
+			" ms",
+			"How long after a red shows before still holding counts as caught. A new press during a red is caught at once."
+		],
+		[
+			"warning_ms",
+			"WARNING",
+			" ms",
+			"A warning light this long at the end of each green. The player may still move through it. 0 = none."
+		],
+		[
+			"setback_pct",
+			"SETBACK",
+			"%",
+			"How much of the track a catch costs. 100 sends the player back to the start."
+		],
+	]
+	for row: Array in rows:
+		body.add_child(_knob_row(knobs, row[0], row[1], ranges, row[2], row[3], refresh_hint))
+	var quickens: CheckButton = CheckButton.new()
+	quickens.text = "LIGHTS QUICKEN NEAR THE FINISH"
+	quickens.button_pressed = bool(knobs["quickens"])
+	quickens.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"On: once the player is in the last third of the track, each light lasts about a third less."
+		)
+	)
+	quickens.toggled.connect(func(on: bool) -> void: knobs["quickens"] = on)
+	body.add_child(quickens)
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_field_label(
+					"WATCHER",
+					(
+						"Optional: two pictures of someone watching. The first is shown while the light is green, "
+						+ "looking away; the second on red, looking. Give both or neither. The lamp always shows too."
+					)
+				)
+			)
+		)
+	)
+	var watcher: MiniGameImageList = MiniGameImageList.new()
+	body.add_child(watcher)
+	watcher.setup(definition["watcher"], 2, _owner.journey_images_for_games, watcher_picture_name)
+	_add_show_tiers_toggle(body, knobs)
+	refresh_hint.call()
+	body.add_child(length_hint)
+
+
+# What each of the watcher's two pictures is for.
+static func watcher_picture_name(index: int) -> String:
+	return "Looking away (green)" if index == 0 else "Looking (red)"
+
+
+# About how long a Red Light, Green Light takes, and a warning when its track can't be finished in its time.
+static func red_light_summary(knobs: Dictionary) -> String:
+	var summary: String = "About %d seconds to play." % RedLightGame.estimated_secs(knobs)
+	if not RedLightGame.can_be_finished(knobs):
+		summary += " The track is too long to finish in this time, even holding through every green."
+	return summary
+
+
+func _add_quiz_knobs(body: VBoxContainer, definition: Dictionary) -> void:
+	var knobs: Dictionary = definition["knobs"]
+	(
+		body
+		. add_child(
+			(
+				_panel
+				. _side_hint(
+					(
+						"Your own questions, each with two to four answers. A scored question has one right answer, "
+						+ "and the score is the share of those the player gets right. An ask has no right answer: "
+						+ "each of its answers can set a flag or change a counter, so a later fork can turn on what "
+						+ "the player said."
+					)
+				)
+			)
+		)
+	)
+	var ranges: Dictionary = QuizGame.KNOB_RANGES
+	var length_hint: Label = _panel._side_hint("")
+	var refresh_hint: Callable = func(_value: int = 0) -> void:
+		length_hint.text = quiz_summary(knobs)
+	var questions: QuizQuestionList = QuizQuestionList.new()
+	body.add_child(questions)
+	questions.setup(knobs, _panel, _owner.journey_images_for_games)
+	questions.changed.connect(refresh_hint)
+	body.add_child(_panel._side_field_label("ORDER", "The order the questions are asked in."))
+	var order: OptionButton = OptionButton.new()
+	order.add_item("As written")
+	order.add_item("Shuffled each play")
+	order.selected = maxi(0, QuizGame.ORDERS.find(str(knobs["order"])))
+	UITheme.style_option_button(order)
+	order.item_selected.connect(func(i: int) -> void: knobs["order"] = QuizGame.ORDERS[i])
+	body.add_child(order)
+	body.add_child(
+		_knob_row(
+			knobs,
+			"draw",
+			"ASK ONLY",
+			ranges,
+			"",
+			"Ask only this many, drawn at random from your questions each play. 0 asks them all.",
+			refresh_hint
+		)
+	)
+	(
+		body
+		. add_child(
+			_knob_row(
+				knobs,
+				"time_limit_s",
+				"TIME LIMIT",
+				ranges,
+				" s",
+				"Seconds for each scored question. 0 is no limit; anything from 1 to 4 is kept as 5. An ask never has a limit.",
+				refresh_hint
+			)
+		)
+	)
+	var show_right: CheckButton = CheckButton.new()
+	show_right.text = "SHOW THE RIGHT ANSWER"
+	show_right.button_pressed = bool(knobs["show_right_answer"])
+	show_right.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"On: after a wrong answer, the right one is marked. Off: the player only learns they were wrong."
+		)
+	)
+	show_right.toggled.connect(func(on: bool) -> void: knobs["show_right_answer"] = on)
+	body.add_child(show_right)
+	_add_show_tiers_toggle(body, knobs)
+	refresh_hint.call()
+	body.add_child(length_hint)
+
+
+# How many questions a Quiz asks and about how long it takes, or what it still needs before it can be played.
+static func quiz_summary(knobs: Dictionary) -> String:
+	var asked: int = QuizGame.question_count(knobs)
+	if asked == 0:
+		return "Nothing can be asked yet: write a question with at least two answers."
+	var scores_nothing: bool = QuizGame.reachable_scores(knobs).keys() == [100]
+	return (
+		"%s About %d seconds to play.%s"
+		% [
+			"Asks one question." if asked == 1 else "Asks %d questions." % asked,
+			QuizGame.estimated_secs(knobs),
+			(
+				" None of them is scored, so it always lands in the top tier."
+				if scores_nothing
+				else ""
+			),
+		]
+	)
 
 
 func _add_show_tiers_toggle(body: VBoxContainer, knobs: Dictionary) -> void:

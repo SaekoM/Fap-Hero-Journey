@@ -16,7 +16,11 @@
   style, its nodes on cards of it, with each kind of node keeping its own colour. The end screen's panel, words, route and confetti are the
   style's too: a style that throws hearts rains hearts. A style can also carry **files of your own**: a **typeface** (TTF or
   OTF) for headings, a **panel picture** behind every panel, tiled or stretched and as faint as you set it, and
-  **your own sounds** in eight slots (click, hover, story line, confirm, back, win, lose, tick). They are saved,
+  **your own sounds** in eight slots (click, hover, story line, confirm, back, win, lose, tick). Tick **ALSO USE FOR
+  STORY TEXT** and the typeface carries storyboard lines, descriptions and a mini-game's own text too; a player can
+  keep story text in the app's font with **OPTIONS → GENERAL → ACCESSIBILITY → STORY TEXT IN JOURNEY FONTS**. A
+  journey's **detail page** in the journey list is drawn in its style too, so a player sees its look before they
+  play. They are saved,
   loaded, packaged and checked with the journey like its other art. Ten presets ship: **The app's
   own**, **Stone**, **Brass**, **Neon**, **Paper**, **Glass**, **Gothic**, **Horror**, **Girly** and **Cyberpunk**.
   Each is a palette, a material, a panel frame, a kind of particle and a voice for the built-in sounds, and
@@ -54,6 +58,28 @@
   ALLOWED**. The faces are twelve built-in shapes drawn in the journey's game style, so it needs no pictures. On a
   device the stroke quickens as pairs are found, and a serial multi-axis device leans toward each card turned. A
   journey that places one needs FHJ 0.9.4.
+- **Quiz, a new game between rounds.** Write up to ten questions, each with two to four answers. A **scored**
+  question has one right answer; an **ask** has none, and each of its answers can set a flag or change a counter,
+  so a later fork can turn on what the player said. A question can show a **PICTURE**, questions can be shuffled
+  or drawn at random, and scored ones can have a **TIME LIMIT**. Players answer with a click, 1–4, or the arrow
+  keys; a right answer gets a tick and a wrong one a cross. On a device the stroke quickens as the time runs
+  down. A journey that places one needs FHJ 0.9.4.
+- **Red Light, Green Light, a new game between rounds.** Hold to move along a track while the light is green, and
+  let go before it turns red. Being caught costs ground, by a **SETBACK** you choose, and play goes on. Creators
+  set the **TRACK**, the **TIME LIMIT**, how long greens and reds last, the **GRACE**, an optional **WARNING**
+  light and whether the lights quicken near the finish, and can give two pictures of a **WATCHER**. The light is
+  a shape and a word as well as a colour. Reaching the finish scores 100% less 10 for each catch; running out of
+  time scores half the share covered. On a device it strokes on green and is still on red. Needs FHJ 0.9.4.
+- **Transitions between nodes are part of a style.** Under a style, the cover between two nodes takes the style's
+  deep surface instead of black, and a new part, **TRANSITION**, picks how it closes and opens: **Fade**, **Wipe**,
+  **Iris** or **Dissolve**. Each preset has one (Brass, Gothic and Girly iris; Neon and Cyberpunk wipe; Paper and
+  Horror dissolve; Stone and Glass fade), and **▶ PLAY THE TRANSITION** in the style editor shows it. The timing
+  is the same for every kind, and a journey with no style fades through black exactly as before. Under a wipe, an
+  iris or a dissolve the clip's picture stays lit, so the kind is the only effect on screen, and the movement
+  eases in and out.
+- **Transitions no longer jump ahead on a slow frame.** The cover between nodes and the clip's picture and sound
+  now move together, a step at a time. A stutter as the next clip starts used to throw the cover part of the way
+  open at once; it now only holds it back for a moment.
 - **Slide Puzzle, a new game between rounds.** Your picture is cut into tiles with one gap and scrambled, and the
   player slides it back together with a click or the arrow keys. Every start can be solved. Creators pick the
   **PICTURE** (uploaded, or the journey's cover, a cast portrait or a setting's backdrop), a **BOARD** of 8, 11 or

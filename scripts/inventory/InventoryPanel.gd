@@ -16,10 +16,10 @@ const SLIDE_TIME: float = 0.18
 @onready var _scroll: ScrollContainer = $Panel/VBox/Scroll
 @onready var _item_list: VBoxContainer = $Panel/VBox/Scroll/ItemList
 
-# Set by GameLoop before the panel is added: the journey's style as the player sees it (JourneyStyle.in_effect).
+# Set by GameLoop before the panel is added: the journey's style as the player sees it (StyleInEffect.in_effect).
 # {} = the app's own, which leaves the inventory exactly as it has always been (InventoryStyle).
 var journey_style: Dictionary = {}
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 
 # True while an activation animation is playing — blocks further card clicks
 # until the inventory list rebuilds (cleared in _refresh).
@@ -43,7 +43,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.color = Color(0, 0, 0, 0)
-	_style = JourneyStyle.for_screen(journey_style)
+	_style = StyleInEffect.for_screen(journey_style)
 	_apply_layout()
 	_apply_theme()
 	_close_btn.pressed.connect(close)
@@ -75,7 +75,7 @@ func _refresh_stats() -> void:
 	var hdr: Label = Label.new()
 	hdr.text = "STATS"
 	UITheme.style_label(hdr, UITheme.PURPLE_BRIGHT, 12, true)
-	MiniGamePanel.reletter(hdr, _style.text_colour(_style.second), _style)
+	StylePanel.reletter(hdr, _style.text_colour(_style.second), _style)
 	StyleFiles.give_heading_font(hdr, _style)
 	_stats_box.add_child(HSeparator.new())
 	_stats_box.add_child(hdr)
@@ -86,7 +86,7 @@ func _refresh_stats() -> void:
 		n_lbl.text = JourneyData.counter_display_name(defs, str(name)).to_upper()
 		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UITheme.style_label(n_lbl, UITheme.WHITE_SOFT, 12, false)
-		MiniGamePanel.reletter(n_lbl, _style.text, _style)
+		StylePanel.reletter(n_lbl, _style.text, _style)
 		row.add_child(n_lbl)
 		var v_lbl: Label = Label.new()
 		# A counter with a ceiling reads as "8 / 12": the number alone doesn't say how much is left,
@@ -99,7 +99,7 @@ func _refresh_stats() -> void:
 			else str(value)
 		)
 		UITheme.style_label(v_lbl, UITheme.PURPLE_BRIGHT, 12, true)
-		MiniGamePanel.reletter(v_lbl, _style.text_colour(_style.second), _style)
+		StylePanel.reletter(v_lbl, _style.text_colour(_style.second), _style)
 		row.add_child(v_lbl)
 		_stats_box.add_child(row)
 
@@ -185,7 +185,7 @@ func _make_item_row(slot_idx: int, data: Dictionary) -> Control:
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.add_theme_color_override("font_color", _style.text)
 	name_lbl.add_theme_font_size_override("font_size", 14)
-	# An item's name is a heading; what it does is running text and stays in the app's font.
+	# An item's name is a heading; what it does is story text (StyleFiles.give_story_font).
 	StyleFiles.give_heading_font(name_lbl, _style)
 	top_row.add_child(name_lbl)
 
@@ -208,6 +208,7 @@ func _make_item_row(slot_idx: int, data: Dictionary) -> Control:
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.add_theme_color_override("font_color", _quiet_colour())
 	desc_lbl.add_theme_font_size_override("font_size", 11)
+	StyleFiles.give_story_font(desc_lbl, _style)
 	col.add_child(desc_lbl)
 
 	var use_lbl: Label = Label.new()
@@ -402,7 +403,7 @@ func _plain_row_box(accent: Color) -> StyleBoxFlat:
 # The style's picture down the drawer. Docked to the side, so it runs the drawer's whole height, beside its edge.
 # It draws nothing for a style with no picture.
 func _draw_drawer_picture() -> void:
-	MiniGamePanel.draw_picture_in(
+	StylePanel.draw_picture_in(
 		_panel,
 		Rect2(Vector2.ZERO, _panel.size).grow_side(
 			SIDE_LEFT, -float(InventoryStyle.DRAWER_EDGE_WIDTH)

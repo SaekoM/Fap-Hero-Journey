@@ -89,7 +89,7 @@ var _fill_style: StyleBoxFlat = null
 # Set by GameLoop before setup(): the journey's style, or null when it brings no look of its own. A boss's display
 # is her own colour throughout, and that colour means something, so a style only gives the bar its trough and its
 # corners.
-var journey_look: MiniGameStyle = MiniGameStyle.app_style()
+var journey_look: JourneyStyle = JourneyStyle.app_style()
 
 var _fill_base: Color = UITheme.DANGER
 var _bg_style: StyleBoxFlat = null
@@ -156,7 +156,7 @@ func setup(
 		journey_look.apps_own_or(BAR_BACKING, journey_look.surface_deep), bg.bg_color.a
 	)
 	for box: StyleBoxFlat in [bg, _ghost_style, fill]:
-		MiniGamePanel.give_button_corners(box, journey_look)
+		StylePanel.give_button_corners(box, journey_look)
 	_phase_marks = phase_marks.duplicate()
 
 	# Drawn last so the brackets frame everything, and given the whole rect so it can reach outside it —

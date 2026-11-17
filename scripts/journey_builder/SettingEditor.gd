@@ -379,7 +379,7 @@ func _build_look() -> Control:
 		)
 	)
 	column.add_child(heading)
-	var picker: MiniGameStylePicker = MiniGameStylePicker.new()
+	var picker: JourneyStylePicker = JourneyStylePicker.new()
 	column.add_child(picker)
 	picker.setup(_setting.get("style", {}), "The journey's style", journey_style)
 	picker.changed.connect(_on_look_changed)
@@ -387,7 +387,7 @@ func _build_look() -> Control:
 
 
 func _on_look_changed(style: Dictionary) -> void:
-	_setting["style"] = MiniGameStyle.look_only(style)
+	_setting["style"] = JourneyStyle.look_only(style)
 
 
 # ── The selected variant's own fields ───────────────────────────────────────

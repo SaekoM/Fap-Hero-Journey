@@ -42,7 +42,7 @@ var _route_view: Control = null  # GraphView in map_mode
 var _route_pane: PanelContainer = null
 # The style of the part of the journey the run ended in, or the app's own where that brings no look. Everything
 # on the screen takes its colours and boxes from it as it is built (EndScreenStyle).
-var _look: MiniGameStyle = null
+var _look: JourneyStyle = null
 var _hs_label: Label = null
 var _run_rank: int = 0  # 1-based scoreboard rank of this run (0 = off-board)
 # Set when the run ended with "I came" ({title, round, total}, from GameLoop — the title is the hold text
@@ -58,7 +58,7 @@ var _time_target: int = 0  # seconds
 
 func _ready() -> void:
 	UISound.game_complete()
-	_look = JourneyStyle.for_shared_display()
+	_look = StyleInEffect.for_shared_display()
 	# The run's scene has gone and taken the journey's own sounds with it; the end screen is still the journey's.
 	UISound.use_journey_sounds(_look.own_sound_paths)
 	_apply_layout()
@@ -749,7 +749,7 @@ func _apply_theme() -> void:
 	s.content_margin_right = 48
 	s.content_margin_top = 48
 	s.content_margin_bottom = 48
-	MiniGamePanel.dress(_panel, EndScreenStyle.panel_box(s, _look), _look)
+	StylePanel.dress(_panel, EndScreenStyle.panel_box(s, _look), _look)
 
 	_title_lbl.add_theme_color_override("font_color", _look.accent_words(UITheme.PURPLE_BRIGHT))
 	_title_lbl.add_theme_font_size_override("font_size", 36)

@@ -2,7 +2,7 @@ class_name MiniGameFx
 extends RefCounted
 
 # Celebration effects the mini-games share. What a burst throws comes from the game's style
-# (MiniGameStyle.particles): sparks, shards, motes, petals, bubbles, embers, ash, drips, hearts or glitch. Each
+# (JourneyStyle.particles): sparks, shards, motes, petals, bubbles, embers, ash, drips, hearts or glitch. Each
 # kind has a shape and a way of moving of its own.
 # MINIGAMES_DESIGN.md → "Game style".
 
@@ -54,7 +54,7 @@ const FLICKER_DIM: float = 0.3
 #   stretched    it points the way it is travelling
 #   steps        it jumps this many times a second rather than gliding
 const PARTICLE_MOTION: Dictionary = {
-	MiniGameStyle.PARTICLES_SPARKS:
+	JourneyStyle.PARTICLES_SPARKS:
 	{
 		"gravity": Vector2(0.0, 620.0),
 		"speed": [160.0, 260.0, 420.0],
@@ -65,7 +65,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"tumbling": false,
 	},
 	# Thin splinters, thrown hard and spinning.
-	MiniGameStyle.PARTICLES_SHARDS:
+	JourneyStyle.PARTICLES_SHARDS:
 	{
 		"gravity": Vector2(0.0, 900.0),
 		"speed": [200.0, 320.0, 480.0],
@@ -76,7 +76,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"tumbling": true,
 	},
 	# Tiny four-pointed stars that hang in the air and twinkle.
-	MiniGameStyle.PARTICLES_MOTES:
+	JourneyStyle.PARTICLES_MOTES:
 	{
 		"gravity": Vector2(0.0, -40.0),
 		"speed": [30.0, 90.0, 150.0],
@@ -88,7 +88,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"fade": FADE_FLICKER,
 	},
 	# Teardrops that turn over and curve aside as they fall.
-	MiniGameStyle.PARTICLES_PETALS:
+	JourneyStyle.PARTICLES_PETALS:
 	{
 		"gravity": Vector2(0.0, 130.0),
 		"speed": [70.0, 150.0, 230.0],
@@ -100,7 +100,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"sway": 0.12,
 	},
 	# Hollow rings that rise and pop.
-	MiniGameStyle.PARTICLES_BUBBLES:
+	JourneyStyle.PARTICLES_BUBBLES:
 	{
 		"gravity": Vector2(0.0, -170.0),
 		"speed": [30.0, 100.0, 160.0],
@@ -112,7 +112,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"fade": FADE_POP,
 	},
 	# Soft dots that rise in a column, flickering and burning down to nothing.
-	MiniGameStyle.PARTICLES_EMBERS:
+	JourneyStyle.PARTICLES_EMBERS:
 	{
 		"gravity": Vector2(0.0, -90.0),
 		"speed": [60.0, 140.0, 220.0],
@@ -125,7 +125,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"shrinks_to": 0.2,
 	},
 	# Ragged flakes, slow and everywhere, turning and drifting aside as they settle.
-	MiniGameStyle.PARTICLES_ASH:
+	JourneyStyle.PARTICLES_ASH:
 	{
 		"gravity": Vector2(0.0, 60.0),
 		"speed": [20.0, 70.0, 120.0],
@@ -137,7 +137,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"sway": 0.1,
 	},
 	# Long drops, barely thrown, then straight down and fast, pointing the way they fall.
-	MiniGameStyle.PARTICLES_DRIPS:
+	JourneyStyle.PARTICLES_DRIPS:
 	{
 		"gravity": Vector2(0.0, 1100.0),
 		"speed": [20.0, 80.0, 140.0],
@@ -148,7 +148,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"tumbling": false,
 		"stretched": true,
 	},
-	MiniGameStyle.PARTICLES_HEARTS:
+	JourneyStyle.PARTICLES_HEARTS:
 	{
 		"gravity": Vector2(0.0, -60.0),
 		"speed": [60.0, 140.0, 210.0],
@@ -160,7 +160,7 @@ const PARTICLE_MOTION: Dictionary = {
 		"sway": 0.06,
 	},
 	# Flat bars thrown hard every way, jumping from place to place and flickering, gone almost at once.
-	MiniGameStyle.PARTICLES_GLITCH:
+	JourneyStyle.PARTICLES_GLITCH:
 	{
 		"gravity": Vector2.ZERO,
 		"speed": [240.0, 420.0, 620.0],
@@ -210,14 +210,14 @@ static var _shape_textures: Dictionary = {}  # shape -> Texture2D, each drawn on
 # A burst from `at` in `host`, cleaning up after itself. `strength` (0–1) is how big the moment is: at 0 it pops, at
 # 1 it showers. `style` says what it throws; with none, or under the app's own style, it is the coins and sparks
 # every game has always had.
-static func burst(host: Control, at: Vector2, strength: float, style: MiniGameStyle = null) -> void:
+static func burst(host: Control, at: Vector2, strength: float, style: JourneyStyle = null) -> void:
 	var colours: Array[Color] = burst_colours(style)
 	var amount: int = roundi(lerpf(FEWEST_PARTICLES, MOST_PARTICLES, strength))
 	_emit(host, at, particle_kind(style), amount, strength, colours[0], colours[1])
 
 
 # The style's particles in a colour of the caller's own, for something breaking rather than a celebration.
-static func scatter(host: Control, at: Vector2, colour: Color, style: MiniGameStyle) -> void:
+static func scatter(host: Control, at: Vector2, colour: Color, style: JourneyStyle) -> void:
 	_emit(host, at, particle_kind(style), SCATTER_PARTICLES, 1.0, colour, Color(colour, 0.0))
 
 
@@ -246,32 +246,32 @@ static func spray(host: Control, at: Vector2, colour: Color, gravity: Vector2) -
 
 
 # Which particles `style` throws: sparks with no style.
-static func particle_kind(style: MiniGameStyle) -> String:
+static func particle_kind(style: JourneyStyle) -> String:
 	if style == null or not PARTICLE_MOTION.has(style.particles):
-		return MiniGameStyle.PARTICLES_SPARKS
+		return JourneyStyle.PARTICLES_SPARKS
 	return style.particles
 
 
 # What a burst starts as and fades to. The app's own sparks keep the amber and periwinkle they always had, even in a
 # game with its own accent; embers are always fire; drips are the accent all the way down; ash is the colour of
 # the style's edges; everything else runs from the style's glow to its accent.
-static func burst_colours(style: MiniGameStyle) -> Array[Color]:
+static func burst_colours(style: JourneyStyle) -> Array[Color]:
 	if style == null or is_the_apps_own_burst(style):
 		return [UITheme.AMBER, Color(UITheme.MINIGAME, 0.0)]
 	match style.particles:
-		MiniGameStyle.PARTICLES_EMBERS:
+		JourneyStyle.PARTICLES_EMBERS:
 			return [EMBER_HOT, EMBER_COOL]
-		MiniGameStyle.PARTICLES_DRIPS:
+		JourneyStyle.PARTICLES_DRIPS:
 			return [style.accent, Color(style.accent, 0.0)]
-		MiniGameStyle.PARTICLES_ASH:
+		JourneyStyle.PARTICLES_ASH:
 			return [style.edge_light, Color(style.edge, 0.0)]
 	return [style.glow, Color(style.accent, 0.0)]
 
 
-static func is_the_apps_own_burst(style: MiniGameStyle) -> bool:
+static func is_the_apps_own_burst(style: JourneyStyle) -> bool:
 	return (
-		style.palette == MiniGameStyle.PRESET_APP
-		and style.particles == MiniGameStyle.PARTICLES_SPARKS
+		style.palette == JourneyStyle.PRESET_APP
+		and style.particles == JourneyStyle.PARTICLES_SPARKS
 	)
 
 

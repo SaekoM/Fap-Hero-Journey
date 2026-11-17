@@ -3,13 +3,13 @@ extends GdUnitTestSuite
 # How the round's own display takes the journey's style: HudStyle's rules, the beat bar's colours and the boss's
 # bar. The display itself lives in GameLoop, which a test can't stand up, so these cover the rules it calls.
 
-const GOTHIC: Dictionary = {"preset": MiniGameStyle.PRESET_GOTHIC}
-const GIRLY: Dictionary = {"preset": MiniGameStyle.PRESET_GIRLY}
-const HORROR: Dictionary = {"preset": MiniGameStyle.PRESET_HORROR}
+const GOTHIC: Dictionary = {"preset": JourneyStyle.PRESET_GOTHIC}
+const GIRLY: Dictionary = {"preset": JourneyStyle.PRESET_GIRLY}
+const HORROR: Dictionary = {"preset": JourneyStyle.PRESET_HORROR}
 
 
-func _style_of(stored: Dictionary) -> MiniGameStyle:
-	return MiniGameStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
+func _style_of(stored: Dictionary) -> JourneyStyle:
+	return JourneyStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
 
 
 func _can_be_read(colour: Color, ground: Color) -> bool:
@@ -21,7 +21,7 @@ func _can_be_read(colour: Color, ground: Color) -> bool:
 
 # Docked under the video for the whole round, so it takes the style's colours and no frame.
 func test_the_hud_bar_is_solid_and_edged_along_its_top() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	var box: StyleBoxFlat = HudStyle.bar_box(girly)
 	assert_float(box.bg_color.a).is_equal(1.0)
 	assert_int(box.border_width_top).is_equal(HudStyle.BAR_EDGE_WIDTH)
@@ -32,17 +32,17 @@ func test_the_hud_bar_is_solid_and_edged_along_its_top() -> void:
 
 func test_coins_and_gains_can_be_read_on_every_presets_bar() -> void:
 	var meanings: Array[Color] = [UITheme.COIN, UITheme.PAIR_GAIN, UITheme.PAIR_LOSS]
-	for preset: String in MiniGameStyle.PRESETS:
-		if preset == MiniGameStyle.PRESET_APP:
+	for preset: String in JourneyStyle.PRESETS:
+		if preset == JourneyStyle.PRESET_APP:
 			continue  # the app's own look keeps the colours it has always had
-		var style: MiniGameStyle = _style_of({"preset": preset})
+		var style: JourneyStyle = _style_of({"preset": preset})
 		for meaning: Color in meanings:
 			assert_bool(_can_be_read(HudStyle.on_bar(meaning, style), style.surface)).is_true()
 
 
 func test_the_progress_fill_shows_on_its_track() -> void:
-	for preset: String in MiniGameStyle.PRESETS:
-		var style: MiniGameStyle = _style_of({"preset": preset})
+	for preset: String in JourneyStyle.PRESETS:
+		var style: JourneyStyle = _style_of({"preset": preset})
 		var track: StyleBoxFlat = HudStyle.progress_track_box(style)
 		var fill: StyleBoxFlat = HudStyle.progress_fill_box(style)
 		var contrast: float = UITheme.contrast_ratio(fill.bg_color, Color(track.bg_color, 1.0))
@@ -50,7 +50,7 @@ func test_the_progress_fill_shows_on_its_track() -> void:
 
 
 func test_a_bar_button_is_the_styles_at_the_bars_size() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var button: Button = auto_free(Button.new())
 	HudStyle.style_bar_button(button, gothic.accent, gothic)
 	for state: String in ["normal", "hover", "pressed", "disabled"]:
@@ -65,7 +65,7 @@ func test_a_bar_button_is_the_styles_at_the_bars_size() -> void:
 
 # A chip keeps the colour that says what kind of effect it is, on a plate of the style.
 func test_a_chip_is_a_plate_edged_in_what_the_effect_means() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	var buff: StyleBoxFlat = HudStyle.chip_box(UITheme.SUCCESS, girly)
 	var curse: StyleBoxFlat = HudStyle.chip_box(UITheme.DANGER, girly)
 	assert_bool(Color(buff.bg_color, 1.0).is_equal_approx(Color(girly.surface_deep, 1.0))).is_true()
@@ -75,7 +75,7 @@ func test_a_chip_is_a_plate_edged_in_what_the_effect_means() -> void:
 
 
 func test_a_toast_and_a_pop_are_heavier_plates() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	assert_int(HudStyle.toast_box(gothic).border_width_left).is_equal(HudStyle.POP_BORDER)
 	var pop: StyleBoxFlat = HudStyle.pop_box(UITheme.PAIR_GAIN, gothic)
 	assert_int(pop.border_width_left).is_equal(HudStyle.POP_BORDER)
@@ -94,7 +94,7 @@ func _plain_card_box() -> StyleBoxFlat:
 
 
 func test_a_card_keeps_the_room_it_had() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var box: StyleBoxFlat = HudStyle.card_box(_plain_card_box(), gothic, false)
 	assert_float(box.content_margin_left).is_equal(48.0)
 	assert_float(box.content_margin_top).is_equal(30.0)
@@ -109,7 +109,7 @@ func test_a_boss_card_keeps_its_red_edge() -> void:
 
 
 func test_the_apps_words_become_the_styles_and_meanings_are_kept() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	assert_bool(girly.quiet_words(UITheme.TEXT_HINT).is_equal_approx(girly.text_dim)).is_true()
 	var accent: Color = girly.text_colour(girly.accent)
 	assert_bool(girly.accent_words(UITheme.MAGENTA).is_equal_approx(accent)).is_true()
@@ -122,7 +122,7 @@ func test_the_apps_words_become_the_styles_and_meanings_are_kept() -> void:
 
 # The app's own look is a style like any other, and its rules give back exactly what the round has always had.
 func test_the_apps_own_look_keeps_every_box_and_colour_it_had() -> void:
-	var apps_own: MiniGameStyle = _style_of({})
+	var apps_own: JourneyStyle = _style_of({})
 	assert_bool(apps_own.is_apps_own).is_true()
 	assert_bool(_style_of(GOTHIC).is_apps_own).is_false()
 	var plain: StyleBoxFlat = _plain_card_box()
@@ -148,15 +148,17 @@ func test_the_apps_own_look_keeps_every_box_and_colour_it_had() -> void:
 
 # A style that only picks the app's own preset, or a player with journey styles off, is the app's own look.
 func test_picking_the_apps_own_preset_is_the_apps_own_look() -> void:
-	assert_bool(_style_of({"preset": MiniGameStyle.PRESET_APP}).is_apps_own).is_true()
+	assert_bool(_style_of({"preset": JourneyStyle.PRESET_APP}).is_apps_own).is_true()
 	(
 		assert_bool(
-			JourneyStyle.for_screen(JourneyStyle.shown_to_player(GOTHIC, false)).is_apps_own
+			StyleInEffect.for_screen(StyleInEffect.shown_to_player(GOTHIC, false)).is_apps_own
 		)
 		. is_true()
 	)
 	(
-		assert_bool(JourneyStyle.for_screen(JourneyStyle.shown_to_player(GOTHIC, true)).is_apps_own)
+		assert_bool(
+			StyleInEffect.for_screen(StyleInEffect.shown_to_player(GOTHIC, true)).is_apps_own
+		)
 		. is_false()
 	)
 
@@ -165,7 +167,7 @@ func test_picking_the_apps_own_preset_is_the_apps_own_look() -> void:
 
 
 func test_without_a_style_the_beat_bar_keeps_its_colours() -> void:
-	var apps_own: MiniGameStyle = _style_of({})
+	var apps_own: JourneyStyle = _style_of({})
 	assert_bool(BeatBar.track_colour(apps_own).is_equal_approx(UITheme.PURPLE_MID)).is_true()
 	assert_bool(BeatBar.hit_line_colour(apps_own).is_equal_approx(UITheme.MAGENTA)).is_true()
 	var bar: BeatBar = auto_free(BeatBar.new())
@@ -174,11 +176,11 @@ func test_without_a_style_the_beat_bar_keeps_its_colours() -> void:
 
 # Horror's accent is a dark red: on the bar's dark scrim it is lifted until it shows.
 func test_the_hit_line_shows_on_the_dark_scrim_under_every_preset() -> void:
-	for preset: String in MiniGameStyle.PRESETS:
-		var style: MiniGameStyle = _style_of({"preset": preset})
+	for preset: String in JourneyStyle.PRESETS:
+		var style: JourneyStyle = _style_of({"preset": preset})
 		var contrast: float = UITheme.contrast_ratio(BeatBar.hit_line_colour(style), Color.BLACK)
 		assert_bool(contrast >= UITheme.MIN_UI_CONTRAST).is_true()
-	var horror: MiniGameStyle = _style_of(HORROR)
+	var horror: JourneyStyle = _style_of(HORROR)
 	assert_bool(BeatBar.hit_line_colour(horror).is_equal_approx(horror.accent)).is_false()
 
 
@@ -198,7 +200,7 @@ func test_the_beat_bar_draws_under_a_style() -> void:
 
 # A boss's display is her own colour, which means something: a style gives the bar its trough and its corners only.
 func test_a_boss_bar_takes_the_styles_trough_and_corners_and_keeps_her_colour() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	var hud: BossHud = auto_free(BossHud.new())
 	hud.journey_look = girly
 	add_child(hud)
@@ -209,5 +211,18 @@ func test_a_boss_bar_takes_the_styles_trough_and_corners_and_keeps_her_colour() 
 		)
 		. is_true()
 	)
-	assert_int(hud._bg_style.corner_radius_top_left).is_equal(MiniGamePanel.BUTTON_ROUNDED_RADIUS)
+	assert_int(hud._bg_style.corner_radius_top_left).is_equal(StylePanel.BUTTON_ROUNDED_RADIUS)
 	assert_bool(hud._fill_base.is_equal_approx(UITheme.DANGER)).is_true()
+
+
+# ── The cover between nodes ──────────────────────────────────────────────────
+
+
+# Under a style the cover between two nodes is the style's deep surface; the app's own stays black.
+func test_the_cover_between_nodes_takes_the_styles_colour() -> void:
+	assert_bool(TransitionStyle.cover_colour(_style_of({})).is_equal_approx(Color.BLACK)).is_true()
+	var gothic: JourneyStyle = _style_of(GOTHIC)
+	var cover: Color = TransitionStyle.cover_colour(gothic)
+	assert_bool(cover.is_equal_approx(Color(gothic.surface_deep, 1.0))).is_true()
+	# Never see-through: it has to hide the node behind it.
+	assert_float(cover.a).is_equal(1.0)

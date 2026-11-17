@@ -3,12 +3,12 @@ extends GdUnitTestSuite
 # How the shop, the inventory and the checkpoint's card take the journey's style: the rules of ShopStyle,
 # InventoryStyle and CheckpointStyle, and the style editor's picture of a shop (ShopSample).
 
-const GOTHIC: Dictionary = {"preset": MiniGameStyle.PRESET_GOTHIC}
-const GIRLY: Dictionary = {"preset": MiniGameStyle.PRESET_GIRLY}
+const GOTHIC: Dictionary = {"preset": JourneyStyle.PRESET_GOTHIC}
+const GIRLY: Dictionary = {"preset": JourneyStyle.PRESET_GIRLY}
 
 
-func _style_of(stored: Dictionary) -> MiniGameStyle:
-	return MiniGameStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
+func _style_of(stored: Dictionary) -> JourneyStyle:
+	return JourneyStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
 
 
 func _can_be_read(colour: Color, ground: Color) -> bool:
@@ -19,7 +19,7 @@ func _can_be_read(colour: Color, ground: Color) -> bool:
 
 
 func test_the_shops_panel_is_the_styles_with_the_room_it_always_had() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var box: StyleBoxFlat = ShopStyle.panel_box(gothic)
 	assert_bool(box.bg_color.is_equal_approx(gothic.surface)).is_true()
 	assert_float(box.content_margin_left).is_equal(float(ShopStyle.PANEL_PAD_X))
@@ -28,7 +28,7 @@ func test_the_shops_panel_is_the_styles_with_the_room_it_always_had() -> void:
 
 # An owned card sits deeper and is edged in the colour that means owned, not the style's edge.
 func test_an_owned_card_is_told_apart() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var offered: StyleBoxFlat = ShopStyle.card_box(gothic, false)
 	var owned: StyleBoxFlat = ShopStyle.card_box(gothic, true)
 	assert_bool(offered.bg_color.is_equal_approx(gothic.surface_card)).is_true()
@@ -39,7 +39,7 @@ func test_an_owned_card_is_told_apart() -> void:
 
 func test_a_card_takes_the_frames_corners() -> void:
 	var girly: StyleBoxFlat = ShopStyle.card_box(_style_of(GIRLY), false)
-	assert_int(girly.corner_radius_top_left).is_equal(MiniGamePanel.ROUNDED_RADIUS)
+	assert_int(girly.corner_radius_top_left).is_equal(StylePanel.ROUNDED_RADIUS)
 
 
 # Coins, owned, insufficient and success keep their colours, readable where they sit, on every preset.
@@ -47,10 +47,10 @@ func test_meaning_colours_can_be_read_on_every_presets_deep_surface() -> void:
 	var meanings: Array[Color] = [
 		UITheme.COIN, UITheme.TOXIC_GREEN, UITheme.DANGER, UITheme.SUCCESS
 	]
-	for preset: String in MiniGameStyle.PRESETS:
-		if preset == MiniGameStyle.PRESET_APP:
+	for preset: String in JourneyStyle.PRESETS:
+		if preset == JourneyStyle.PRESET_APP:
 			continue  # the app's own look keeps the colours it has always had
-		var style: MiniGameStyle = _style_of({"preset": preset})
+		var style: JourneyStyle = _style_of({"preset": preset})
 		for meaning: Color in meanings:
 			var shown: Color = ShopStyle.on_deep(meaning, style)
 			assert_bool(_can_be_read(shown, style.surface_deep)).is_true()
@@ -58,12 +58,12 @@ func test_meaning_colours_can_be_read_on_every_presets_deep_surface() -> void:
 
 # On a dark style a meaning colour that already reads is left exactly as it is.
 func test_a_meaning_colour_that_reads_is_left_alone() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	assert_bool(ShopStyle.on_deep(UITheme.COIN, gothic).is_equal_approx(UITheme.COIN)).is_true()
 
 
 func test_the_coin_badge_and_the_banner_sit_on_the_deep_surface() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	var badge: StyleBoxFlat = ShopStyle.coin_badge_box(girly)
 	assert_bool(badge.bg_color.is_equal_approx(girly.surface_deep)).is_true()
 	var toast: StyleBoxFlat = ShopStyle.toast_box(girly)
@@ -75,12 +75,12 @@ func test_the_coin_badge_and_the_banner_sit_on_the_deep_surface() -> void:
 
 
 func test_a_disabled_button_can_still_be_read() -> void:
-	for preset: String in MiniGameStyle.PRESETS:
-		if preset == MiniGameStyle.PRESET_APP:
+	for preset: String in JourneyStyle.PRESETS:
+		if preset == JourneyStyle.PRESET_APP:
 			continue  # the app's own buttons are UITheme's
-		var style: MiniGameStyle = _style_of({"preset": preset})
+		var style: JourneyStyle = _style_of({"preset": preset})
 		var button: Button = auto_free(Button.new())
-		MiniGamePanel.style_disableable_button(button, style.accent, style)
+		StylePanel.style_disableable_button(button, style.accent, style)
 		var box: StyleBoxFlat = button.get_theme_stylebox("disabled") as StyleBoxFlat
 		(
 			assert_bool(_can_be_read(button.get_theme_color("font_disabled_color"), box.bg_color))
@@ -89,16 +89,16 @@ func test_a_disabled_button_can_still_be_read() -> void:
 
 
 func test_dressing_a_panel_gives_it_the_box() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var panel: PanelContainer = auto_free(PanelContainer.new())
 	var box: StyleBoxFlat = ShopStyle.panel_box(gothic)
-	MiniGamePanel.dress(panel, box, gothic)
+	StylePanel.dress(panel, box, gothic)
 	assert_object(panel.get_theme_stylebox("panel")).is_same(box)
 	# Ornate draws over its box, so the panel is told to.
 	assert_bool(panel.draw.get_connections().size() > 0).is_true()
 	var plain: PanelContainer = auto_free(PanelContainer.new())
-	var stone: MiniGameStyle = _style_of({"preset": MiniGameStyle.PRESET_STONE})
-	MiniGamePanel.dress(plain, ShopStyle.panel_box(stone), stone)
+	var stone: JourneyStyle = _style_of({"preset": JourneyStyle.PRESET_STONE})
+	StylePanel.dress(plain, ShopStyle.panel_box(stone), stone)
 	assert_int(plain.draw.get_connections().size()).is_equal(0)
 
 
@@ -107,7 +107,7 @@ func test_dressing_a_panel_gives_it_the_box() -> void:
 
 # The drawer is docked to the side of the screen, so it takes the style's colours but no frame.
 func test_the_drawer_is_solid_and_edged_down_one_side() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	var box: StyleBoxFlat = InventoryStyle.drawer_box(girly)
 	assert_float(box.bg_color.a).is_equal(1.0)
 	assert_int(box.border_width_left).is_equal(InventoryStyle.DRAWER_EDGE_WIDTH)
@@ -117,7 +117,7 @@ func test_the_drawer_is_solid_and_edged_down_one_side() -> void:
 
 # An item's class keeps its colour on its row's stripe, whatever the style.
 func test_a_row_is_striped_in_its_class_colour() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var buff: StyleBoxFlat = InventoryStyle.row_box(UITheme.TOXIC_GREEN, gothic)
 	var debuff: StyleBoxFlat = InventoryStyle.row_box(UITheme.ERROR_SOFT, gothic)
 	assert_int(buff.border_width_left).is_equal(InventoryStyle.ROW_STRIPE_WIDTH)
@@ -131,7 +131,7 @@ func test_a_row_is_striped_in_its_class_colour() -> void:
 
 
 func test_the_checkpoints_card_is_dressed_in_the_style() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var panel: PanelContainer = auto_free(PanelContainer.new())
 	var title: Label = auto_free(Label.new())
 	CheckpointStyle.dress_card(panel, title, gothic)
@@ -156,7 +156,7 @@ func test_the_sample_knows_a_style_from_none_and_builds_for_each() -> void:
 	assert_bool(_sample({}).is_styled()).is_false()
 	var sample: ShopSample = _sample(GOTHIC)
 	assert_bool(sample.is_styled()).is_true()
-	for preset: String in MiniGameStyle.PRESETS:
+	for preset: String in JourneyStyle.PRESETS:
 		sample.show_style({"preset": preset})
 		assert_object(sample._content).is_not_null()
 		assert_bool(sample._content is PanelContainer).is_true()

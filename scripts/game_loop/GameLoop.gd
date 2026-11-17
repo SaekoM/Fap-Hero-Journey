@@ -33,22 +33,18 @@ const MOUSE_MOTION_DEADZONE_PX: float = 1.0
 # omits container types that only matter at import time.
 const VIDEO_EXTS: Array = ["mp4", "mkv", "webm", "avi", "mov", "ogv"]
 
-# Sequence-boundary fade timings (~1.2s total).
-const TRANSITION_FADE_TIME: float = 0.45
+# How long the cover between two nodes stays shut before the next node is loaded behind it. The cover's own
+# closing and opening, and every fade of the clip's picture and sound, belong to NodeTransition.
 const TRANSITION_HOLD_TIME: float = 0.30
-# Per-clip audio/video fade at a round's tail (before the black transition takes over) and at
-# the next clip's head (as the black lifts) — independent of TRANSITION_FADE_TIME above, which
-# only owns the opaque ColorRect. This one only ever touches _video.volume_db / _video.modulate.
-const CLIP_FADE_TIME: float = 0.4
+# How long a clip's picture and sound take to die away at a round's tail: the tail fade starts this long before
+# the clip ends, and a skip that lands inside it ends the round.
+const CLIP_FADE_TIME: float = NodeTransition.CLIP_FADE_SECS
 # Process frames the transition keeps the black up after the video reports a texture — see
 # _await_video_ready for why the texture alone isn't proof of a presented frame.
 const VIDEO_READY_SETTLE_FRAMES: int = 4
 # A playhead that moves further than this during the hold was MOVED (a start-of-clip region skipped),
 # not played — ordinary playback covers ~0.07 s in the settle frames.
 const VIDEO_READY_JUMP_SECS: float = 0.25
-# A clip this dark is already black to the eye. A skip that lands a frame into the fade back up from
-# the skip before it (regions chained end to start) must not dip AGAIN from 1% brightness.
-const CLIP_DARK_ENOUGH: float = 0.05
 
 # Boss rounds: the red frame pulses during the round's final stretch.
 const BOSS_CLIMAX_SECS: float = 30.0
@@ -148,6 +144,11 @@ var _inventory_panel: Control = null
 # What the HUD bar, the sounds, the beat bar and the map were last styled for (a hash of the style in effect), so
 # they are restyled only when play crosses into a part of the journey with a different style.
 var _shared_display_styled_for: int = 0
+# The stored style in effect at the node the journey is on: its place's look where it has one, else its part's.
+# The cover between nodes closes in the style of the node being left and opens in the style of the one arrived at.
+var _style_at_this_node: Dictionary = {}
+# The cover between nodes and the clip's picture and sound under it: the one thing that moves any of the three.
+var _node_transition: NodeTransition = null
 var _map_layer: CanvasLayer = null
 var _hud_map_btn: Button = null
 
@@ -394,11 +395,6 @@ var _round_ended_guard: bool = false
 # per round — otherwise a round that dips under CLIP_FADE_TIME remaining on several consecutive
 # frames would keep re-triggering it. Reset at the top of each _begin_round.
 var _clip_fade_started: bool = false
-# Shared handle for the tail-fade-out and head-fade-in tweens on _video.volume_db / _video.modulate
-# (see _update_clip_end_fade and _transition_swap). Killed before each reuse — same pattern as
-# _delay_toast_tween below — so a premature round end or a very short clip can never leave two
-# tweens fighting over the same properties.
-var _clip_fade_tween: Tween = null
 # Set by _load_video the moment it hands the player a new clip; read and cleared by _await_video_ready,
 # which then waits for that clip to really open rather than trusting whatever the player shows now.
 var _awaiting_new_clip: bool = false
@@ -435,9 +431,13 @@ var _run_accounted: bool = false
 
 func _ready() -> void:
 	MusicService.stop()
-	JourneyStyle.arrive_at("")  # a new run: no node played yet, so the journey's own style
+	_node_transition = NodeTransition.new()
+	add_child(_node_transition)
+	_node_transition.set_up(_transition, _video)
+	TransitionStyle.warm_up(_transition.get_parent())
+	StyleInEffect.arrive_at("")  # a new run: no node played yet, so the journey's own style
 	# Everything built below is styled for that; it is only restyled if a later node's part differs.
-	_shared_display_styled_for = JourneyStyle.in_effect().hash()
+	_shared_display_styled_for = StyleInEffect.in_effect().hash()
 	_use_journey_sounds()
 	_apply_layout()
 	_apply_theme()
@@ -702,11 +702,8 @@ func _update_clip_end_fade() -> void:
 	if remaining < 0.0 or remaining > CLIP_FADE_TIME:
 		return
 	_clip_fade_started = true
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_clip_fade_tween = create_tween().set_parallel(true)
-	_clip_fade_tween.tween_property(_video, "volume_db", -40.0, CLIP_FADE_TIME)
-	_clip_fade_tween.tween_property(_video, "modulate", Color.BLACK, CLIP_FADE_TIME)
+	_colour_the_cover()  # the style at this node decides whether the picture fades or stays lit
+	_node_transition.fade_clip_tail()
 
 
 # ---------------------------------------------------------------------------
@@ -720,6 +717,8 @@ func _load_current_item() -> void:
 	_hud_held_for_transition = false
 	_record_trail_node()
 	_take_the_style_of_this_nodes_part()
+	# A round is in its part's style. A node with a screen of its own says so as it opens (_styled_for).
+	_style_at_this_node = StyleInEffect.in_effect()
 	# Cleared on the FIRST item after a resume (whatever its type), so it only ever affects the
 	# node the save landed on — a checkpoint there is skipped; later checkpoints show normally.
 	var just_resumed: bool = _resumed_from_save
@@ -800,7 +799,7 @@ func _show_storyboard_screen(sb_data: Dictionary) -> void:
 	_start_storyboard_filler(sb_data)
 	var storyboard: Control = StoryboardScene.instantiate()
 	storyboard.show_map_button = _map_enabled
-	storyboard.journey_style = JourneyStyle.in_effect_at(sb_data)
+	storyboard.journey_style = _styled_for(sb_data)
 	storyboard.auto_advance_secs = _auto_advance_storyboard_secs if _auto_advance_enabled else 0
 	storyboard.completed.connect(_on_storyboard_completed)
 	storyboard.map_requested.connect(_open_map_viewer)
@@ -865,7 +864,7 @@ func _show_shop_screen(shop_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var shop: Control = ShopScene.instantiate()
 	shop.show_map_button = _map_enabled
-	shop.journey_style = JourneyStyle.in_effect_at(shop_data)
+	shop.journey_style = _styled_for(shop_data)
 	# Auto-advance also applies to shops (reuses the fork-decision duration — both are linger surfaces).
 	shop.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
 	shop.closed.connect(_on_shop_closed)
@@ -923,8 +922,9 @@ func _show_minigame_screen(node_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var screen: MiniGameScreen = MiniGameScreen.new()
 	screen.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
-	screen.journey_style = JourneyStyle.in_effect_at(node_data)
+	screen.journey_style = _styled_for(node_data)
 	screen.resolved.connect(_on_minigame_resolved.bind(definition))
+	screen.answers_kept.connect(_apply_quiz_answers)
 	add_child(screen)
 	# Full-screen like a shop or a fork, so the HUD bar stays out of the way until it closes.
 	_hud_suppressed = true
@@ -987,6 +987,14 @@ func _on_minigame_resolved(tier_id: String, definition: Dictionary) -> void:
 	)
 
 
+# What the player's answers in a Quiz change: the flags and counters its creator put on the answers they picked.
+# It arrives just before the game resolves, so a fork after it can already turn on them.
+func _apply_quiz_answers(changes: Array) -> void:
+	for change: Variant in changes:
+		if change is Dictionary:
+			GameState.ApplyRewardChanges(change)
+
+
 # What reaching a tier changes in the journey: its rewards, including any flags its creator set on it.
 func _pay_minigame_tier(definition: Dictionary, tier_id: String) -> void:
 	var rewards: Dictionary = {}
@@ -1024,7 +1032,7 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var fork_screen = ForkScene.instantiate()
 	fork_screen.show_map_button = _map_enabled
-	fork_screen.journey_style = JourneyStyle.in_effect_at(fork_data)
+	fork_screen.journey_style = _styled_for(fork_data)
 	fork_screen.show_round_counts = _show_fork_counts
 	fork_screen.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
 	fork_screen.path_chosen.connect(_on_fork_path_chosen)
@@ -1475,9 +1483,7 @@ func _wait_for_baked_round(index: int) -> int:
 	# is 100, i.e. ABOVE both the wait image and the exit-hold card, and on the _ready path nobody
 	# would ever fade it back out. The black comes from this function's own ColorRect; black
 	# continuity for a following swap is set by _on_round_ended after the wait returns.
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_video.volume_db = -40.0
+	_node_transition.silence_clip()
 	_hud.modulate.a = 0.0
 	# Freeze the outputs and mute the gameplay hotkeys exactly like a pre-round gate does
 	# (boss intro / checkpoint banner); _bake_waiting reopens the Esc exit alone.
@@ -1517,8 +1523,7 @@ func _wait_for_baked_round(index: int) -> int:
 	# and does not run on the _ready path, nor mid-swap after a skip chain — without these three
 	# lines the following round would play black and silent. On the round→round path they are safe:
 	# the swap that follows resets volume/modulate and fades them in anyway.
-	_video.volume_db = 0.0
-	_video.modulate = Color.WHITE
+	_node_transition.restore_clip()
 	_hud.modulate.a = 1.0
 	layer.queue_free()
 	# Deliberately no Resume / _handy_resume / unpause here: both continuations rebuild that state
@@ -1670,7 +1675,7 @@ func _show_checkpoint_gate() -> void:
 	var vbox: VBoxContainer = parts["vbox"]
 	vbox.add_theme_constant_override("separation", 18)
 	# The style of the checkpoint's place, else of the part being played.
-	var style: MiniGameStyle = JourneyStyle.for_screen_at(data)
+	var style: JourneyStyle = StyleInEffect.for_screen(_styled_for(data))
 	CheckpointStyle.dress_card(vbox.get_parent() as Control, parts["title"], style)
 
 	# Optional author label. Omitted from the card when blank rather than showing an empty line.
@@ -1680,7 +1685,8 @@ func _show_checkpoint_gate() -> void:
 		subtitle.text = label.to_upper()
 		UITheme.style_label(subtitle, UITheme.WHITE_SOFT, 14, true)
 		subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		MiniGamePanel.reletter(subtitle, style.text, style)
+		StylePanel.reletter(subtitle, style.text, style)
+		StyleFiles.give_story_font(subtitle, style)
 		vbox.add_child(subtitle)
 
 	var hint: Label = Label.new()
@@ -1688,7 +1694,7 @@ func _show_checkpoint_gate() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UITheme.style_label(hint, UITheme.PURPLE_TEXT, 12, false)
-	MiniGamePanel.reletter(hint, style.text_dim, style)
+	StylePanel.reletter(hint, style.text_dim, style)
 	vbox.add_child(hint)
 
 	var btn_row: HBoxContainer = HBoxContainer.new()
@@ -1708,14 +1714,14 @@ func _show_checkpoint_gate() -> void:
 	var save_btn: Button = Button.new()
 	save_btn.text = "💾  SAVE & QUIT"
 	save_btn.custom_minimum_size = Vector2(200, 0)
-	MiniGamePanel.style_button(save_btn, style.apps_own_or(UITheme.AMBER, style.second), style)
+	StylePanel.style_button(save_btn, style.apps_own_or(UITheme.AMBER, style.second), style)
 	save_btn.pressed.connect(take_save)
 	btn_row.add_child(save_btn)
 
 	var continue_btn: Button = Button.new()
 	continue_btn.text = "▶  CONTINUE"
 	continue_btn.custom_minimum_size = Vector2(160, 0)
-	MiniGamePanel.style_button(
+	StylePanel.style_button(
 		continue_btn, style.apps_own_or(UITheme.PURPLE_BRIGHT, style.accent), style
 	)
 	continue_btn.pressed.connect(take_continue)
@@ -1737,15 +1743,15 @@ func _show_checkpoint_gate() -> void:
 # edge whose colour means something: the boss's red. The card's words take their colours from the style as they
 # are added.
 func _dress_round_card(panel: PanelContainer, plain: StyleBoxFlat, keeps_its_edge: bool) -> void:
-	var look: MiniGameStyle = _journey_look()
-	MiniGamePanel.dress(panel, HudStyle.card_box(plain, look, keeps_its_edge), look)
+	var look: JourneyStyle = _journey_look()
+	StylePanel.dress(panel, HudStyle.card_box(plain, look, keeps_its_edge), look)
 
 
 # Styles the finish button, docked on the HUD bar or floating over the video. Under a journey's style it takes the
 # style's surface and corners and keeps its own rose for its edge and its words, so a player still knows it on
 # sight (the owner's choice).
 func _style_finish_button(button: Button, on_the_hud_bar: bool) -> void:
-	var look: MiniGameStyle = _journey_look()
+	var look: JourneyStyle = _journey_look()
 	if on_the_hud_bar:
 		HudStyle.style_bar_button(button, UITheme.AFTERCARE_EDGE, look, UITheme.AFTERCARE_EDGE)
 		_centre_bar_button_letters(button)
@@ -1753,12 +1759,25 @@ func _style_finish_button(button: Button, on_the_hud_bar: bool) -> void:
 		HudStyle.style_card_button(button, UITheme.AFTERCARE_EDGE, look)
 
 
-# Tells JourneyStyle which node is being played, and when that node belongs to a part with a different style from
+# The stored style of the node with `node_data`, for its screen to draw in: its place's look, else its part's.
+# Remembered as the style at this node, which is what the cover between nodes is coloured by.
+func _styled_for(node_data: Dictionary) -> Dictionary:
+	_style_at_this_node = StyleInEffect.in_effect_at(node_data)
+	return _style_at_this_node
+
+
+# Dresses the cover between nodes for the style at the node the journey is on: its colour and its kind of
+# transition, and with the kind whether the clip's picture fades under the cover or stays lit (NodeTransition).
+func _colour_the_cover() -> void:
+	_node_transition.dress(StyleInEffect.for_screen(_style_at_this_node))
+
+
+# Tells StyleInEffect which node is being played, and when that node belongs to a part with a different style from
 # the last one (play has crossed from a base journey into a rendition laid over it, or back), restyles everything
 # that isn't opened fresh at each node: the HUD bar, the sounds, the beat bar and the map.
 func _take_the_style_of_this_nodes_part() -> void:
-	JourneyStyle.arrive_at(GameState.CurrentNodeId())
-	var style_now: int = JourneyStyle.in_effect().hash()
+	StyleInEffect.arrive_at(GameState.CurrentNodeId())
+	var style_now: int = StyleInEffect.in_effect().hash()
 	if style_now == _shared_display_styled_for:
 		return
 	_shared_display_styled_for = style_now
@@ -1798,10 +1817,10 @@ func _use_journey_sounds() -> void:
 
 # The style the round's own display is drawn in (HudStyle): the journey's, or the app's own where it brings no
 # look. Asked each time rather than kept: a player can turn journey styles off in the options mid-journey, and
-# that applies from the next thing drawn. A node's own screen asks JourneyStyle.for_screen_at with that node's
+# that applies from the next thing drawn. A node's own screen asks StyleInEffect.for_screen_at with that node's
 # data instead, never the node the journey happens to be on, which can be the one before.
-func _journey_look() -> MiniGameStyle:
-	return JourneyStyle.for_shared_display()
+func _journey_look() -> JourneyStyle:
+	return StyleInEffect.for_shared_display()
 
 
 # A colour that means something, for words on the HUD bar: itself, made readable on a styled bar.
@@ -1822,7 +1841,7 @@ func _apply_checkpoint_layout(
 	backdrop: JourneyImage,
 	take_save: Callable,
 	take_continue: Callable,
-	style: MiniGameStyle
+	style: JourneyStyle
 ) -> void:
 	var label: String = str(data.get("name", "")).strip_edges()
 	var elements: Array = [
@@ -1951,7 +1970,7 @@ func _show_boss_intro(round: Dictionary) -> void:
 	ps.content_margin_bottom = 36
 	_dress_round_card(panel, ps, true)
 	center.add_child(panel)
-	var card_look: MiniGameStyle = _journey_look()
+	var card_look: JourneyStyle = _journey_look()
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 16)
@@ -2260,7 +2279,7 @@ func _show_reveal_card(round: Dictionary) -> Control:
 	ps.set_content_margin_all(28)
 	_dress_round_card(panel, ps, false)
 	center.add_child(panel)
-	var card_look: MiniGameStyle = _journey_look()
+	var card_look: JourneyStyle = _journey_look()
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 12)
@@ -2394,7 +2413,7 @@ func _show_encounter_card() -> Control:
 	var label: Label = Label.new()
 	label.text = "⚔  ENCOUNTER!"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var card_look: MiniGameStyle = _journey_look()
+	var card_look: JourneyStyle = _journey_look()
 	HudStyle.make_heading(label, card_look.accent_words(accent), card_look)
 	label.add_theme_font_size_override("font_size", 44)
 	panel.add_child(label)
@@ -3257,15 +3276,8 @@ func _find_video(folder: String) -> String:
 # A no-op for the ordinary case: nothing but a jump leaves the clip dark, so this only ever fires when
 # there is darkness to lift.
 func _fade_in_darkened_clip() -> void:
-	if _video.modulate == Color.WHITE:
-		return
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_video.modulate = Color.BLACK
-	_video.volume_db = -40.0
-	_clip_fade_tween = create_tween().set_parallel(true)
-	_clip_fade_tween.tween_property(_video, "modulate", Color.WHITE, CLIP_FADE_TIME)
-	_clip_fade_tween.tween_property(_video, "volume_db", 0.0, CLIP_FADE_TIME)
+	_colour_the_cover()  # in the style of the node this clip belongs to
+	_node_transition.lift_darkened_clip()
 
 
 func _load_video(path: String) -> void:
@@ -3535,7 +3547,7 @@ func _on_round_ended(skipped: bool = false) -> void:
 		# before the swap has built its own black. This line lives at the call site, NOT in
 		# _wait_for_baked_round — there it would never be taken back on the _ready path, because
 		# nothing else drives the transition overlay (layer 100) there.
-		_transition.modulate.a = 1.0
+		_node_transition.shut_now()
 	await _transition_swap(
 		func() -> void:
 			GameState.Advance()
@@ -3548,70 +3560,44 @@ func _on_round_ended(skipped: bool = false) -> void:
 # overlay lives on a high-layer CanvasLayer, so it always sits above shop /
 # storyboard / fork screens that may be added/removed during the swap.
 func _transition_swap(swap_action: Callable) -> void:
-	_transition.mouse_filter = Control.MOUSE_FILTER_STOP
+	_colour_the_cover()  # in the style of the node being left
 
-	# A clip fade already in flight (tail-fade-out from _update_clip_end_fade, or a head-fade-in
-	# from a previous, very short swap) must not keep animating _video.volume_db / modulate
-	# underneath the safety net and the fresh fade-in below — kill it before either can start.
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
+	# The cover closes, and the clip's sound dies away under it: the safety net for round-end paths that never
+	# ran their own tail fade (skipped, FINISHed, routed off by a checkpoint). Under a fade the picture goes to
+	# black in step with the cover, which is indistinguishable from the cover alone; under a wipe, an iris or a
+	# dissolve the cover closes over the picture as it is. Either way the clip is dark and silent once it is
+	# shut, so nothing but black is underneath from here on.
+	await _node_transition.close()
 
-	var tween_in: Tween = create_tween().set_parallel(true)
-	tween_in.tween_property(_transition, "modulate:a", 1.0, TRANSITION_FADE_TIME).set_ease(
-		Tween.EASE_IN
-	)
-	# Safety net for round-end paths that never ran their own tail fade (skipped, FINISHed,
-	# routed off by a checkpoint): silence the outgoing clip's audio by the time black is opaque.
-	tween_in.tween_property(_video, "volume_db", -40.0, TRANSITION_FADE_TIME)
-	# And the picture with it. The kill above stops any tail fade mid-way, which used to leave the
-	# last frame sitting half-lit beneath the incoming black — visibly frozen for the whole fade.
-	# Fading the clip to black in step with the overlay is indistinguishable from the overlay alone,
-	# and guarantees nothing but black is underneath by the time it is opaque.
-	tween_in.tween_property(_video, "modulate", Color.BLACK, TRANSITION_FADE_TIME)
-	await tween_in.finished
-
-	# Black now fully covers the screen — including any overlay we're leaving.
+	# The cover now hides the whole screen — including any overlay we're leaving.
 	# Overlays deliberately don't free themselves (see _show_*_screen), so they
-	# stay visible and dim into the black instead of vanishing and flashing the
-	# play area behind them. Free it now, under cover of the opaque black.
+	# stay visible and go under the cover instead of vanishing and flashing the
+	# play area behind them. Free it now, unseen.
 	_free_current_overlay()
 
-	# Hide the HUD under the black so it can't flash in at full opacity when the
-	# black clears; it's faded back in below once we land on a round.
+	# Hide the HUD under the cover so it can't flash in at full opacity when the
+	# cover opens; it's faded back in below once we land on a round.
 	_hud.modulate.a = 0.0
 
-	# Hold on the black, then run the swap so the next round's video loads behind it. The clip flag is
+	# Hold shut, then run the swap so the next round's video loads behind the cover. The clip flag is
 	# cleared first so only a clip THIS swap loads counts as new — one started outside a transition
 	# (a boss intro's BEGIN) would otherwise make the next fork or shop wait out the full cap.
 	await get_tree().create_timer(TRANSITION_HOLD_TIME).timeout
 	_awaiting_new_clip = false
 	swap_action.call()
+	# The screen is fully covered, so the cover can change to the style of the node arrived at unseen.
+	_colour_the_cover()
 
-	# Hold the black until the next round's video actually has a frame, so the
-	# fade never reveals the bare background between rounds.
+	# Hold the cover shut until the next round's video actually has a frame, so opening
+	# never reveals the bare background between rounds.
 	await _await_video_ready()
 
-	# Head-of-clip fade-in: only when the swap actually landed on a playing video (a fresh round's
-	# clip) — a no-video round or a fork/shop/storyboard leaves _video idle/silent, and nothing here
-	# should tween properties nobody is watching or listening to. This is the ONE place that both
-	# resets the incoming clip to its silent/dark starting point and fades it back up, so
-	# _begin_round / _load_video never need their own copy of this logic.
-	if _video.is_playing():
-		_video.volume_db = -40.0
-		_video.modulate = Color.BLACK
-		if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-			_clip_fade_tween.kill()
-		_clip_fade_tween = create_tween().set_parallel(true)
-		_clip_fade_tween.tween_property(_video, "volume_db", 0.0, CLIP_FADE_TIME)
-		_clip_fade_tween.tween_property(_video, "modulate", Color.WHITE, CLIP_FADE_TIME)
-
-	var tween_out: Tween = create_tween()
-	tween_out.tween_property(_transition, "modulate:a", 0.0, TRANSITION_FADE_TIME).set_ease(
-		Tween.EASE_OUT
-	)
-	await tween_out.finished
-
-	_transition.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The cover opens. Only when the swap actually landed on a playing video (a fresh round's clip) is the
+	# clip brought up with it — a no-video round or a fork/shop/storyboard leaves _video idle/silent, and
+	# nothing should move properties nobody is watching or listening to. This is the ONE place that both
+	# resets the incoming clip to its silent starting point and brings it back up, so _begin_round /
+	# _load_video never need their own copy of this logic.
+	await _node_transition.open(_video.is_playing())
 
 	# Fade the HUD back in only when we've landed on a round — the gates (fork / shop /
 	# storyboard / checkpoint) cover the screen and own their own UI.
@@ -3741,7 +3727,7 @@ func _build_map() -> void:
 	_map_overlay.add_child(backdrop)
 
 	# Under a journey's style the map sits in a panel of it. Resolved once, when the journey's map is built.
-	var look: MiniGameStyle = _journey_look()
+	var look: JourneyStyle = _journey_look()
 	var in_a_panel: bool = MapStyle.sits_in_a_panel(look)
 	accent = MapStyle.marker_colour(look, accent)
 	if in_a_panel:
@@ -4236,7 +4222,7 @@ func _show_pop(title: String, detail: String, tail: String, accent: Color) -> vo
 	s.set_border_width_all(2)
 	s.set_corner_radius_all(6)
 	s.set_content_margin_all(10)
-	var look: MiniGameStyle = _journey_look()
+	var look: JourneyStyle = _journey_look()
 	pop.add_theme_stylebox_override("panel", HudStyle.pop_box(accent, look, s))
 	# What the pop is about, what happened, and what it comes to: the style's text, the accent of what happened
 	# and its quiet text, each readable on the plate. In the app's own look: white, the accent and grey.
@@ -4331,13 +4317,13 @@ func _show_toast(text: String, hold: float = 1.6) -> void:
 	s.corner_radius_top_right = 6
 	s.corner_radius_bottom_left = 6
 	s.corner_radius_bottom_right = 6
-	var look: MiniGameStyle = _journey_look()
+	var look: JourneyStyle = _journey_look()
 	toast.add_theme_stylebox_override("panel", HudStyle.toast_box(look, s))
 
 	var lbl: Label = Label.new()
 	lbl.text = text
 	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, true)
-	MiniGamePanel.reletter(lbl, HudStyle.on_plate(look.text, look), look)
+	StylePanel.reletter(lbl, HudStyle.on_plate(look.text, look), look)
 	toast.add_child(lbl)
 	add_child(toast)
 
@@ -5073,20 +5059,12 @@ func _jump_playhead_to(target: int) -> void:
 	# back up then ran, lifting the clip's last frame into view just before the round transition faded
 	# it out again.
 	var ends_clip: bool = _landing_ends_clip(target)
-	if _transition.modulate.a >= 1.0 or _video.modulate.v <= CLIP_DARK_ENOUGH:
+	if _node_transition.is_shut() or _node_transition.clip_is_dark():
 		if ends_clip:
 			_hold_clip_dark()
 		_move_playhead_to(target)
 		return
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_clip_fade_tween = create_tween()
-	_clip_fade_tween.tween_property(_video, "modulate", Color.BLACK, CLIP_FADE_TIME)
-	_clip_fade_tween.parallel().tween_property(_video, "volume_db", -40.0, CLIP_FADE_TIME)
-	_clip_fade_tween.tween_callback(_move_playhead_to.bind(target))
-	if not ends_clip:
-		_clip_fade_tween.tween_property(_video, "modulate", Color.WHITE, CLIP_FADE_TIME)
-		_clip_fade_tween.parallel().tween_property(_video, "volume_db", 0.0, CLIP_FADE_TIME)
+	_node_transition.dip_clip(_move_playhead_to.bind(target), not ends_clip)
 
 
 # Whether a jump to `target` leaves nothing worth showing: at or past the clip's end, or so close to it
@@ -5099,10 +5077,7 @@ func _landing_ends_clip(target: int) -> bool:
 # Keeps the clip dark from here to the round's end — a fade back up already in flight (from an
 # earlier skip in a chain) would otherwise carry on over the landing.
 func _hold_clip_dark() -> void:
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_video.modulate = Color.BLACK
-	_video.volume_db = -40.0
+	_node_transition.cut_clip_dark()
 
 
 func _move_playhead_to(target: int) -> void:
@@ -5135,8 +5110,8 @@ func _move_playhead_to(target: int) -> void:
 	# The round ended inside the line above — the jump landed on the clip's end. Drop the queued fade
 	# back up: it would lift the black off exactly the frames the region was gating, and the round
 	# transition owns the screen from here. The next clip start puts the picture back.
-	if _round_ended_guard and _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
+	if _round_ended_guard:
+		_node_transition.keep_clip_from_rising()
 
 
 # Clears the fight down to a standing start. Safe to call before the round's timeline is known, which is
@@ -5684,9 +5659,9 @@ func _new_qte_game(event: Dictionary, knobs: Dictionary, duration_ms: int) -> Qu
 
 
 # A Quick-Time Event has no panel, but its bursts and sounds follow the game's style.
-func _qte_style(definition: Dictionary) -> MiniGameStyle:
+func _qte_style(definition: Dictionary) -> JourneyStyle:
 	# A Quick-Time Event plays over a round, which is in no one place: the journey's style.
-	return JourneyStyle.for_game(JourneyStyle.in_effect(), definition)
+	return StyleInEffect.for_game(StyleInEffect.in_effect(), definition)
 
 
 func _begin_qte(event: Dictionary) -> void:
@@ -6570,7 +6545,7 @@ func _on_inventory_pressed() -> void:
 	if is_instance_valid(_session_panel):
 		_session_panel.close()
 	_inventory_panel = InventoryPanelScene.instantiate()
-	_inventory_panel.journey_style = JourneyStyle.in_effect()
+	_inventory_panel.journey_style = StyleInEffect.in_effect()
 	_inventory_panel.closed.connect(_on_inventory_closed)
 	add_child(_inventory_panel)
 
@@ -6856,7 +6831,7 @@ func _apply_theme() -> void:
 	bar_style.content_margin_right = 20
 	bar_style.content_margin_top = 14
 	bar_style.content_margin_bottom = 14
-	var look: MiniGameStyle = _journey_look()
+	var look: JourneyStyle = _journey_look()
 	_hud_bar.add_theme_stylebox_override("panel", HudStyle.bar_box(look, bar_style))
 	# Connected once, however often the HUD is restyled; it draws nothing for a style with no picture.
 	if not _hud_bar.draw.is_connected(_draw_hud_bar_picture):
@@ -6891,7 +6866,7 @@ func _apply_theme() -> void:
 
 # The panel the styled map sits in, edge to edge of the screen but for MAP_PANEL_MARGIN. It comes in two layers:
 # the panel's surface under the map (`frame_only` false), and its frame's own lines over it (`frame_only` true).
-func _make_map_panel(look: MiniGameStyle, frame_only: bool) -> Panel:
+func _make_map_panel(look: JourneyStyle, frame_only: bool) -> Panel:
 	var panel: Panel = Panel.new()
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel.offset_left = MAP_PANEL_MARGIN
@@ -6901,14 +6876,12 @@ func _make_map_panel(look: MiniGameStyle, frame_only: bool) -> Panel:
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if frame_only:
 		panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-		panel.draw.connect(func() -> void: MiniGamePanel.draw_frame(panel, look))
+		panel.draw.connect(func() -> void: StylePanel.draw_frame(panel, look))
 	else:
 		panel.add_theme_stylebox_override("panel", MapStyle.panel_box(look))
 		panel.draw.connect(
 			func() -> void:
-				MiniGamePanel.draw_picture_in(
-					panel, MiniGamePanel.picture_area(panel.size, look), look
-				)
+				StylePanel.draw_picture_in(panel, StylePanel.picture_area(panel.size, look), look)
 		)
 	return panel
 
@@ -6921,14 +6894,14 @@ func _centre_bar_button_letters(button: Button) -> void:
 
 # SKIP WARMUP: cyan in the app's own look, a style's accent under one.
 func _skip_warmup_colour() -> Color:
-	var look: MiniGameStyle = _journey_look()
+	var look: JourneyStyle = _journey_look()
 	return look.apps_own_or(UITheme.CYAN, look.accent)
 
 
 # The style's picture along the HUD bar. Docked edge to edge, so it runs the bar's whole length, under its top
 # edge.
 func _draw_hud_bar_picture() -> void:
-	MiniGamePanel.draw_picture_in(
+	StylePanel.draw_picture_in(
 		_hud_bar, Rect2(Vector2.ZERO, _hud_bar.size).grow_side(SIDE_TOP, -1.0), _journey_look()
 	)
 
@@ -6958,7 +6931,7 @@ func _style_progress() -> void:
 	fill.corner_radius_bottom_left = 4
 	fill.corner_radius_bottom_right = 4
 
-	var look: MiniGameStyle = _journey_look()
+	var look: JourneyStyle = _journey_look()
 	_progress.add_theme_stylebox_override("background", HudStyle.progress_track_box(look, bg))
 	_progress.add_theme_stylebox_override("fill", HudStyle.progress_fill_box(look, fill))
 	_progress.min_value = 0.0

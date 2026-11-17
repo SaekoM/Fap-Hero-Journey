@@ -42,7 +42,7 @@ const SCRIM_ALPHA: float = 0.55  # peak darkness of the backing scrim
 # Set by GameLoop before the bar is added: the journey's style, or null when it brings no look of its own and the
 # bar stays the app's. Under a style the track and the hit line take its colours, and a round orb is drawn in its
 # material. An orb's colour is never the style's: it says how intense the beat is.
-var journey_look: MiniGameStyle = MiniGameStyle.app_style()
+var journey_look: JourneyStyle = JourneyStyle.app_style()
 
 var _beats: Array = []
 var _time_ms: float = 0.0
@@ -152,16 +152,16 @@ func _draw_marker(center: Vector2, radius: float, col: Color, outline: bool) -> 
 
 # Loads a new round's beats and resets the playback clock.
 # The colour of the line the orbs travel along: the style's edge, or the app's own.
-static func track_colour(look: MiniGameStyle) -> Color:
+static func track_colour(look: JourneyStyle) -> Color:
 	return look.apps_own_or(UITheme.PURPLE_MID, look.edge_light)
 
 
 # The colour of the line an orb lands on, and of its flash: the style's accent, lifted until it shows on the dark
 # scrim the bar is drawn over, or the app's own.
-static func hit_line_colour(look: MiniGameStyle) -> Color:
+static func hit_line_colour(look: JourneyStyle) -> Color:
 	if look.is_apps_own:
 		return UITheme.MAGENTA
-	return MiniGameStyle.readable_on(look.accent, Color.BLACK, UITheme.MIN_UI_CONTRAST)
+	return JourneyStyle.readable_on(look.accent, Color.BLACK, UITheme.MIN_UI_CONTRAST)
 
 
 # Whether an orb is drawn in the style's material. A round orb is the one shape a material can be drawn in, and

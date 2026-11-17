@@ -65,7 +65,7 @@ static func parse_rendition(data: Dictionary) -> Dictionary:
 		"items": JourneyData.parse_journey_items(data.get("Items", [])),
 		"minigames": MiniGameLibrary.parse_library(data.get("MiniGames", [])),
 		# The rendition's own style; {} = whatever it is built on uses.
-		"journey_style": MiniGameStyle.stored_in(data),
+		"journey_style": JourneyStyle.stored_in(data),
 		"item_images": _parse_item_images(data.get("ItemImages", [])),
 	}
 
@@ -103,9 +103,9 @@ static func coerce_rendition(rendition: Dictionary) -> Dictionary:
 		"ItemImages": _coerce_item_images(rendition.get("item_images", [])),
 	}
 	# Only written when the rendition has a style of its own; without one it plays with its parent's.
-	var own_style: Dictionary = MiniGameStyle.normalize(rendition.get("journey_style", {}))
+	var own_style: Dictionary = JourneyStyle.normalize(rendition.get("journey_style", {}))
 	if not own_style.is_empty():
-		out[MiniGameStyle.JOURNEY_KEY] = own_style
+		out[JourneyStyle.JOURNEY_KEY] = own_style
 	# A rendition that places a mini-game needs the build that plays them, like a base journey does.
 	var places_minigames: bool = JourneyData.graph_has_minigames(
 		{"nodes": rendition.get("nodes", {})}
@@ -132,7 +132,7 @@ static func coerce_rendition(rendition: Dictionary) -> Dictionary:
 # The journey's style after `delta` is laid over a journey using `style_below`: the rendition's own if it
 # has one, otherwise what was there.
 static func style_over(style_below: Dictionary, delta: Dictionary) -> Dictionary:
-	var own: Dictionary = MiniGameStyle.normalize(delta.get("journey_style", {}))
+	var own: Dictionary = JourneyStyle.normalize(delta.get("journey_style", {}))
 	return own if not own.is_empty() else style_below
 
 
@@ -204,7 +204,7 @@ static func resolve_delta_paths(delta: Dictionary, base: String) -> void:
 		delta.get("minigames", []), func(path: String) -> String: return _resolved_media(path, base)
 	)
 	# The rendition's own style keeps its files in the rendition's folder.
-	delta["journey_style"] = MiniGameStyle.with_file_paths(
+	delta["journey_style"] = JourneyStyle.with_file_paths(
 		delta.get("journey_style", {}),
 		func(path: String) -> String: return _resolved_media(path, base)
 	)

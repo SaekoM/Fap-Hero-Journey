@@ -102,7 +102,7 @@ var _loop_predecessors_built: bool = false
 var map_mode: bool = false
 # The journey's style, for the player's map only (MapStyle), or null: the builder's canvas and an exported picture
 # of the map are never given one, and stay the app's. Set before set_graph.
-var journey_look: MiniGameStyle = MiniGameStyle.app_style()
+var journey_look: JourneyStyle = JourneyStyle.app_style()
 
 # Pan / zoom state
 var _pan_offset: Vector2 = Vector2(40, 40)
@@ -174,6 +174,8 @@ const MINIGAME_KIND_LABELS: Dictionary = {
 	EchoGame.KIND: "ECHO",
 	MemoryPairsGame.KIND: "MEMORY PAIRS",
 	SlidePuzzleGame.KIND: "SLIDE PUZZLE",
+	QuizGame.KIND: "QUIZ",
+	RedLightGame.KIND: "RED LIGHT, GREEN LIGHT",
 }
 var _state_marks: Dictionary = {}
 var _state_focus: String = ""

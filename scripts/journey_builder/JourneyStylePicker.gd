@@ -1,7 +1,7 @@
-class_name MiniGameStylePicker
+class_name JourneyStylePicker
 extends VBoxContainer
 
-# Picks a style (MiniGameStyle): a preset, or CUSTOM with each of its five parts, beside a live sample of what it
+# Picks a style (JourneyStyle): a preset, or CUSTOM with each of its five parts, beside a live sample of what it
 # gives. A custom style's palette may be four colours of the author's own. The same picker sets a journey's style
 # and a place's look.
 #
@@ -14,34 +14,37 @@ signal changed(style: Dictionary)
 # The choice that stores no style: take whatever is inherited.
 const OPTION_INHERIT: String = ""
 const PART_LABELS: Dictionary = {
-	MiniGameStyle.PART_PALETTE: "PALETTE",
-	MiniGameStyle.PART_MATERIAL: "MATERIAL",
-	MiniGameStyle.PART_FRAME: "PANEL FRAME",
-	MiniGameStyle.PART_PARTICLES: "PARTICLES",
-	MiniGameStyle.PART_SOUNDS: "SOUNDS",
+	JourneyStyle.PART_PALETTE: "PALETTE",
+	JourneyStyle.PART_MATERIAL: "MATERIAL",
+	JourneyStyle.PART_FRAME: "PANEL FRAME",
+	JourneyStyle.PART_PARTICLES: "PARTICLES",
+	JourneyStyle.PART_SOUNDS: "SOUNDS",
+	JourneyStyle.PART_TRANSITION: "TRANSITION",
 }
 const PART_TIPS: Dictionary = {
-	MiniGameStyle.PART_PALETTE: "The colours of the game's panel, its text and its buttons.",
-	MiniGameStyle.PART_MATERIAL:
+	JourneyStyle.PART_PALETTE: "The colours of the game's panel, its text and its buttons.",
+	JourneyStyle.PART_MATERIAL:
 	"How the plain looks are drawn: tracks, fills, lamps, tokens and rings. The drawn objects keep their own.",
-	MiniGameStyle.PART_FRAME: "The border of the game's panel and the corners of its buttons.",
-	MiniGameStyle.PART_PARTICLES: "What a burst throws when something goes well.",
-	MiniGameStyle.PART_SOUNDS:
+	JourneyStyle.PART_FRAME: "The border of the game's panel and the corners of its buttons.",
+	JourneyStyle.PART_PARTICLES: "What a burst throws when something goes well.",
+	JourneyStyle.PART_SOUNDS:
 	"The voice of the game's built-in sounds. Recordings, like the lock's latch, stay as they are.",
+	JourneyStyle.PART_TRANSITION:
+	"How the screen closes and opens between two nodes: a fade, a wipe across, an iris to the centre, or a dissolve. It always takes the same time.",
 }
 # The four colours of a palette of the author's own, and what each one colours.
 const OWN_COLOUR_LABELS: Dictionary = {
-	MiniGameStyle.OWN_SURFACE: "SURFACE",
-	MiniGameStyle.OWN_EDGE: "EDGE",
-	MiniGameStyle.OWN_ACCENT: "ACCENT",
-	MiniGameStyle.OWN_GLOW: "GLOW",
+	JourneyStyle.OWN_SURFACE: "SURFACE",
+	JourneyStyle.OWN_EDGE: "EDGE",
+	JourneyStyle.OWN_ACCENT: "ACCENT",
+	JourneyStyle.OWN_GLOW: "GLOW",
 }
 const OWN_COLOUR_TIPS: Dictionary = {
-	MiniGameStyle.OWN_SURFACE:
+	JourneyStyle.OWN_SURFACE:
 	"What panels are made of. Text is made dark on a light surface and light on a dark one.",
-	MiniGameStyle.OWN_EDGE: "Borders and outlines.",
-	MiniGameStyle.OWN_ACCENT: "Titles, the main buttons and whatever the player acts on.",
-	MiniGameStyle.OWN_GLOW: "Bursts, light and celebration.",
+	JourneyStyle.OWN_EDGE: "Borders and outlines.",
+	JourneyStyle.OWN_ACCENT: "Titles, the main buttons and whatever the player acts on.",
+	JourneyStyle.OWN_GLOW: "Bursts, light and celebration.",
 }
 # What the colours that mean something are called when an author's accent comes close to one.
 const MEANING_NAMES: Dictionary = {
@@ -85,9 +88,9 @@ func setup(
 	inherited: Dictionary = {},
 	definition: Dictionary = {}
 ) -> void:
-	_stored = MiniGameStyle.normalize(stored)
+	_stored = JourneyStyle.normalize(stored)
 	_inherit_label = inherit_label
-	_inherited = MiniGameStyle.normalize(inherited)
+	_inherited = JourneyStyle.normalize(inherited)
 	_definition = definition
 	add_theme_constant_override("separation", 6)
 	_build()
@@ -106,16 +109,16 @@ static func option_ids(has_inherit: bool) -> Array[String]:
 	var ids: Array[String] = []
 	if has_inherit:
 		ids.append(OPTION_INHERIT)
-	ids.append_array(MiniGameStyle.PRESETS)
-	ids.append(MiniGameStyle.PRESET_CUSTOM)
+	ids.append_array(JourneyStyle.PRESETS)
+	ids.append(JourneyStyle.PRESET_CUSTOM)
 	return ids
 
 
 # Which choice shows a stored style. No style is the inherited choice where there is one, else the app's own.
 static func option_of(stored: Dictionary, has_inherit: bool) -> String:
-	var style: Dictionary = MiniGameStyle.normalize(stored)
+	var style: Dictionary = JourneyStyle.normalize(stored)
 	if style.is_empty():
-		return OPTION_INHERIT if has_inherit else MiniGameStyle.PRESET_APP
+		return OPTION_INHERIT if has_inherit else JourneyStyle.PRESET_APP
 	return str(style["preset"])
 
 
@@ -123,13 +126,13 @@ static func option_of(stored: Dictionary, has_inherit: bool) -> String:
 static func style_for_option(option: String, has_inherit: bool, parts: Dictionary) -> Dictionary:
 	if option == OPTION_INHERIT:
 		return {}
-	if option == MiniGameStyle.PRESET_APP and not has_inherit:
+	if option == JourneyStyle.PRESET_APP and not has_inherit:
 		return {}
-	if option != MiniGameStyle.PRESET_CUSTOM:
-		return MiniGameStyle.normalize({"preset": option})
+	if option != JourneyStyle.PRESET_CUSTOM:
+		return JourneyStyle.normalize({"preset": option})
 	var custom: Dictionary = parts.duplicate()
-	custom["preset"] = MiniGameStyle.PRESET_CUSTOM
-	return MiniGameStyle.normalize(custom)
+	custom["preset"] = JourneyStyle.PRESET_CUSTOM
+	return JourneyStyle.normalize(custom)
 
 
 # The stored style that is in effect: the one chosen here, or the inherited one when none is.
@@ -157,12 +160,12 @@ func _build() -> void:
 	_parts_box = VBoxContainer.new()
 	_parts_box.add_theme_constant_override("separation", 4)
 	add_child(_parts_box)
-	for part: String in MiniGameStyle.PARTS:
+	for part: String in JourneyStyle.PARTS:
 		_parts_box.add_child(_part_label(part))
 		var picker: OptionButton = OptionButton.new()
 		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for choice: String in MiniGameStyle.PART_CHOICES[part]:
-			picker.add_item(MiniGameStyle.part_choice_name(part, choice))
+		for choice: String in JourneyStyle.PART_CHOICES[part]:
+			picker.add_item(JourneyStyle.part_choice_name(part, choice))
 		UITheme.style_option_button(picker)
 		picker.item_selected.connect(_on_part_selected.bind(part))
 		_parts_box.add_child(picker)
@@ -191,7 +194,7 @@ func _build_own_colours() -> void:
 	_parts_box.add_child(_own_colours_box)
 	# Under the palette's picker, which is the first of the five.
 	_parts_box.move_child(_own_colours_box, 2)
-	for role: String in MiniGameStyle.OWN_COLOUR_ROLES:
+	for role: String in JourneyStyle.OWN_COLOUR_ROLES:
 		var row: HBoxContainer = HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		var label: Label = Label.new()
@@ -218,7 +221,7 @@ func _build_own_colours() -> void:
 
 # What to tell an author whose accent could be mistaken for a colour that means something; "" when it couldn't.
 static func accent_warning(accent: Color) -> String:
-	var meaning: String = MiniGameStyle.meaning_near(accent)
+	var meaning: String = JourneyStyle.meaning_near(accent)
 	if meaning == "":
 		return ""
 	return (
@@ -237,7 +240,7 @@ func detach_sample() -> Control:
 func _option_name(option: String) -> String:
 	if option == OPTION_INHERIT:
 		return _inherit_label
-	return str(MiniGameStyle.PRESET_NAMES[option])
+	return str(JourneyStyle.PRESET_NAMES[option])
 
 
 func _part_label(part: String) -> Label:
@@ -257,11 +260,11 @@ func _part_label(part: String) -> Label:
 
 func _show_stored() -> void:
 	_preset.selected = maxi(0, _options.find(option_of(_stored, _has_inherit())))
-	var is_custom: bool = str(_stored.get("preset", "")) == MiniGameStyle.PRESET_CUSTOM
+	var is_custom: bool = str(_stored.get("preset", "")) == JourneyStyle.PRESET_CUSTOM
 	_parts_box.visible = is_custom
-	var parts: Dictionary = MiniGameStyle.parts_of(effective_style())
-	for part: String in MiniGameStyle.PARTS:
-		var choices: Array = MiniGameStyle.PART_CHOICES[part]
+	var parts: Dictionary = JourneyStyle.parts_of(effective_style())
+	for part: String in JourneyStyle.PARTS:
+		var choices: Array = JourneyStyle.PART_CHOICES[part]
 		(_part_pickers[part] as OptionButton).selected = maxi(0, choices.find(parts[part]))
 	_show_own_colours(parts)
 	if _files_picker != null:
@@ -270,61 +273,61 @@ func _show_stored() -> void:
 
 
 func _show_own_colours(parts: Dictionary) -> void:
-	_own_colours_box.visible = parts[MiniGameStyle.PART_PALETTE] == MiniGameStyle.PALETTE_OWN
+	_own_colours_box.visible = parts[JourneyStyle.PART_PALETTE] == JourneyStyle.PALETTE_OWN
 	if not _own_colours_box.visible:
 		return
-	var colours: Dictionary = parts[MiniGameStyle.COLOURS_KEY]
-	for role: String in MiniGameStyle.OWN_COLOUR_ROLES:
+	var colours: Dictionary = parts[JourneyStyle.COLOURS_KEY]
+	for role: String in JourneyStyle.OWN_COLOUR_ROLES:
 		var swatch: ColorPickerButton = _own_colour_swatches[role]
 		var stored_colour: Color = Color.html(colours[role])
 		# Left alone when it already shows this colour, so a colour being dragged isn't snapped to its stored form.
 		if not swatch.color.is_equal_approx(stored_colour):
 			swatch.color = stored_colour
-	var warning: String = accent_warning(Color.html(colours[MiniGameStyle.OWN_ACCENT]))
+	var warning: String = accent_warning(Color.html(colours[JourneyStyle.OWN_ACCENT]))
 	_accent_warning.text = warning
 	_accent_warning.visible = warning != ""
 
 
 # Redraws the sample for what the picker shows now.
 func refresh_sample() -> void:
-	_sample.style = MiniGameStyle.resolve(effective_style(), _definition, UITheme.colour_mode)
+	_sample.style = JourneyStyle.resolve(effective_style(), _definition, UITheme.colour_mode)
 	_sample.queue_redraw()
 	# So the voice is ready by the time the sample is clicked.
 	UISound.use_game_sound_set(_sample.style.sounds)
 
 
 func _on_preset_selected(index: int) -> void:
-	var showing: Dictionary = MiniGameStyle.parts_of(effective_style())
+	var showing: Dictionary = JourneyStyle.parts_of(effective_style())
 	_store(style_for_option(_options[index], _has_inherit(), showing))
 
 
 func _on_part_selected(index: int, part: String) -> void:
-	var custom: Dictionary = MiniGameStyle.parts_of(_stored)
-	var choice: String = MiniGameStyle.PART_CHOICES[part][index]
+	var custom: Dictionary = JourneyStyle.parts_of(_stored)
+	var choice: String = JourneyStyle.PART_CHOICES[part][index]
 	# An author's own colours start as those of the palette they were looking at.
-	if choice == MiniGameStyle.PALETTE_OWN and not custom.has(MiniGameStyle.COLOURS_KEY):
-		custom[MiniGameStyle.COLOURS_KEY] = MiniGameStyle.own_colours_from(
-			custom[MiniGameStyle.PART_PALETTE]
+	if choice == JourneyStyle.PALETTE_OWN and not custom.has(JourneyStyle.COLOURS_KEY):
+		custom[JourneyStyle.COLOURS_KEY] = JourneyStyle.own_colours_from(
+			custom[JourneyStyle.PART_PALETTE]
 		)
 	custom[part] = choice
-	custom["preset"] = MiniGameStyle.PRESET_CUSTOM
-	_store(MiniGameStyle.normalize(custom))
+	custom["preset"] = JourneyStyle.PRESET_CUSTOM
+	_store(JourneyStyle.normalize(custom))
 
 
 func _on_own_colour_changed(colour: Color, role: String) -> void:
-	var custom: Dictionary = MiniGameStyle.parts_of(_stored)
-	if not custom.has(MiniGameStyle.COLOURS_KEY):
+	var custom: Dictionary = JourneyStyle.parts_of(_stored)
+	if not custom.has(JourneyStyle.COLOURS_KEY):
 		return
-	custom[MiniGameStyle.COLOURS_KEY][role] = "#" + colour.to_html(false)
-	custom["preset"] = MiniGameStyle.PRESET_CUSTOM
-	_store(MiniGameStyle.normalize(custom))
+	custom[JourneyStyle.COLOURS_KEY][role] = "#" + colour.to_html(false)
+	custom["preset"] = JourneyStyle.PRESET_CUSTOM
+	_store(JourneyStyle.normalize(custom))
 
 
 # Stores `style`, a new preset or new parts, keeping the files the style had: changing its look doesn't drop its
 # typeface, its picture or its sounds. Only going back to no style at all does, since there is then no style to
 # carry them.
 func _store(style: Dictionary) -> void:
-	_stored = style if style.is_empty() else MiniGameStyle.with_files_of(style, _stored)
+	_stored = style if style.is_empty() else JourneyStyle.with_files_of(style, _stored)
 	_show_stored()
 	changed.emit(_stored.duplicate(true))
 
@@ -332,7 +335,7 @@ func _store(style: Dictionary) -> void:
 func _on_files_changed(files: Dictionary) -> void:
 	if _stored.is_empty():
 		return
-	_stored = MiniGameStyle.with_files_of(_stored, files)
+	_stored = JourneyStyle.with_files_of(_stored, files)
 	_show_stored()
 	changed.emit(_stored.duplicate(true))
 
@@ -361,7 +364,7 @@ class Sample:
 	const TEXT_FONT_SIZE: int = 13
 	const ROW_GAP: float = 12.0
 
-	var style: MiniGameStyle = MiniGameStyle.app_style()
+	var style: JourneyStyle = JourneyStyle.app_style()
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -374,8 +377,8 @@ class Sample:
 			accept_event()
 
 	func _draw() -> void:
-		draw_style_box(MiniGamePanel.stylebox(style), Rect2(Vector2.ZERO, size))
-		MiniGamePanel.draw_over_box(self, style)
+		draw_style_box(StylePanel.stylebox(style), Rect2(Vector2.ZERO, size))
+		StylePanel.draw_over_box(self, style)
 		var font: Font = StyleFiles.heading_font(style)
 		if font == null:
 			font = get_theme_font("font", "Label")

@@ -19,6 +19,8 @@ const KINDS: Array[String] = [
 	EchoGame.KIND,
 	MemoryPairsGame.KIND,
 	SlidePuzzleGame.KIND,
+	QuizGame.KIND,
+	RedLightGame.KIND,
 ]
 
 # Which host each game can run on. MINIGAMES_DESIGN.md → "Placement — two hosts".
@@ -35,6 +37,8 @@ const KIND_HOSTS: Dictionary = {
 	EchoGame.KIND: [HOST_NODE],
 	MemoryPairsGame.KIND: [HOST_NODE],
 	SlidePuzzleGame.KIND: [HOST_NODE],
+	QuizGame.KIND: [HOST_NODE],
+	RedLightGame.KIND: [HOST_NODE],
 }
 
 # Skill games score 0–100 and the author draws tiers on the score; chance games end in named outcomes,
@@ -51,7 +55,12 @@ const NEWER_KINDS: Array[String] = [
 # Games added in 0.9.4, which an older build would likewise play as a Safe-Cracker: placing one raises the floor
 # again (JourneyData.JOURNEY_MIN_APP_VERSION_0_9_4_GAMES).
 const KINDS_FROM_0_9_4: Array[String] = [
-	ShellGame.KIND, EchoGame.KIND, MemoryPairsGame.KIND, SlidePuzzleGame.KIND
+	ShellGame.KIND,
+	EchoGame.KIND,
+	MemoryPairsGame.KIND,
+	SlidePuzzleGame.KIND,
+	QuizGame.KIND,
+	RedLightGame.KIND
 ]
 
 # The pictures a game's creator may give it, by kind, as [the definition's key, the most it holds]: a list of paths.
@@ -62,6 +71,8 @@ const IMAGE_LISTS: Dictionary = {
 	MemoryPairsGame.KIND: ["faces", MemoryGlyphs.COUNT],
 	# One picture, held as a list of one so it moves with the rest.
 	SlidePuzzleGame.KIND: ["picture", 1],
+	# The watcher: looking away for green, then looking for red. Both or neither.
+	RedLightGame.KIND: ["watcher", 2],
 }
 
 const MAX_ATTEMPTS: int = 5
@@ -91,6 +102,8 @@ const GAME_CHARACTER_MOMENTS: Dictionary = {
 	EchoGame.KIND: ["idle", "in_time", "off", "passed", "failed"],
 	MemoryPairsGame.KIND: ["idle", "match", "mistake", "all_found", "failed"],
 	SlidePuzzleGame.KIND: ["idle", "solved", "failed"],
+	QuizGame.KIND: ["idle", "right", "wrong", "passed", "failed"],
+	RedLightGame.KIND: ["idle", "caught", "passed", "failed"],
 }
 
 # The tiers a new Push Your Luck starts with: [id, name, lowest pot].
@@ -137,7 +150,7 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 			else RETRY_ANY
 		),
 		"timeout_tier": str(raw.get("timeout_tier", "")),
-		# {} = the journey's own style (MiniGameStyle).
+		# {} = the journey's own style (JourneyStyle).
 		# Only the words the creator changed (MiniGameWords).
 		"words": MiniGameWords.normalize(raw.get("words", {}), kind),
 	}
@@ -163,6 +176,10 @@ static func normalize_definition(raw: Dictionary) -> Dictionary:
 			definition["knobs"] = MemoryPairsGame.normalize_knobs(raw_knobs)
 		SlidePuzzleGame.KIND:
 			definition["knobs"] = SlidePuzzleGame.normalize_knobs(raw_knobs)
+		QuizGame.KIND:
+			definition["knobs"] = QuizGame.normalize_knobs(raw_knobs)
+		RedLightGame.KIND:
+			definition["knobs"] = RedLightGame.normalize_knobs(raw_knobs)
 		PushYourLuckGame.KIND:
 			definition["knobs"] = PushYourLuckGame.normalize_knobs(raw_knobs)
 			var stack: String = str(raw.get("stack", StackArt.DEFAULT_STYLE))
@@ -236,6 +253,9 @@ static func _normalize_image_list(raw: Variant, most: int) -> Array:
 # Every picture `definition` holds, in order.
 static func image_paths(definition: Dictionary) -> Array[String]:
 	var paths: Array[String] = []
+	# A Quiz keeps its pictures with its questions, one each, rather than in a list of its own.
+	if str(definition.get("kind", "")) == QuizGame.KIND:
+		return QuizGame.picture_paths(definition.get("knobs", {}))
 	var image_list: Array = IMAGE_LISTS.get(str(definition.get("kind", "")), [])
 	if image_list.is_empty():
 		return paths
@@ -245,6 +265,14 @@ static func image_paths(definition: Dictionary) -> Array[String]:
 			if str(entry) != "":
 				paths.append(str(entry))
 	return paths
+
+
+# Whether `definition` is a Quiz with no question that can be asked. One placed on a node can't be saved like that.
+static func has_nothing_to_ask(definition: Dictionary) -> bool:
+	return (
+		str(definition.get("kind", "")) == QuizGame.KIND
+		and QuizGame.question_count(definition.get("knobs", {})) == 0
+	)
 
 
 # Whether `definition` is a game that can't be played without a picture, and has none: a Slide Puzzle has nothing
@@ -260,6 +288,9 @@ static func lacks_its_picture(definition: Dictionary) -> bool:
 # A picture given "" is dropped.
 static func with_image_paths(definition: Dictionary, new_path: Callable) -> Dictionary:
 	var copy: Dictionary = definition.duplicate(true)
+	if str(definition.get("kind", "")) == QuizGame.KIND:
+		copy["knobs"] = QuizGame.with_picture_paths(definition.get("knobs", {}), new_path)
+		return copy
 	var image_list: Array = IMAGE_LISTS.get(str(definition.get("kind", "")), [])
 	if image_list.is_empty():
 		return copy
@@ -613,6 +644,21 @@ static func _all_changes(library: Array) -> Array:
 		else:
 			for tier: Dictionary in definition.get("tiers", []):
 				changes.append(tier.get("rewards", {}))
+		if str(definition.get("kind", "")) == QuizGame.KIND:
+			changes.append_array(_quiz_answer_changes(definition))
+	return changes
+
+
+# What each answer of each ask in a Quiz changes.
+static func _quiz_answer_changes(definition: Dictionary) -> Array:
+	var changes: Array = []
+	var knobs: Dictionary = definition.get("knobs", {})
+	for question: Variant in knobs.get("questions", []):
+		if not question is Dictionary:
+			continue
+		for answer: Variant in (question as Dictionary).get("answers", []):
+			if answer is Dictionary:
+				changes.append((answer as Dictionary).get("changes", {}))
 	return changes
 
 
@@ -632,6 +678,8 @@ static func unreachable_tiers(definition: Dictionary) -> Array:
 			scores = MemoryPairsGame.reachable_scores(definition["knobs"])
 		SlidePuzzleGame.KIND:
 			scores = SlidePuzzleGame.reachable_scores(definition["knobs"])
+		QuizGame.KIND:
+			scores = QuizGame.reachable_scores(definition["knobs"])
 		_:
 			return []
 	var tiers: Array = definition["tiers"]

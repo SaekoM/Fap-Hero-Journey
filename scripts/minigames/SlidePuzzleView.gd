@@ -38,7 +38,7 @@ var _definition: Dictionary
 var _game: SlidePuzzleGame
 var _device: MiniGameDevice
 var _character: GameCharacterView = null  # stands outside the panel; owned by MiniGameScreen
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 var _accent: Color = Color.WHITE
 
 var _done: bool = false
@@ -58,13 +58,13 @@ func setup(
 	game: SlidePuzzleGame,
 	device: MiniGameDevice,
 	character: GameCharacterView,
-	style: MiniGameStyle = null
+	style: JourneyStyle = null
 ) -> void:
 	_definition = definition
 	_game = game
 	_device = device
 	_character = character
-	_style = style if style != null else MiniGameStyle.app_style(definition)
+	_style = style if style != null else JourneyStyle.app_style(definition)
 	_accent = _style.accent
 	add_theme_constant_override("separation", 10)
 	_build(load_picture(definition.get("picture", [])))
@@ -295,7 +295,7 @@ class PuzzleBoard:
 	const COMPLETE_SECS: float = 0.5
 
 	# The game's style; the view sets it. Until then, the app's own.
-	var style: MiniGameStyle = MiniGameStyle.app_style()
+	var style: JourneyStyle = JourneyStyle.app_style()
 	var accent: Color = Color.WHITE
 	var picture: Texture2D = null
 	var show_numbers: bool = false
@@ -411,7 +411,7 @@ class FinishedPicture:
 
 	const WIDTH: float = 120.0
 
-	var style: MiniGameStyle = MiniGameStyle.app_style()
+	var style: JourneyStyle = JourneyStyle.app_style()
 	var picture: Texture2D = null
 	var shape: Vector2 = Vector2.ONE:  # the board's columns and rows
 		set(value):

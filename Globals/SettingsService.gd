@@ -990,7 +990,7 @@ func running_renderer() -> String:
 	return RenderingServer.get_current_rendering_driver_name()
 
 
-# Journey styles (JourneyStyle): whether a journey may bring its own look and sound. On by default; off, every
+# Journey styles (StyleInEffect): whether a journey may bring its own look and sound. On by default; off, every
 # journey looks and sounds as the app does.
 func get_journey_styles() -> bool:
 	return bool(_config.get_value("display", "journey_styles", true))
@@ -998,6 +998,16 @@ func get_journey_styles() -> bool:
 
 func set_journey_styles(on: bool) -> void:
 	_config.set_value("display", "journey_styles", on)
+
+
+# Story text in a journey's own typeface (StyleFiles.give_story_font), where its author chose that. On by
+# default; off, story text is in the app's font and the rest of a journey's style stays.
+func get_story_fonts() -> bool:
+	return bool(_config.get_value("display", "story_fonts", true))
+
+
+func set_story_fonts(on: bool) -> void:
+	_config.set_value("display", "story_fonts", on)
 
 
 # Mini-game assist (MiniGameAssist): more time on timed mini-games, and the run is marked ASSISTED. Off by default.

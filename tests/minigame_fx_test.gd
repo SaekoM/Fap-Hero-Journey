@@ -5,9 +5,9 @@ extends GdUnitTestSuite
 # play, so this covers the rules around them.
 
 
-func _particles(kind: String, palette: String = MiniGameStyle.PRESET_STONE) -> MiniGameStyle:
-	return MiniGameStyle.resolve(
-		{"preset": MiniGameStyle.PRESET_CUSTOM, "palette": palette, "particles": kind},
+func _particles(kind: String, palette: String = JourneyStyle.PRESET_STONE) -> JourneyStyle:
+	return JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_CUSTOM, "palette": palette, "particles": kind},
 		{},
 		UITheme.COLOUR_MODE_OFF
 	)
@@ -24,7 +24,7 @@ func _burst_in(host: Control) -> CPUParticles2D:
 
 
 func test_every_kind_of_particle_has_its_motion() -> void:
-	for kind: String in MiniGameStyle.PARTICLE_KINDS:
+	for kind: String in JourneyStyle.PARTICLE_KINDS:
 		assert_bool(MiniGameFx.PARTICLE_MOTION.has(kind)).is_true()
 		var motion: Dictionary = MiniGameFx.PARTICLE_MOTION[kind]
 		for part: String in ["gravity", "speed", "spread", "lifetime", "size", "shape", "tumbling"]:
@@ -34,7 +34,7 @@ func test_every_kind_of_particle_has_its_motion() -> void:
 
 
 func test_a_burst_with_no_style_throws_sparks() -> void:
-	assert_str(MiniGameFx.particle_kind(null)).is_equal(MiniGameStyle.PARTICLES_SPARKS)
+	assert_str(MiniGameFx.particle_kind(null)).is_equal(JourneyStyle.PARTICLES_SPARKS)
 	var colours: Array[Color] = MiniGameFx.burst_colours(null)
 	assert_bool(colours[0].is_equal_approx(UITheme.AMBER)).is_true()
 	assert_bool(colours[1].is_equal_approx(Color(UITheme.MINIGAME, 0.0))).is_true()
@@ -42,23 +42,23 @@ func test_a_burst_with_no_style_throws_sparks() -> void:
 
 # The app's own burst keeps its amber and periwinkle even in a game with an accent of its own, as it always has.
 func test_the_apps_own_burst_ignores_a_games_accent() -> void:
-	var style: MiniGameStyle = MiniGameStyle.app_style({"accent_color": "#ff0000"})
+	var style: JourneyStyle = JourneyStyle.app_style({"accent_color": "#ff0000"})
 	var colours: Array[Color] = MiniGameFx.burst_colours(style)
 	assert_bool(colours[0].is_equal_approx(UITheme.AMBER)).is_true()
 	assert_bool(colours[1].is_equal_approx(Color(UITheme.MINIGAME, 0.0))).is_true()
 
 
 func test_a_styled_burst_runs_from_the_glow_to_the_accent() -> void:
-	var style: MiniGameStyle = _particles(MiniGameStyle.PARTICLES_PETALS)
+	var style: JourneyStyle = _particles(JourneyStyle.PARTICLES_PETALS)
 	var colours: Array[Color] = MiniGameFx.burst_colours(style)
 	assert_bool(colours[0].is_equal_approx(style.glow)).is_true()
 	assert_bool(colours[1].is_equal_approx(Color(style.accent, 0.0))).is_true()
 
 
 func test_embers_are_fire_on_any_palette() -> void:
-	for palette: String in [MiniGameStyle.PRESET_GLASS, MiniGameStyle.PRESET_PAPER]:
+	for palette: String in [JourneyStyle.PRESET_GLASS, JourneyStyle.PRESET_PAPER]:
 		var colours: Array[Color] = MiniGameFx.burst_colours(
-			_particles(MiniGameStyle.PARTICLES_EMBERS, palette)
+			_particles(JourneyStyle.PARTICLES_EMBERS, palette)
 		)
 		assert_bool(colours[0].is_equal_approx(MiniGameFx.EMBER_HOT)).is_true()
 
@@ -84,7 +84,7 @@ func test_a_burst_with_no_style_is_the_one_games_always_had() -> void:
 func test_a_bigger_moment_throws_more_and_further() -> void:
 	var host: Control = auto_free(Control.new())
 	add_child(host)
-	var style: MiniGameStyle = _particles(MiniGameStyle.PARTICLES_SHARDS)
+	var style: JourneyStyle = _particles(JourneyStyle.PARTICLES_SHARDS)
 	MiniGameFx.burst(host, Vector2.ZERO, 0.0, style)
 	var small: CPUParticles2D = _burst_in(host)
 	host.remove_child(small)
@@ -99,9 +99,9 @@ func test_a_bigger_moment_throws_more_and_further() -> void:
 func test_round_particles_come_out_the_size_asked_for() -> void:
 	var host: Control = auto_free(Control.new())
 	add_child(host)
-	MiniGameFx.burst(host, Vector2.ZERO, 1.0, _particles(MiniGameStyle.PARTICLES_BUBBLES))
+	MiniGameFx.burst(host, Vector2.ZERO, 1.0, _particles(JourneyStyle.PARTICLES_BUBBLES))
 	var bubbles: CPUParticles2D = _burst_in(host)
-	var size: Array = MiniGameFx.PARTICLE_MOTION[MiniGameStyle.PARTICLES_BUBBLES]["size"]
+	var size: Array = MiniGameFx.PARTICLE_MOTION[JourneyStyle.PARTICLES_BUBBLES]["size"]
 	assert_object(bubbles.texture).is_not_null()
 	assert_float(bubbles.scale_amount_max * MiniGameFx.DOT_PIXELS).is_equal_approx(
 		float(size[1]), 0.001
@@ -110,10 +110,10 @@ func test_round_particles_come_out_the_size_asked_for() -> void:
 
 
 func test_every_kind_of_particle_bursts_and_scatters() -> void:
-	for kind: String in MiniGameStyle.PARTICLE_KINDS:
+	for kind: String in JourneyStyle.PARTICLE_KINDS:
 		var host: Control = auto_free(Control.new())
 		add_child(host)
-		var style: MiniGameStyle = _particles(kind)
+		var style: JourneyStyle = _particles(kind)
 		MiniGameFx.burst(host, Vector2(5.0, 5.0), 0.7, style)
 		MiniGameFx.scatter(host, Vector2(5.0, 5.0), UITheme.DANGER, style)
 		assert_int(host.get_child_count()).is_equal(2)
@@ -131,7 +131,7 @@ func test_only_the_column_takes_the_style() -> void:
 
 
 func test_every_sound_set_a_style_can_name_exists() -> void:
-	for set_id: String in MiniGameStyle.SOUND_SETS:
+	for set_id: String in JourneyStyle.SOUND_SETS:
 		assert_bool(UISound.SOUND_SETS.has(set_id)).is_true()
 		var voice: Dictionary = UISound.SOUND_SETS[set_id]
 		for part: String in ["pitch", "noise", "length", "loudness", "voice"]:
@@ -220,11 +220,11 @@ func test_closing_a_game_gives_back_the_apps_own_voice() -> void:
 
 
 func test_hearts_are_drawn_as_hearts_and_squares_as_nothing() -> void:
-	var hearts: Dictionary = MiniGameFx.PARTICLE_MOTION[MiniGameStyle.PARTICLES_HEARTS]
+	var hearts: Dictionary = MiniGameFx.PARTICLE_MOTION[JourneyStyle.PARTICLES_HEARTS]
 	var heart: Texture2D = MiniGameFx.particle_texture(hearts)
 	assert_object(heart).is_not_null()
 	assert_int(heart.get_width()).is_equal(MiniGameFx.DOT_PIXELS)
-	var sparks: Dictionary = MiniGameFx.PARTICLE_MOTION[MiniGameStyle.PARTICLES_SPARKS]
+	var sparks: Dictionary = MiniGameFx.PARTICLE_MOTION[JourneyStyle.PARTICLES_SPARKS]
 	assert_object(MiniGameFx.particle_texture(sparks)).is_null()
 
 
@@ -232,15 +232,15 @@ func test_hearts_are_drawn_as_hearts_and_squares_as_nothing() -> void:
 
 
 func _kinds_but_sparks() -> Array:
-	return MiniGameStyle.PARTICLE_KINDS.filter(
-		func(kind: String) -> bool: return kind != MiniGameStyle.PARTICLES_SPARKS
+	return JourneyStyle.PARTICLE_KINDS.filter(
+		func(kind: String) -> bool: return kind != JourneyStyle.PARTICLES_SPARKS
 	)
 
 
 # Sparks are the burst every game had before styles, so they alone stay plain squares.
 func test_no_two_kinds_share_a_shape() -> void:
 	var shapes: Array = []
-	for kind: String in MiniGameStyle.PARTICLE_KINDS:
+	for kind: String in JourneyStyle.PARTICLE_KINDS:
 		var shape: String = MiniGameFx.PARTICLE_MOTION[kind]["shape"]
 		assert_bool(shape in shapes).is_false()
 		shapes.append(shape)
@@ -296,9 +296,9 @@ func _burst_of(kind: String) -> CPUParticles2D:
 
 func test_petals_ash_and_hearts_curve_aside_as_they_fly() -> void:
 	var swaying: Array[String] = [
-		MiniGameStyle.PARTICLES_PETALS, MiniGameStyle.PARTICLES_ASH, MiniGameStyle.PARTICLES_HEARTS
+		JourneyStyle.PARTICLES_PETALS, JourneyStyle.PARTICLES_ASH, JourneyStyle.PARTICLES_HEARTS
 	]
-	for kind: String in MiniGameStyle.PARTICLE_KINDS:
+	for kind: String in JourneyStyle.PARTICLE_KINDS:
 		var burst: CPUParticles2D = _burst_of(kind)
 		assert_bool(burst.orbit_velocity_max > 0.0).is_equal(kind in swaying)
 		# As far one way as the other, so a burst spreads rather than turns.
@@ -306,21 +306,21 @@ func test_petals_ash_and_hearts_curve_aside_as_they_fly() -> void:
 
 
 func test_drips_point_the_way_they_fall_and_glitch_jumps_in_steps() -> void:
-	assert_bool(_burst_of(MiniGameStyle.PARTICLES_DRIPS).particle_flag_align_y).is_true()
-	assert_bool(_burst_of(MiniGameStyle.PARTICLES_PETALS).particle_flag_align_y).is_false()
-	var glitch: CPUParticles2D = _burst_of(MiniGameStyle.PARTICLES_GLITCH)
+	assert_bool(_burst_of(JourneyStyle.PARTICLES_DRIPS).particle_flag_align_y).is_true()
+	assert_bool(_burst_of(JourneyStyle.PARTICLES_PETALS).particle_flag_align_y).is_false()
+	var glitch: CPUParticles2D = _burst_of(JourneyStyle.PARTICLES_GLITCH)
 	assert_int(glitch.fixed_fps).is_equal(
-		MiniGameFx.PARTICLE_MOTION[MiniGameStyle.PARTICLES_GLITCH]["steps"]
+		MiniGameFx.PARTICLE_MOTION[JourneyStyle.PARTICLES_GLITCH]["steps"]
 	)
 	assert_bool(glitch.fract_delta).is_false()
-	assert_bool(_burst_of(MiniGameStyle.PARTICLES_SHARDS).fract_delta).is_true()
+	assert_bool(_burst_of(JourneyStyle.PARTICLES_SHARDS).fract_delta).is_true()
 
 
 func test_embers_burn_down_as_they_rise() -> void:
-	var embers: CPUParticles2D = _burst_of(MiniGameStyle.PARTICLES_EMBERS)
+	var embers: CPUParticles2D = _burst_of(JourneyStyle.PARTICLES_EMBERS)
 	assert_object(embers.scale_amount_curve).is_not_null()
 	assert_float(embers.scale_amount_curve.sample(1.0)).is_equal_approx(0.2, 0.001)
-	assert_object(_burst_of(MiniGameStyle.PARTICLES_BUBBLES).scale_amount_curve).is_null()
+	assert_object(_burst_of(JourneyStyle.PARTICLES_BUBBLES).scale_amount_curve).is_null()
 
 
 func test_a_smooth_fade_runs_straight_from_one_colour_to_the_other() -> void:
@@ -355,7 +355,7 @@ func test_every_fade_a_kind_names_is_one_there_is() -> void:
 	var fades: Array[String] = [
 		MiniGameFx.FADE_SMOOTH, MiniGameFx.FADE_POP, MiniGameFx.FADE_FLICKER
 	]
-	for kind: String in MiniGameStyle.PARTICLE_KINDS:
+	for kind: String in JourneyStyle.PARTICLE_KINDS:
 		var motion: Dictionary = MiniGameFx.PARTICLE_MOTION[kind]
 		assert_bool(str(motion.get("fade", MiniGameFx.FADE_SMOOTH)) in fades).is_true()
 
@@ -370,7 +370,7 @@ func test_a_heart_is_heart_shaped() -> void:
 
 
 func test_drips_are_the_accent_and_ash_the_colour_of_the_edges() -> void:
-	var drips: MiniGameStyle = _particles(MiniGameStyle.PARTICLES_DRIPS)
+	var drips: JourneyStyle = _particles(JourneyStyle.PARTICLES_DRIPS)
 	assert_bool(MiniGameFx.burst_colours(drips)[0].is_equal_approx(drips.accent)).is_true()
-	var ash: MiniGameStyle = _particles(MiniGameStyle.PARTICLES_ASH)
+	var ash: JourneyStyle = _particles(JourneyStyle.PARTICLES_ASH)
 	assert_bool(MiniGameFx.burst_colours(ash)[0].is_equal_approx(ash.edge_light)).is_true()

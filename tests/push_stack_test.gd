@@ -135,8 +135,8 @@ func test_only_tokens_take_the_style() -> void:
 
 
 func test_a_drawn_stack_keeps_the_table_it_always_had() -> void:
-	var stone: MiniGameStyle = MiniGameStyle.resolve(
-		{"preset": MiniGameStyle.PRESET_STONE}, {}, UITheme.COLOUR_MODE_OFF
+	var stone: JourneyStyle = JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_STONE}, {}, UITheme.COLOUR_MODE_OFF
 	)
 	var stage: PushStackStage = auto_free(PushStackStage.new())
 	stage.style = stone

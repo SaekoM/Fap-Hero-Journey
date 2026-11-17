@@ -23,18 +23,18 @@ const SPEAKER: String = "SPEAKER"
 const LINE: String = "A line of the story, as your players will read it."
 
 var _stored: Dictionary = {}
-var _style: MiniGameStyle = MiniGameStyle.app_style()
+var _style: JourneyStyle = JourneyStyle.app_style()
 
 
 # Shows `stored`, a journey's style as it is saved: {} is the app's own.
 func show_style(stored: Dictionary) -> void:
-	_stored = MiniGameStyle.normalize(stored)
-	_style = JourneyStyle.for_screen(_stored)
+	_stored = JourneyStyle.normalize(stored)
+	_style = StyleInEffect.for_screen(_stored)
 	queue_redraw()
 
 
 func is_styled() -> bool:
-	return JourneyStyle.brings_a_look(_stored)
+	return StyleInEffect.brings_a_look(_stored)
 
 
 # Where the bar is in the sample.
@@ -50,8 +50,8 @@ func _draw() -> void:
 	if is_styled():
 		draw_style_box(StoryboardStyle.bar_box(_style), bar)
 		draw_set_transform(bar.position)
-		MiniGamePanel.draw_picture_in(self, MiniGamePanel.picture_area(bar.size, _style), _style)
-		MiniGamePanel.draw_frame_in(self, bar.size, _style)
+		StylePanel.draw_picture_in(self, StylePanel.picture_area(bar.size, _style), _style)
+		StylePanel.draw_frame_in(self, bar.size, _style)
 		draw_set_transform(Vector2.ZERO)
 		_draw_text(bar, StoryboardStyle.speaker_colour(_style), _style.text)
 	else:
@@ -74,10 +74,14 @@ func _draw_scene() -> void:
 
 func _draw_text(bar: Rect2, speaker_colour: Color, line_colour: Color) -> void:
 	var font: Font = get_theme_font("font", "Label")
-	# The speaker's name is a heading, so it is in the style's typeface where there is one; the line is not.
+	# The speaker's name is a heading, so it is in the style's typeface where there is one. The line is story
+	# text, and is in it only where the author ticked that.
 	var speaker_font: Font = StyleFiles.heading_font(_style) if is_styled() else null
 	if speaker_font == null:
 		speaker_font = font
+	var line_font: Font = StyleFiles.story_font(_style) if is_styled() else null
+	if line_font == null:
+		line_font = font
 	var left: float = bar.position.x + TEXT_INSET
 	var speaker_baseline: float = bar.position.y + TEXT_INSET + SPEAKER_FONT_SIZE
 	var room: float = bar.size.x - 2.0 * TEXT_INSET
@@ -91,7 +95,7 @@ func _draw_text(bar: Rect2, speaker_colour: Color, line_colour: Color) -> void:
 		speaker_colour
 	)
 	draw_string(
-		font,
+		line_font,
 		Vector2(left, speaker_baseline + LINE_GAP + LINE_FONT_SIZE),
 		LINE,
 		HORIZONTAL_ALIGNMENT_LEFT,
@@ -119,10 +123,10 @@ func _draw_corner_buttons() -> void:
 
 func _draw_corner_button(button: Rect2, text: String, colour: Color) -> void:
 	var resting: Color = _style.surface_deep
-	var edge: Color = MiniGameStyle.readable_on(colour, resting, UITheme.MIN_UI_CONTRAST)
+	var edge: Color = JourneyStyle.readable_on(colour, resting, UITheme.MIN_UI_CONTRAST)
 	draw_style_box(StoryboardStyle.corner_button_box(edge, resting, _style), button)
 	_draw_button_text(
-		button, text, MiniGameStyle.readable_on(colour, resting, UITheme.MIN_TEXT_CONTRAST)
+		button, text, JourneyStyle.readable_on(colour, resting, UITheme.MIN_TEXT_CONTRAST)
 	)
 
 

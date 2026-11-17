@@ -161,7 +161,7 @@ var _journey_finish_hold_text: String = ""  # what its hold overlay says; "" = J
 var _journey_items: Array = []  # author-defined journey-scoped items (runtime snake-case dicts)
 var _journey_characters: Array = []  # storyboard cast (runtime dicts: id/name/portraits[]/placements[])
 var _journey_minigames: Array = []  # the mini-game library (MiniGameLibrary definitions)
-# The journey's style (MiniGameStyle). {} = the app's own; in a rendition, {} = the parent's style.
+# The journey's style (JourneyStyle). {} = the app's own; in a rendition, {} = the parent's style.
 var _journey_style: Dictionary = {}
 var _rendition_parent_style: Dictionary = {}  # what a rendition with no style of its own plays with
 # Reusable places: {id, name, backgrounds[{id,name,path}], bgm, bgm_volume}. Referenced by id from
@@ -3811,7 +3811,7 @@ func _load_graph(journey: Dictionary) -> void:
 	_journey_characters = (journey.get("characters", []) as Array).duplicate(true)
 	_journey_settings = (journey.get("settings", []) as Array).duplicate(true)
 	_journey_minigames = (journey.get("minigames", []) as Array).duplicate(true)
-	_journey_style = MiniGameStyle.normalize(journey.get("journey_style", {}))
+	_journey_style = JourneyStyle.normalize(journey.get("journey_style", {}))
 	_journey_bgm = (journey.get("bgm", []) as Array).duplicate(true)
 	_journey_bgm_volume = float(journey.get("bgm_volume", JourneyData.DEFAULT_BGM_VOLUME))
 	_journey_map_fog = bool(parsed.get("map_fog", false))
@@ -3916,7 +3916,7 @@ func _enter_rendition_mode(base: Dictionary) -> void:
 	_rendition_parent_item_images = _item_images_of(_journey_items)
 	# The style loaded so far is the parent's. The rendition starts with none of its own (see
 	# _load_rendition_delta for one it saved earlier).
-	_rendition_parent_style = MiniGameStyle.normalize(
+	_rendition_parent_style = JourneyStyle.normalize(
 		rendition_over.get("journey_style", _journey_style)
 	)
 	_journey_style = {}
@@ -3997,7 +3997,7 @@ func _load_rendition_delta(summary: Dictionary) -> void:
 	# Its own items after the base's, and any image it gave a base item that had none.
 	_journey_items = JourneyData.merge_by_id(_journey_items, delta.get("items", []))
 	_journey_minigames = JourneyData.merge_by_id(_journey_minigames, delta.get("minigames", []))
-	_journey_style = MiniGameStyle.normalize(delta.get("journey_style", {}))
+	_journey_style = JourneyStyle.normalize(delta.get("journey_style", {}))
 	JourneyRendition.apply_item_images(_journey_items, delta.get("item_images", []))
 	# Its own notes and frames (the base's were dropped on entry — see _enter_rendition_mode).
 	_graph_model["comments"] = (delta.get("comments", []) as Array).duplicate(true)
@@ -6158,12 +6158,12 @@ func _store_minigame_images_for_save(library: Array, paths: Dictionary, modal: C
 func _store_style_files_for_save(
 	style: Dictionary, paths: Dictionary, modal: Control
 ) -> Dictionary:
-	var normal: Dictionary = MiniGameStyle.normalize(style)
+	var normal: Dictionary = JourneyStyle.normalize(style)
 	var picture: String = str(
-		(normal.get(MiniGameStyle.PICTURE_KEY, {}) as Dictionary).get("path", "")
+		(normal.get(JourneyStyle.PICTURE_KEY, {}) as Dictionary).get("path", "")
 	)
 	var stored: Dictionary = {}  # the creator's file → its journey-relative path
-	for source: String in MiniGameStyle.file_paths(normal):
+	for source: String in JourneyStyle.file_paths(normal):
 		if source == picture:
 			stored[source] = await _store_journey_image(
 				source,
@@ -6177,7 +6177,7 @@ func _store_style_files_for_save(
 			)
 		else:
 			stored[source] = _pool_small_file(source, paths["abs_dir"])
-	return MiniGameStyle.with_file_paths(
+	return JourneyStyle.with_file_paths(
 		normal, func(path: String) -> String: return str(stored.get(path, ""))
 	)
 
@@ -6185,7 +6185,7 @@ func _store_style_files_for_save(
 # A style's file that has moved or gone since it was picked, or is of a kind the app can't use. Blocks the save,
 # as a game's missing picture does: storing nothing would quietly drop what the creator chose.
 func _collect_style_file_issues(issues: Array, style: Dictionary) -> void:
-	var normal: Dictionary = MiniGameStyle.normalize(style)
+	var normal: Dictionary = JourneyStyle.normalize(style)
 	var problems: Array[Dictionary] = style_file_problems(normal, _save_source_exists)
 	problems.append_array(_own_sounds_that_run_too_long(normal))
 	for problem: Dictionary in problems:
@@ -6207,10 +6207,10 @@ func _collect_style_file_issues(issues: Array, style: Dictionary) -> void:
 # creator is told before the save rather than finding the app's sound where theirs should be.
 func _own_sounds_that_run_too_long(style: Dictionary) -> Array[Dictionary]:
 	var too_long: Array[Dictionary] = []
-	var own_sounds: Dictionary = style.get(MiniGameStyle.OWN_SOUNDS_KEY, {})
+	var own_sounds: Dictionary = style.get(JourneyStyle.OWN_SOUNDS_KEY, {})
 	for slot: String in own_sounds:
 		var recording: AudioStream = StyleFiles.sound(str(own_sounds[slot]))
-		if recording != null and recording.get_length() > MiniGameStyle.LONGEST_OWN_SOUND_SECS:
+		if recording != null and recording.get_length() > JourneyStyle.LONGEST_OWN_SOUND_SECS:
 			(
 				too_long
 				. append(
@@ -6219,9 +6219,9 @@ func _own_sounds_that_run_too_long(style: Dictionary) -> Array[Dictionary]:
 						(
 							"The %s sound runs %.1f seconds; a sound may run %d at most."
 							% [
-								MiniGameStyle.SOUND_SLOT_NAMES[slot],
+								JourneyStyle.SOUND_SLOT_NAMES[slot],
 								recording.get_length(),
-								int(MiniGameStyle.LONGEST_OWN_SOUND_SECS),
+								int(JourneyStyle.LONGEST_OWN_SOUND_SECS),
 							]
 						)
 					}
@@ -6234,23 +6234,23 @@ func _own_sounds_that_run_too_long(style: Dictionary) -> Array[Dictionary]:
 # isn't a TTF or OTF, or a sound that isn't a WAV, OGG or MP3.
 static func style_file_problems(style: Dictionary, exists: Callable) -> Array[Dictionary]:
 	var problems: Array[Dictionary] = []
-	var font: String = str(style.get(MiniGameStyle.FONT_KEY, ""))
-	if font != "" and not font.get_extension().to_lower() in MiniGameStyle.FONT_EXTENSIONS:
+	var font: String = str(style.get(JourneyStyle.FONT_KEY, ""))
+	if font != "" and not font.get_extension().to_lower() in JourneyStyle.FONT_EXTENSIONS:
 		problems.append({"detail": "The typeface must be a TTF or OTF file: %s" % font})
-	var own_sounds: Dictionary = style.get(MiniGameStyle.OWN_SOUNDS_KEY, {})
+	var own_sounds: Dictionary = style.get(JourneyStyle.OWN_SOUNDS_KEY, {})
 	for slot: String in own_sounds:
 		var sound: String = str(own_sounds[slot])
-		if not sound.get_extension().to_lower() in MiniGameStyle.SOUND_EXTENSIONS:
+		if not sound.get_extension().to_lower() in JourneyStyle.SOUND_EXTENSIONS:
 			problems.append(
 				{
 					"detail":
 					(
 						"The %s sound must be a WAV, OGG or MP3 file: %s"
-						% [MiniGameStyle.SOUND_SLOT_NAMES[slot], sound]
+						% [JourneyStyle.SOUND_SLOT_NAMES[slot], sound]
 					)
 				}
 			)
-	for path: String in MiniGameStyle.file_paths(style):
+	for path: String in JourneyStyle.file_paths(style):
 		if not bool(exists.call(path)):
 			problems.append({"detail": "A file no longer exists at: %s" % path})
 	return problems
@@ -7230,7 +7230,7 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 	_journey_id = str(result["JourneyId"])
 	# Only written once a style is chosen, so a journey that never picks one saves exactly as before.
 	if not style_for_save.is_empty():
-		result[MiniGameStyle.JOURNEY_KEY] = style_for_save
+		result[JourneyStyle.JOURNEY_KEY] = style_for_save
 	result.merge(node_block)  # adds Format, Start, Nodes
 	result["Comments"] = _serialize_comments(_graph_model.get("comments", []))
 	result["Groups"] = _serialize_groups(_graph_model.get("groups", []))
@@ -9782,6 +9782,9 @@ func _save_check_minigame(data: Dictionary, ctx: String, issues: Array) -> void:
 	if detail == "" and MiniGameLibrary.lacks_its_picture(definition):
 		detail = "Plays a Slide Puzzle that has no picture to cut into tiles."
 		hint = "Add a PICTURE in the game's editor (JOURNEY INFO → MANAGE MINI-GAMES)."
+	if detail == "" and MiniGameLibrary.has_nothing_to_ask(definition):
+		detail = "Plays a Quiz with no question that can be asked."
+		hint = "Write a question with at least two answers in the game's editor (JOURNEY INFO → MANAGE MINI-GAMES)."
 	if detail != "":
 		(
 			issues

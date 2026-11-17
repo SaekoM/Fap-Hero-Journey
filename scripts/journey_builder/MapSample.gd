@@ -52,8 +52,8 @@ func _draw() -> void:
 	var panel: Rect2 = _panel_rect()
 	draw_style_box(MapStyle.panel_box(_style), panel)
 	draw_set_transform(panel.position)
-	MiniGamePanel.draw_picture_in(self, MiniGamePanel.picture_area(panel.size, _style), _style)
-	MiniGamePanel.draw_frame_in(self, panel.size, _style)
+	StylePanel.draw_picture_in(self, StylePanel.picture_area(panel.size, _style), _style)
+	StylePanel.draw_frame_in(self, panel.size, _style)
 	draw_set_transform(Vector2.ZERO)
 	for path: Array in PATHS:
 		var plain: Color = UITheme.FORK_EDGE if path[2] else UITheme.EDGE

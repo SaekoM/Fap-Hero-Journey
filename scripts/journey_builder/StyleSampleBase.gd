@@ -10,7 +10,7 @@ extends Control
 # the app's screens but not a copy of them.
 
 var _stored: Dictionary = {}
-var _style: MiniGameStyle = MiniGameStyle.app_style()
+var _style: JourneyStyle = JourneyStyle.app_style()
 var _content: Control = null
 
 
@@ -20,8 +20,8 @@ func _init() -> void:
 
 # Shows `stored`, a journey's style as it is saved: {} is the app's own.
 func show_style(stored: Dictionary) -> void:
-	_stored = MiniGameStyle.normalize(stored)
-	_style = JourneyStyle.for_screen(_stored)
+	_stored = JourneyStyle.normalize(stored)
+	_style = StyleInEffect.for_screen(_stored)
 	if _content != null:
 		_content.queue_free()
 	_content = Control.new()
@@ -33,7 +33,7 @@ func show_style(stored: Dictionary) -> void:
 
 
 func is_styled() -> bool:
-	return JourneyStyle.brings_a_look(_stored)
+	return StyleInEffect.brings_a_look(_stored)
 
 
 # Builds the picture into `root`, which fills the preview. For the preview that extends this to write.
@@ -68,5 +68,5 @@ func _picture_of_a_button(text: String) -> Button:
 func _panel(box: StyleBoxFlat) -> PanelContainer:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	MiniGamePanel.dress(panel, box, _style)
+	StylePanel.dress(panel, box, _style)
 	return panel

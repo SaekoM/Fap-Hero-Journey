@@ -14,7 +14,7 @@ const REACHED_PREFIX: String = "✓ "
 const FILL_SECS: float = 0.35
 
 # The game's style; the view sets it. Until then, the app's own.
-var style: MiniGameStyle = MiniGameStyle.app_style()
+var style: JourneyStyle = JourneyStyle.app_style()
 var accent: Color = Color.WHITE
 # The tiers above the lowest, sorted lowest first. Empty when the tiers are hidden.
 var tier_marks: Array = []:

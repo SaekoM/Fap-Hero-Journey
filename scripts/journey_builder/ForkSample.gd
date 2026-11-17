@@ -25,7 +25,7 @@ const PLAIN_CARD_GROUND: Color = Color(0.055, 0.008, 0.086, 1.0)
 const PLAIN_FADE_STRENGTH: float = 0.9
 
 var _stored: Dictionary = {}
-var _style: MiniGameStyle = MiniGameStyle.app_style()
+var _style: JourneyStyle = JourneyStyle.app_style()
 var _content: VBoxContainer = null
 
 
@@ -35,13 +35,13 @@ func _init() -> void:
 
 # Shows `stored`, a journey's style as it is saved: {} is the app's own.
 func show_style(stored: Dictionary) -> void:
-	_stored = MiniGameStyle.normalize(stored)
-	_style = JourneyStyle.for_screen(_stored)
+	_stored = JourneyStyle.normalize(stored)
+	_style = StyleInEffect.for_screen(_stored)
 	_rebuild()
 
 
 func is_styled() -> bool:
-	return JourneyStyle.brings_a_look(_stored)
+	return StyleInEffect.brings_a_look(_stored)
 
 
 func _draw() -> void:
@@ -84,7 +84,7 @@ func _make_header() -> Control:
 	header.custom_minimum_size.x = HEADER_WIDTH
 	header.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	header.add_theme_stylebox_override("panel", ForkStyle.header_box(_style))
-	header.draw.connect(func() -> void: MiniGamePanel.draw_over_box(header, _style))
+	header.draw.connect(func() -> void: StylePanel.draw_over_box(header, _style))
 	header.add_child(words)
 	return header
 
@@ -142,7 +142,7 @@ func _make_frame() -> Panel:
 	var frame: Panel = Panel.new()
 	if is_styled():
 		frame.add_theme_stylebox_override("panel", ForkStyle.card_frame_box(_style))
-		frame.draw.connect(func() -> void: MiniGamePanel.draw_frame(frame, _style))
+		frame.draw.connect(func() -> void: StylePanel.draw_frame(frame, _style))
 		return frame
 	var outline: StyleBoxFlat = StyleBoxFlat.new()
 	outline.draw_center = false

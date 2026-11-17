@@ -104,8 +104,8 @@ func test_only_the_rings_take_the_style() -> void:
 
 
 func test_a_drawn_lock_keeps_the_dial_it_always_had() -> void:
-	var stone: MiniGameStyle = MiniGameStyle.resolve(
-		{"preset": MiniGameStyle.PRESET_STONE}, {}, UITheme.COLOUR_MODE_OFF
+	var stone: JourneyStyle = JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_STONE}, {}, UITheme.COLOUR_MODE_OFF
 	)
 	var safe: LockArt = LockView.art_for(LockArt.STYLE_SAFE)
 	safe.style = stone
@@ -119,8 +119,8 @@ func test_a_drawn_lock_keeps_the_dial_it_always_had() -> void:
 
 
 func test_the_view_hands_the_games_style_to_its_lock() -> void:
-	var stone: MiniGameStyle = MiniGameStyle.resolve(
-		{"preset": MiniGameStyle.PRESET_STONE}, {}, UITheme.COLOUR_MODE_OFF
+	var stone: JourneyStyle = JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_STONE}, {}, UITheme.COLOUR_MODE_OFF
 	)
 	var view: LockView = auto_free(LockView.new())
 	add_child(view)
@@ -165,15 +165,15 @@ func test_the_ring_fits_round_the_dial_on_the_stage() -> void:
 # the picture: it's here so a draw call the engine refuses shows up as an error in the run.
 func test_every_lock_draws_in_every_state() -> void:
 	for style: String in LockArt.STYLES:
-		for material: String in MiniGameStyle.MATERIALS:
+		for material: String in JourneyStyle.MATERIALS:
 			var view: LockView = auto_free(LockView.new())
 			add_child(view)
 			view.setup(
 				style,
 				4,
 				40,
-				MiniGameStyle.resolve(
-					{"preset": MiniGameStyle.PRESET_CUSTOM, "material": material},
+				JourneyStyle.resolve(
+					{"preset": JourneyStyle.PRESET_CUSTOM, "material": material},
 					{},
 					UITheme.COLOUR_MODE_OFF
 				)

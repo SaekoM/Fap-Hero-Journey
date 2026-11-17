@@ -5,12 +5,12 @@ extends GdUnitTestSuite
 
 const StoryboardScene = preload("res://scenes/storyboard_screen/StoryboardScreen.tscn")
 
-const GOTHIC: Dictionary = {"preset": MiniGameStyle.PRESET_GOTHIC}
-const GIRLY: Dictionary = {"preset": MiniGameStyle.PRESET_GIRLY}
+const GOTHIC: Dictionary = {"preset": JourneyStyle.PRESET_GOTHIC}
+const GIRLY: Dictionary = {"preset": JourneyStyle.PRESET_GIRLY}
 
 
-func _style_of(stored: Dictionary) -> MiniGameStyle:
-	return MiniGameStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
+func _style_of(stored: Dictionary) -> JourneyStyle:
+	return JourneyStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
 
 
 func _storyboard(journey_style: Dictionary) -> StoryboardScreen:
@@ -32,7 +32,7 @@ func test_only_a_styled_bar_floats() -> void:
 
 # The app's own bar is the docked one it has always been: a line across its top and no other edge.
 func test_the_apps_own_bar_is_docked_with_a_line_across_its_top() -> void:
-	var apps_own: MiniGameStyle = _style_of({})
+	var apps_own: JourneyStyle = _style_of({})
 	var box: StyleBoxFlat = StoryboardStyle.bar_box(apps_own)
 	assert_bool(box.bg_color.is_equal_approx(UITheme.BAR_BG)).is_true()
 	assert_bool(box.border_color.is_equal_approx(UITheme.CYAN)).is_true()
@@ -42,18 +42,18 @@ func test_the_apps_own_bar_is_docked_with_a_line_across_its_top() -> void:
 
 
 func test_the_bar_takes_the_styles_surface_and_frame_and_adds_no_margin() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var box: StyleBoxFlat = StoryboardStyle.bar_box(gothic)
 	assert_bool(box.bg_color.is_equal_approx(gothic.surface)).is_true()
 	assert_int(box.corner_radius_top_left).is_equal(0)  # Ornate is square
 	assert_float(box.content_margin_left).is_equal(0.0)
 	var girly: StyleBoxFlat = StoryboardStyle.bar_box(_style_of(GIRLY))
-	assert_int(girly.corner_radius_top_left).is_equal(MiniGamePanel.ROUNDED_RADIUS)
+	assert_int(girly.corner_radius_top_left).is_equal(StylePanel.ROUNDED_RADIUS)
 
 
 func test_the_speaker_and_the_line_can_be_read_on_every_presets_bar() -> void:
-	for preset: String in MiniGameStyle.PRESETS:
-		var style: MiniGameStyle = _style_of({"preset": preset})
+	for preset: String in JourneyStyle.PRESETS:
+		var style: JourneyStyle = _style_of({"preset": preset})
 		var ground: Color = Color(style.surface, 1.0)
 		var speaker: float = UITheme.contrast_ratio(StoryboardStyle.speaker_colour(style), ground)
 		assert_bool(speaker >= UITheme.MIN_TEXT_CONTRAST).is_true()
@@ -64,8 +64,8 @@ func test_the_speaker_and_the_line_can_be_read_on_every_presets_bar() -> void:
 
 
 func test_a_corner_button_is_a_small_panel_that_can_be_read() -> void:
-	for preset: String in [MiniGameStyle.PRESET_HORROR, MiniGameStyle.PRESET_GIRLY]:
-		var style: MiniGameStyle = _style_of({"preset": preset})
+	for preset: String in [JourneyStyle.PRESET_HORROR, JourneyStyle.PRESET_GIRLY]:
+		var style: JourneyStyle = _style_of({"preset": preset})
 		var button: Button = auto_free(Button.new())
 		StoryboardStyle.style_corner_button(button, style.text_dim, style)
 		var box: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
@@ -99,7 +99,7 @@ func test_without_a_style_the_bar_is_docked_as_it_always_was() -> void:
 
 func test_under_a_style_the_bar_floats_in_its_frame() -> void:
 	var screen: StoryboardScreen = _storyboard(GOTHIC)
-	var gothic: MiniGameStyle = MiniGameStyle.resolve(GOTHIC, {}, UITheme.colour_mode)
+	var gothic: JourneyStyle = JourneyStyle.resolve(GOTHIC, {}, UITheme.colour_mode)
 	var margin: float = StoryboardStyle.FLOATING_MARGIN
 	assert_float(screen._vn_bar.offset_left).is_equal(margin)
 	assert_float(screen._vn_bar.offset_right).is_equal(-margin)
@@ -132,11 +132,11 @@ func test_an_unknown_style_is_no_style() -> void:
 
 # A rendition can pick the app's own over a styled parent, and gets the storyboard the app has always had.
 func test_the_apps_own_chosen_outright_brings_no_look() -> void:
-	assert_bool(JourneyStyle.brings_a_look({})).is_false()
-	assert_bool(JourneyStyle.brings_a_look({"preset": MiniGameStyle.PRESET_APP})).is_false()
-	assert_bool(JourneyStyle.brings_a_look(GOTHIC)).is_true()
-	assert_bool(JourneyStyle.brings_a_look({"preset": MiniGameStyle.PRESET_CUSTOM})).is_true()
-	var screen: StoryboardScreen = _storyboard({"preset": MiniGameStyle.PRESET_APP})
+	assert_bool(StyleInEffect.brings_a_look({})).is_false()
+	assert_bool(StyleInEffect.brings_a_look({"preset": JourneyStyle.PRESET_APP})).is_false()
+	assert_bool(StyleInEffect.brings_a_look(GOTHIC)).is_true()
+	assert_bool(StyleInEffect.brings_a_look({"preset": JourneyStyle.PRESET_CUSTOM})).is_true()
+	var screen: StoryboardScreen = _storyboard({"preset": JourneyStyle.PRESET_APP})
 	assert_float(screen._vn_bar.offset_left).is_equal(0.0)
 
 
@@ -164,8 +164,8 @@ func test_the_sample_docks_the_bar_without_a_style_and_floats_it_with_one() -> v
 
 
 func test_the_sample_knows_a_style_from_none() -> void:
-	for preset: String in MiniGameStyle.PRESETS:
-		var is_the_apps_own: bool = preset == MiniGameStyle.PRESET_APP
+	for preset: String in JourneyStyle.PRESETS:
+		var is_the_apps_own: bool = preset == JourneyStyle.PRESET_APP
 		assert_bool(_sample({"preset": preset}).is_styled()).is_equal(not is_the_apps_own)
 	assert_bool(_sample({}).is_styled()).is_false()
 	assert_bool(_sample({"preset": "chrome"}).is_styled()).is_false()

@@ -36,7 +36,7 @@ const BANKED_HOLD_SECS: float = 0.8
 const JACKPOT_HOLD_SECS: float = 2.4
 
 var _definition: Dictionary
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _game: DoubleOrNothingGame
 var _device: MiniGameDevice
@@ -64,10 +64,10 @@ func setup(
 	game: DoubleOrNothingGame,
 	device: MiniGameDevice,
 	character: GameCharacterView,
-	style: MiniGameStyle = null
+	style: JourneyStyle = null
 ) -> void:
 	_definition = definition
-	_style = style if style != null else MiniGameStyle.app_style(definition)
+	_style = style if style != null else JourneyStyle.app_style(definition)
 	_accent = _style.accent
 	_character = character
 	_game = game
@@ -409,7 +409,7 @@ func _label(text: String, color: Color, font_size: int) -> Label:
 func _button(text: String, accent: Color) -> Button:
 	var button: Button = Button.new()
 	button.text = text
-	MiniGamePanel.style_button(button, accent, _style)
+	StylePanel.style_button(button, accent, _style)
 	return button
 
 
@@ -435,7 +435,7 @@ class LuckWheelView:
 	var slices: Array[Dictionary] = []
 	var look: String = LuckWheel.DEFAULT_LOOK
 	# The game's style; the view sets it. Until then, the app's own.
-	var style: MiniGameStyle = MiniGameStyle.app_style()
+	var style: JourneyStyle = JourneyStyle.app_style()
 	var accent: Color = Color.WHITE  # the colour of the WIN slices
 	var rotation_turn: float = 0.0  # whole turns; the point -rotation_turn sits under the pointer
 	# 0–1: how far the WIN slices have turned gold (the jackpot). Faded in, never snapped.

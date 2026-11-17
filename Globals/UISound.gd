@@ -95,7 +95,7 @@ const GAME_BLIPS: Dictionary = {
 	"echo_beat": [[659.3], 0.09, 0.42, "sine"],
 }
 
-# The voices a mini-game's style can give those sounds (MiniGameStyle.SOUND_SETS). Each changes how a sound is made,
+# The voices a mini-game's style can give those sounds (JourneyStyle.SOUND_SETS). Each changes how a sound is made,
 # never what it says: a caller's pitch still applies on top, so a dial tick still rises as the dial warms.
 #   pitch    multiplies every note of a pitched sound
 #   noise    multiplies a noise sound's cutoffs: lower is duller
@@ -104,22 +104,22 @@ const GAME_BLIPS: Dictionary = {
 #   voice    the wave a plain sine becomes ("" keeps it); square, saw and noise sounds keep their own
 const SOUND_SET_APP: String = "app"
 
-# Which of a journey's own sounds stands in for each of the app's (MiniGameStyle.SOUND_SLOTS). A sound not listed
+# Which of a journey's own sounds stands in for each of the app's (JourneyStyle.SOUND_SLOTS). A sound not listed
 # is always the app's. A tick keeps the pitch the game asks for, so a hint carried by pitch survives.
 const WIN_HARMONY: String = "win_harmony"
 const JOURNEY_SOUND_SLOTS: Dictionary = {
-	"click": MiniGameStyle.SOUND_CLICK,
-	"hover": MiniGameStyle.SOUND_HOVER,
-	"storyboard": MiniGameStyle.SOUND_STORY_LINE,
-	"confirm": MiniGameStyle.SOUND_CONFIRM,
-	"back": MiniGameStyle.SOUND_BACK,
-	"win_sting": MiniGameStyle.SOUND_WIN,
-	WIN_HARMONY: MiniGameStyle.SOUND_WIN,
-	"jackpot_sting": MiniGameStyle.SOUND_WIN,
-	"bust_sting": MiniGameStyle.SOUND_LOSE,
-	"dial_wrong": MiniGameStyle.SOUND_LOSE,
-	"dial_tick": MiniGameStyle.SOUND_TICK,
-	"wheel_tick": MiniGameStyle.SOUND_TICK,
+	"click": JourneyStyle.SOUND_CLICK,
+	"hover": JourneyStyle.SOUND_HOVER,
+	"storyboard": JourneyStyle.SOUND_STORY_LINE,
+	"confirm": JourneyStyle.SOUND_CONFIRM,
+	"back": JourneyStyle.SOUND_BACK,
+	"win_sting": JourneyStyle.SOUND_WIN,
+	WIN_HARMONY: JourneyStyle.SOUND_WIN,
+	"jackpot_sting": JourneyStyle.SOUND_WIN,
+	"bust_sting": JourneyStyle.SOUND_LOSE,
+	"dial_wrong": JourneyStyle.SOUND_LOSE,
+	"dial_tick": JourneyStyle.SOUND_TICK,
+	"wheel_tick": JourneyStyle.SOUND_TICK,
 }
 const SOUND_SETS: Dictionary = {
 	"app": {"pitch": 1.0, "noise": 1.0, "length": 1.0, "loudness": 1.0, "voice": ""},
@@ -419,13 +419,13 @@ func echo_beat(pitch: float) -> void:
 # ── A journey's own sounds ───────────────────────────────────────────────────
 
 
-# Plays the journey's own recordings in place of the app's sounds, slot by slot (MiniGameStyle.SOUND_SLOTS).
+# Plays the journey's own recordings in place of the app's sounds, slot by slot (JourneyStyle.SOUND_SLOTS).
 # `paths` is {slot: file}; a slot with no file, or one that can't be read or runs too long, keeps the app's.
 func use_journey_sounds(paths: Dictionary) -> void:
 	_journey_sounds = {}
 	for slot: String in paths:
 		var recording: AudioStream = StyleFiles.sound(str(paths[slot]))
-		if recording != null and recording.get_length() <= MiniGameStyle.LONGEST_OWN_SOUND_SECS:
+		if recording != null and recording.get_length() <= JourneyStyle.LONGEST_OWN_SOUND_SECS:
 			_journey_sounds[slot] = recording
 
 

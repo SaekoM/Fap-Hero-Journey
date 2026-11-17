@@ -82,7 +82,7 @@ static func art_for(style: String) -> LockArt:
 
 # `style` is the lock's look (LockArt.STYLES); `game_style` is the game's style, which only some looks draw with.
 func setup(
-	style: String, number_count: int, dial_size: int, game_style: MiniGameStyle = null
+	style: String, number_count: int, dial_size: int, game_style: JourneyStyle = null
 ) -> void:
 	_art = art_for(style)
 	if game_style != null:

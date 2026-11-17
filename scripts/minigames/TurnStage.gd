@@ -13,7 +13,7 @@ const SHAKE_STEP_SECS: float = 0.05
 const SHAKE_OFFSETS: Array[float] = [-10.0, 9.0, -7.0, 5.0, -3.0, 0.0]
 
 # The game's style; the view sets it. Until then, the app's own.
-var style: MiniGameStyle = MiniGameStyle.app_style()
+var style: JourneyStyle = JourneyStyle.app_style()
 var accent: Color = Color.WHITE
 var missed: bool = false  # the turn landed off target; cleared as the next one begins
 # Each runs from its start back to rest after a turn.

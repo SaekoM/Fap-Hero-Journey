@@ -24,7 +24,7 @@ const DEFAULT_ACCENT: Color = Color(0.10, 0.85, 0.90, 1.0)
 
 # Set before setup(): the journey's style, or null when it brings no look of its own. The stage draws its boxes
 # with it, as play will (NodeLayout).
-var journey_style: MiniGameStyle = null
+var journey_style: JourneyStyle = null
 
 var _layout: Dictionary = {}
 var _elements: Array = []  # [{key, label, sub?, image?, optional?}] — what this node can place
@@ -258,7 +258,7 @@ func _make_box_label(key: String) -> Control:
 		element = element.duplicate()
 		element["label"] = ""
 		element["sub"] = ""
-	var plate_style: MiniGameStyle = (
+	var plate_style: JourneyStyle = (
 		journey_style if NodeLayout.has_style_plate(slot, journey_style) else null
 	)
 	var built: Control = NodeLayout.make_hotspot_content(

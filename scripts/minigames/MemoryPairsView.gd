@@ -44,7 +44,7 @@ var _definition: Dictionary
 var _game: MemoryPairsGame
 var _device: MiniGameDevice
 var _character: GameCharacterView = null  # stands outside the panel; owned by MiniGameScreen
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 var _accent: Color = Color.WHITE
 
 var _phase: int = Phase.PLAYING
@@ -65,13 +65,13 @@ func setup(
 	game: MemoryPairsGame,
 	device: MiniGameDevice,
 	character: GameCharacterView,
-	style: MiniGameStyle = null
+	style: JourneyStyle = null
 ) -> void:
 	_definition = definition
 	_game = game
 	_device = device
 	_character = character
-	_style = style if style != null else MiniGameStyle.app_style(definition)
+	_style = style if style != null else JourneyStyle.app_style(definition)
 	_accent = _style.accent
 	add_theme_constant_override("separation", 10)
 	_build()
@@ -375,7 +375,7 @@ class PairsTable:
 	const SHAKE_OFFSETS: Array[float] = [-9.0, 8.0, -6.0, 4.0, -2.0, 0.0]
 
 	# The game's style; the view sets it. Until then, the app's own.
-	var style: MiniGameStyle = MiniGameStyle.app_style()
+	var style: JourneyStyle = JourneyStyle.app_style()
 	var accent: Color = Color.WHITE
 	# {pair: Texture2D}: the creator's pictures. A pair without one shows its built-in shape.
 	var pictures: Dictionary = {}

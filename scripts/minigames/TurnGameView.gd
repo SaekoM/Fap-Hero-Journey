@@ -46,7 +46,7 @@ const ENDING_HALF_CYCLE_MS: int = 1400
 
 var _definition: Dictionary
 var _game: TurnScoreGame
-var _style: MiniGameStyle = null
+var _style: JourneyStyle = null
 var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _character: GameCharacterView = null  # stands outside the panel; owned by MiniGameScreen
 var _device: MiniGameDevice
@@ -68,12 +68,12 @@ func setup(
 	game: TurnScoreGame,
 	device: MiniGameDevice,
 	character: GameCharacterView,
-	style: MiniGameStyle = null
+	style: JourneyStyle = null
 ) -> void:
 	_definition = definition
 	_game = game
 	_device = device
-	_style = style if style != null else MiniGameStyle.app_style(definition)
+	_style = style if style != null else JourneyStyle.app_style(definition)
 	_accent = _style.accent
 	_character = character
 	add_theme_constant_override("separation", 12)
@@ -123,6 +123,12 @@ func _label(color: Color, font_size: int) -> Label:
 
 
 # ── What a game supplies ─────────────────────────────────────────────────────
+
+
+# What the player's choices in this game change in the journey besides its tier's rewards: each a dictionary of
+# set_flags, clear_flags and set_counters. Only a Quiz has any.
+func kept_changes() -> Array[Dictionary]:
+	return []
 
 
 func _build_stage() -> TurnStage:

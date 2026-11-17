@@ -1,12 +1,12 @@
 class_name StyleFilesPicker
 extends VBoxContainer
 
-# Picks the files a journey's style carries (MiniGameStyle): a typeface for headings, a picture behind every panel,
-# and the creator's own sounds, slot by slot. Part of the journey's style editor (MiniGameStylePicker); a single
+# Picks the files a journey's style carries (JourneyStyle): a typeface for headings, a picture behind every panel,
+# and the creator's own sounds, slot by slot. Part of the journey's style editor (JourneyStylePicker); a single
 # mini-game's style has no files of its own and takes the journey's.
 #
 # It holds nothing itself: show_files is given the stored style to show, and `changed` reports the files as they
-# should now be stored, in the shape MiniGameStyle.with_files_of reads.
+# should now be stored, in the shape JourneyStyle.with_files_of reads.
 
 signal changed(files: Dictionary)
 
@@ -20,19 +20,20 @@ const FONT_FILTER: String = "*.ttf, *.otf ; Typefaces"
 const PICTURE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp ; Pictures"
 const SOUND_FILTER: String = "*.wav, *.ogg, *.mp3 ; Sounds"
 const SOUND_TIPS: Dictionary = {
-	MiniGameStyle.SOUND_CLICK: "A button being pressed.",
-	MiniGameStyle.SOUND_HOVER: "The pointer moving onto a button.",
-	MiniGameStyle.SOUND_STORY_LINE: "A storyboard moving to its next line.",
-	MiniGameStyle.SOUND_CONFIRM: "A choice being confirmed.",
-	MiniGameStyle.SOUND_BACK: "Going back or closing.",
-	MiniGameStyle.SOUND_WIN: "A mini-game going well: a win, a jackpot.",
-	MiniGameStyle.SOUND_LOSE: "A mini-game going badly: a bust, a wrong try.",
-	MiniGameStyle.SOUND_TICK:
+	JourneyStyle.SOUND_CLICK: "A button being pressed.",
+	JourneyStyle.SOUND_HOVER: "The pointer moving onto a button.",
+	JourneyStyle.SOUND_STORY_LINE: "A storyboard moving to its next line.",
+	JourneyStyle.SOUND_CONFIRM: "A choice being confirmed.",
+	JourneyStyle.SOUND_BACK: "Going back or closing.",
+	JourneyStyle.SOUND_WIN: "A mini-game going well: a win, a jackpot.",
+	JourneyStyle.SOUND_LOSE: "A mini-game going badly: a bust, a wrong try.",
+	JourneyStyle.SOUND_TICK:
 	"A dial or wheel ticking. It still plays at the pitch the game asks for, so a hint carried by pitch survives.",
 }
 
 var _files: Dictionary = {}  # what is shown: {font?, picture?, own_sounds?}
 var _font_name: Label
+var _font_for_story: CheckBox
 var _picture_name: Label
 var _picture_fit: OptionButton
 var _picture_strength: HSlider
@@ -58,23 +59,26 @@ func _init() -> void:
 # Shows the files `stored` (a style as saved) carries. They can only be changed while `available`: a journey on
 # the app's own look, or a rendition on its parent's style, stores no style to carry them.
 func show_files(stored: Dictionary, available: bool) -> void:
-	_files = MiniGameStyle.with_files_of({}, MiniGameStyle.normalize(stored))
+	_files = JourneyStyle.with_files_of({}, JourneyStyle.normalize(stored))
 	_unavailable_hint.visible = not available
 	for control: Control in _controls:
 		if control is BaseButton:
 			(control as BaseButton).disabled = not available
 		elif control is Slider:
 			(control as Slider).editable = available
-	_font_name.text = file_label(str(_files.get(MiniGameStyle.FONT_KEY, "")))
-	var picture: Dictionary = _files.get(MiniGameStyle.PICTURE_KEY, {})
+	_font_name.text = file_label(str(_files.get(JourneyStyle.FONT_KEY, "")))
+	_font_for_story.set_pressed_no_signal(_files.has(JourneyStyle.FONT_STORY_KEY))
+	# Story text can only take a typeface there is.
+	_font_for_story.disabled = not available or not _files.has(JourneyStyle.FONT_KEY)
+	var picture: Dictionary = _files.get(JourneyStyle.PICTURE_KEY, {})
 	_picture_name.text = file_label(str(picture.get("path", "")))
 	_picture_options.visible = not picture.is_empty()
 	if not picture.is_empty():
-		_picture_fit.selected = maxi(0, MiniGameStyle.PICTURE_FITS.find(picture["fit"]))
+		_picture_fit.selected = maxi(0, JourneyStyle.PICTURE_FITS.find(picture["fit"]))
 		_picture_strength.set_value_no_signal(float(picture["strength"]) * 100.0)
 		_picture_strength_value.text = "%d%%" % roundi(float(picture["strength"]) * 100.0)
-	var own_sounds: Dictionary = _files.get(MiniGameStyle.OWN_SOUNDS_KEY, {})
-	for slot: String in MiniGameStyle.SOUND_SLOTS:
+	var own_sounds: Dictionary = _files.get(JourneyStyle.OWN_SOUNDS_KEY, {})
+	for slot: String in JourneyStyle.SOUND_SLOTS:
 		(_sound_names[slot] as Label).text = file_label(str(own_sounds.get(slot, "")))
 
 
@@ -89,37 +93,44 @@ static func file_label(path: String) -> String:
 # `files` with its typeface set to `path`, or taken away for "".
 static func with_font(files: Dictionary, path: String) -> Dictionary:
 	var out: Dictionary = files.duplicate(true)
-	out[MiniGameStyle.FONT_KEY] = path
-	return MiniGameStyle.with_files_of({}, out)
+	out[JourneyStyle.FONT_KEY] = path
+	return JourneyStyle.with_files_of({}, out)
+
+
+# `files` with its typeface also used for story text, or not. It stays as it was while there is no typeface.
+static func with_font_for_story(files: Dictionary, for_story: bool) -> Dictionary:
+	var out: Dictionary = files.duplicate(true)
+	out[JourneyStyle.FONT_STORY_KEY] = for_story
+	return JourneyStyle.with_files_of({}, out)
 
 
 # `files` with its panel picture set to `path`, keeping how the last one was fitted, or taken away for "".
 static func with_picture(files: Dictionary, path: String) -> Dictionary:
 	var out: Dictionary = files.duplicate(true)
-	var picture: Dictionary = (out.get(MiniGameStyle.PICTURE_KEY, {}) as Dictionary).duplicate()
+	var picture: Dictionary = (out.get(JourneyStyle.PICTURE_KEY, {}) as Dictionary).duplicate()
 	picture["path"] = path
-	out[MiniGameStyle.PICTURE_KEY] = picture
-	return MiniGameStyle.with_files_of({}, out)
+	out[JourneyStyle.PICTURE_KEY] = picture
+	return JourneyStyle.with_files_of({}, out)
 
 
 # `files` with one thing about how its panel picture is shown changed: its "fit" or its "strength".
 static func with_picture_option(files: Dictionary, option: String, value: Variant) -> Dictionary:
 	var out: Dictionary = files.duplicate(true)
-	if not out.has(MiniGameStyle.PICTURE_KEY):
+	if not out.has(JourneyStyle.PICTURE_KEY):
 		return out
-	out[MiniGameStyle.PICTURE_KEY][option] = value
-	return MiniGameStyle.with_files_of({}, out)
+	out[JourneyStyle.PICTURE_KEY][option] = value
+	return JourneyStyle.with_files_of({}, out)
 
 
 # `files` with the sound for `slot` set to `path`, or taken away for "".
 static func with_sound(files: Dictionary, slot: String, path: String) -> Dictionary:
 	var out: Dictionary = files.duplicate(true)
 	var own_sounds: Dictionary = (
-		(out.get(MiniGameStyle.OWN_SOUNDS_KEY, {}) as Dictionary).duplicate()
+		(out.get(JourneyStyle.OWN_SOUNDS_KEY, {}) as Dictionary).duplicate()
 	)
 	own_sounds[slot] = path
-	out[MiniGameStyle.OWN_SOUNDS_KEY] = own_sounds
-	return MiniGameStyle.with_files_of({}, out)
+	out[JourneyStyle.OWN_SOUNDS_KEY] = own_sounds
+	return JourneyStyle.with_files_of({}, out)
 
 
 func _report(files: Dictionary) -> void:
@@ -135,8 +146,9 @@ func _build_typeface() -> void:
 		_heading(
 			"TYPEFACE",
 			(
-				"A TTF or OTF file, used for headings only: titles, names and buttons. Story text, hints and "
-				+ "numbers stay in the app's font, which covers every language and symbol."
+				"A TTF or OTF file, used for headings: titles, names and buttons. Hints and numbers stay in "
+				+ "the app's font, which covers every language and symbol, and so does story text unless "
+				+ "you tick the box below."
 			)
 		)
 	)
@@ -145,6 +157,21 @@ func _build_typeface() -> void:
 	row.add_child(_font_name)
 	row.add_child(_button("CHOOSE", _choose_font))
 	row.add_child(_small_button("✕", _set_font.bind("")))
+	_font_for_story = CheckBox.new()
+	_font_for_story.text = "ALSO USE FOR STORY TEXT"
+	_font_for_story.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			(
+				"Storyboard lines, descriptions on forks, shops, checkpoints and items, and a mini-game's "
+				+ "intro, result and character lines. Pick a typeface that is easy to read in long lines. "
+				+ "Players can turn this off for themselves."
+			)
+		)
+	)
+	_font_for_story.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
+	_font_for_story.toggled.connect(_set_font_for_story)
+	add_child(_font_for_story)
 
 
 func _build_picture() -> void:
@@ -166,8 +193,8 @@ func _build_picture() -> void:
 	var options: HBoxContainer = _row()
 	_picture_options = options
 	_picture_fit = OptionButton.new()
-	for fit: String in MiniGameStyle.PICTURE_FITS:
-		_picture_fit.add_item(str(MiniGameStyle.PICTURE_FIT_NAMES[fit]))
+	for fit: String in JourneyStyle.PICTURE_FITS:
+		_picture_fit.add_item(str(JourneyStyle.PICTURE_FIT_NAMES[fit]))
 	UITheme.style_option_button(_picture_fit)
 	_picture_fit.item_selected.connect(_on_fit_selected)
 	_controls.append(_picture_fit)
@@ -197,10 +224,10 @@ func _build_sounds() -> void:
 			)
 		)
 	)
-	for slot: String in MiniGameStyle.SOUND_SLOTS:
+	for slot: String in JourneyStyle.SOUND_SLOTS:
 		var row: HBoxContainer = _row()
 		var slot_label: Label = Label.new()
-		slot_label.text = str(MiniGameStyle.SOUND_SLOT_NAMES[slot])
+		slot_label.text = str(JourneyStyle.SOUND_SLOT_NAMES[slot])
 		slot_label.custom_minimum_size = Vector2(SLOT_LABEL_WIDTH, 0.0)
 		slot_label.add_theme_color_override("font_color", UITheme.TEXT_HINT)
 		slot_label.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
@@ -226,6 +253,12 @@ func _choose_font() -> void:
 # Sets the typeface to the file at `path`, or takes it away for "".
 func _set_font(path: String) -> void:
 	_report(with_font(_files, path))
+	_font_for_story.disabled = path == ""
+	_font_for_story.set_pressed_no_signal(_files.has(JourneyStyle.FONT_STORY_KEY))
+
+
+func _set_font_for_story(for_story: bool) -> void:
+	_report(with_font_for_story(_files, for_story))
 
 
 func _choose_picture() -> void:
@@ -238,7 +271,7 @@ func _set_picture(path: String) -> void:
 
 
 func _on_fit_selected(index: int) -> void:
-	_report(with_picture_option(_files, "fit", MiniGameStyle.PICTURE_FITS[index]))
+	_report(with_picture_option(_files, "fit", JourneyStyle.PICTURE_FITS[index]))
 
 
 func _on_strength_changed(percent: float) -> void:
@@ -258,7 +291,7 @@ func _set_sound(path: String, slot: String) -> void:
 
 # Plays the recording picked for `slot`, as it will sound in the journey.
 func _play_slot(slot: String) -> void:
-	var own_sounds: Dictionary = _files.get(MiniGameStyle.OWN_SOUNDS_KEY, {})
+	var own_sounds: Dictionary = _files.get(JourneyStyle.OWN_SOUNDS_KEY, {})
 	var recording: AudioStream = StyleFiles.sound(str(own_sounds.get(slot, "")))
 	if recording != null:
 		_player.stream = recording

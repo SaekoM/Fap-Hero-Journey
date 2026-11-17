@@ -4,9 +4,9 @@ extends GdUnitTestSuite
 # this covers what can be checked: where rough's specks fall, and that every shape draws in every material.
 
 
-func _material(material: String) -> MiniGameStyle:
-	return MiniGameStyle.resolve(
-		{"preset": MiniGameStyle.PRESET_CUSTOM, "material": material}, {}, UITheme.COLOUR_MODE_OFF
+func _material(material: String) -> JourneyStyle:
+	return JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_CUSTOM, "material": material}, {}, UITheme.COLOUR_MODE_OFF
 	)
 
 
@@ -86,7 +86,7 @@ func test_a_discs_specks_stay_inside_the_circle() -> void:
 class Canvas:
 	extends Control
 
-	var style: MiniGameStyle
+	var style: JourneyStyle
 	var drew: bool = false
 
 	func _draw() -> void:
@@ -102,7 +102,7 @@ class Canvas:
 
 
 func test_every_shape_draws_in_every_material() -> void:
-	for material: String in MiniGameStyle.MATERIALS:
+	for material: String in JourneyStyle.MATERIALS:
 		var canvas: Canvas = auto_free(Canvas.new())
 		canvas.style = _material(material)
 		canvas.size = Vector2(300.0, 140.0)
@@ -115,7 +115,7 @@ func test_every_shape_draws_in_every_material() -> void:
 # The lamps, the score meter and Stop the Bar's track are the first to be drawn from the shapes.
 func test_stop_the_bar_draws_in_every_material() -> void:
 	var definition: Dictionary = MiniGameLibrary.new_definition(StopTheBarGame.KIND)
-	for material: String in MiniGameStyle.MATERIALS:
+	for material: String in JourneyStyle.MATERIALS:
 		var view: StopTheBarView = auto_free(StopTheBarView.new())
 		add_child(view)
 		view.set_process(false)

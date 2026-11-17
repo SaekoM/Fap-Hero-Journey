@@ -5,16 +5,16 @@ extends GdUnitTestSuite
 
 const ForkScene = preload("res://scenes/fork_screen/ForkScreen.tscn")
 
-const GOTHIC: Dictionary = {"preset": MiniGameStyle.PRESET_GOTHIC}
-const GIRLY: Dictionary = {"preset": MiniGameStyle.PRESET_GIRLY}
+const GOTHIC: Dictionary = {"preset": JourneyStyle.PRESET_GOTHIC}
+const GIRLY: Dictionary = {"preset": JourneyStyle.PRESET_GIRLY}
 const TWO_PATHS: Dictionary = {
 	"title": "The crossroads",
 	"paths": [{"name": "Left", "round_count": 2}, {"name": "Right", "round_count": 3}],
 }
 
 
-func _style_of(stored: Dictionary) -> MiniGameStyle:
-	return MiniGameStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
+func _style_of(stored: Dictionary) -> JourneyStyle:
+	return JourneyStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
 
 
 func _fork(journey_style: Dictionary, fork_data: Dictionary = TWO_PATHS) -> Control:
@@ -30,7 +30,7 @@ func _fork(journey_style: Dictionary, fork_data: Dictionary = TWO_PATHS) -> Cont
 
 
 func test_the_header_is_a_panel_in_the_styles_frame() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var box: StyleBoxFlat = ForkStyle.header_box(gothic)
 	assert_bool(box.bg_color.is_equal_approx(gothic.surface)).is_true()
 	assert_float(box.content_margin_left).is_equal(float(ForkStyle.HEADER_PAD_X))
@@ -41,7 +41,7 @@ func test_the_header_is_a_panel_in_the_styles_frame() -> void:
 
 # The words on a card stand on the style's surface, rising out of nothing over the picture.
 func test_a_cards_fade_is_the_styles_surface() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	var fade: Gradient = ForkStyle.card_fade(girly)
 	assert_float(fade.get_color(0).a).is_equal(0.0)
 	assert_float(fade.get_color(1).a).is_equal_approx(ForkStyle.FADE_STRENGTH, 0.001)
@@ -49,20 +49,20 @@ func test_a_cards_fade_is_the_styles_surface() -> void:
 
 
 func test_a_cards_outline_is_the_frame_with_nothing_inside() -> void:
-	var girly: MiniGameStyle = _style_of(GIRLY)
+	var girly: JourneyStyle = _style_of(GIRLY)
 	var outline: StyleBoxFlat = ForkStyle.card_frame_box(girly)
 	assert_bool(outline.draw_center).is_false()
-	assert_int(outline.corner_radius_top_left).is_equal(MiniGamePanel.ROUNDED_RADIUS)
+	assert_int(outline.corner_radius_top_left).is_equal(StylePanel.ROUNDED_RADIUS)
 	# The picture is cut to the same shape, solid and without the border.
 	var shape: StyleBoxFlat = ForkStyle.card_mask_box(girly)
-	assert_int(shape.corner_radius_top_left).is_equal(MiniGamePanel.ROUNDED_RADIUS)
+	assert_int(shape.corner_radius_top_left).is_equal(StylePanel.ROUNDED_RADIUS)
 	assert_int(shape.border_width_left).is_equal(0)
 	assert_float(shape.bg_color.a).is_equal(1.0)
 
 
 func test_a_choose_button_can_be_read_when_it_cant_be_pressed() -> void:
-	for preset: String in [MiniGameStyle.PRESET_HORROR, MiniGameStyle.PRESET_GIRLY]:
-		var style: MiniGameStyle = _style_of({"preset": preset})
+	for preset: String in [JourneyStyle.PRESET_HORROR, JourneyStyle.PRESET_GIRLY]:
+		var style: JourneyStyle = _style_of({"preset": preset})
 		var button: Button = auto_free(Button.new())
 		ForkStyle.style_choose_button(button, style)
 		var box: StyleBoxFlat = button.get_theme_stylebox("disabled") as StyleBoxFlat
@@ -72,7 +72,7 @@ func test_a_choose_button_can_be_read_when_it_cant_be_pressed() -> void:
 
 
 func test_a_selected_row_is_tinted_and_edged_more_heavily() -> void:
-	var gothic: MiniGameStyle = _style_of(GOTHIC)
+	var gothic: JourneyStyle = _style_of(GOTHIC)
 	var row: Button = auto_free(Button.new())
 	ForkStyle.style_list_row(row, gothic)
 	var idle: StyleBoxFlat = row.get_theme_stylebox("normal") as StyleBoxFlat
@@ -96,7 +96,7 @@ func test_without_a_style_the_title_stays_where_it_was() -> void:
 
 func test_under_a_style_the_title_sits_on_a_header_panel() -> void:
 	var screen: Control = _fork(GOTHIC)
-	var gothic: MiniGameStyle = MiniGameStyle.resolve(GOTHIC, {}, UITheme.colour_mode)
+	var gothic: JourneyStyle = JourneyStyle.resolve(GOTHIC, {}, UITheme.colour_mode)
 	var header: PanelContainer = screen._center_box.get_child(0) as PanelContainer
 	assert_object(header).is_not_null()
 	assert_bool(header.is_ancestor_of(screen._fork_title)).is_true()
@@ -111,13 +111,13 @@ func test_under_a_style_the_title_sits_on_a_header_panel() -> void:
 
 func test_under_a_style_a_card_is_cut_to_the_frame_and_its_button_is_the_styles() -> void:
 	var screen: Control = _fork(GIRLY)
-	var girly: MiniGameStyle = MiniGameStyle.resolve(GIRLY, {}, UITheme.colour_mode)
+	var girly: JourneyStyle = JourneyStyle.resolve(GIRLY, {}, UITheme.colour_mode)
 	assert_int(screen._cards.size()).is_equal(2)
 	assert_int(screen._cards[0].clip_children).is_equal(CanvasItem.CLIP_CHILDREN_ONLY)
 	var button: Button = screen._choose_buttons[0]
 	var box: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
 	assert_bool(box.bg_color.is_equal_approx(girly.surface_deep)).is_true()
-	assert_int(box.corner_radius_top_left).is_equal(MiniGamePanel.BUTTON_ROUNDED_RADIUS)
+	assert_int(box.corner_radius_top_left).is_equal(StylePanel.BUTTON_ROUNDED_RADIUS)
 
 
 # What a colour means is kept: it is only made readable on the style's surface.
@@ -125,7 +125,7 @@ func test_meaning_colours_are_kept_and_made_readable() -> void:
 	var plain: Control = _fork({})
 	assert_bool(plain._meaning_colour(UITheme.SUCCESS).is_equal_approx(UITheme.SUCCESS)).is_true()
 	var screen: Control = _fork(GIRLY)
-	var girly: MiniGameStyle = MiniGameStyle.resolve(GIRLY, {}, UITheme.colour_mode)
+	var girly: JourneyStyle = JourneyStyle.resolve(GIRLY, {}, UITheme.colour_mode)
 	var shown: Color = screen._meaning_colour(UITheme.COIN)
 	var contrast: float = UITheme.contrast_ratio(shown, Color(girly.surface, 1.0))
 	assert_bool(contrast >= UITheme.MIN_TEXT_CONTRAST).is_true()
@@ -158,6 +158,6 @@ func test_the_sample_shows_three_cards_and_rebuilds_for_each_style() -> void:
 	var first_content: Node = sample._content
 	sample.show_style(GIRLY)
 	assert_object(sample._content).is_not_same(first_content)
-	for preset: String in MiniGameStyle.PRESETS:
+	for preset: String in JourneyStyle.PRESETS:
 		sample.show_style({"preset": preset})
 		assert_int(sample._content.get_child(1).get_child_count()).is_equal(3)

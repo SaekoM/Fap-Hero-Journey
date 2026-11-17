@@ -1,9 +1,9 @@
 class_name StoryboardStyle
 extends RefCounted
 
-# How a storyboard takes the journey's style (MiniGameStyle). MINIGAMES_DESIGN.md → "Journey style", step 2.
+# How a storyboard takes the journey's style (JourneyStyle). MINIGAMES_DESIGN.md → "Journey style", step 2.
 #
-# StoryboardScreen always draws through these rules. In the app's own look (MiniGameStyle.is_apps_own) the
+# StoryboardScreen always draws through these rules. In the app's own look (JourneyStyle.is_apps_own) the
 # storyboard is exactly as it has always been: a bar docked edge to edge along the bottom, with one line across
 # its top. Under a style the bar floats, set in from the screen's edges, so the style's whole frame shows; SKIP
 # and MAP become small panels in the style, so they read on any picture. The continue hint and the countdown are
@@ -27,12 +27,12 @@ const APPS_BAR_TOP_LINE: int = 2
 
 # How far the bar is set in from the screen's edges: a style's bar floats (the owner's choice), the app's own is
 # docked.
-static func bar_margin(style: MiniGameStyle) -> int:
+static func bar_margin(style: JourneyStyle) -> int:
 	return 0 if style.is_apps_own else FLOATING_MARGIN
 
 
 # The bar's surface and border. The bar's own inner margins hold its text, so the box adds none.
-static func bar_box(style: MiniGameStyle) -> StyleBoxFlat:
+static func bar_box(style: JourneyStyle) -> StyleBoxFlat:
 	if style.is_apps_own:
 		var docked: StyleBoxFlat = StyleBoxFlat.new()
 		docked.bg_color = UITheme.BAR_BG
@@ -40,18 +40,18 @@ static func bar_box(style: MiniGameStyle) -> StyleBoxFlat:
 		docked.border_width_top = APPS_BAR_TOP_LINE
 		docked.set_content_margin_all(0)
 		return docked
-	var box: StyleBoxFlat = MiniGamePanel.stylebox(style)
+	var box: StyleBoxFlat = StylePanel.stylebox(style)
 	box.set_content_margin_all(0)
 	return box
 
 
 # The colour of the speaker's name on the bar: the style's accent, made readable on its surface.
-static func speaker_colour(style: MiniGameStyle) -> Color:
+static func speaker_colour(style: JourneyStyle) -> Color:
 	return style.accent_words(UITheme.CYAN)
 
 
 # Styles SKIP: quiet, so it doesn't compete with the line being read, and brighter under the pointer.
-static func style_skip_button(button: Button, style: MiniGameStyle) -> void:
+static func style_skip_button(button: Button, style: JourneyStyle) -> void:
 	if not style.is_apps_own:
 		style_corner_button(button, style.text_dim, style)
 		return
@@ -65,7 +65,7 @@ static func style_skip_button(button: Button, style: MiniGameStyle) -> void:
 
 
 # Styles MAP, beside SKIP.
-static func style_map_button(button: Button, style: MiniGameStyle) -> void:
+static func style_map_button(button: Button, style: JourneyStyle) -> void:
 	if not style.is_apps_own:
 		style_corner_button(button, style.second, style)
 		return
@@ -98,18 +98,17 @@ static func _apps_own_corner_box(colour: Color, fill: float) -> StyleBoxFlat:
 
 
 # Styles SKIP or MAP as a small panel in `style`, lettered and edged in `colour`.
-static func style_corner_button(button: Button, colour: Color, style: MiniGameStyle) -> void:
+static func style_corner_button(button: Button, colour: Color, style: JourneyStyle) -> void:
 	var resting: Color = style.surface_deep
-	var hovered: Color = MiniGamePanel.button_hover_fill(colour, style)
-	var edge: Color = MiniGameStyle.readable_on(colour, resting, UITheme.MIN_UI_CONTRAST)
+	var hovered: Color = StylePanel.button_hover_fill(colour, style)
+	var edge: Color = JourneyStyle.readable_on(colour, resting, UITheme.MIN_UI_CONTRAST)
 	button.add_theme_font_size_override("font_size", CORNER_BUTTON_FONT_SIZE)
 	StyleFiles.give_heading_font(button, style)
 	button.add_theme_color_override(
-		"font_color", MiniGameStyle.readable_on(colour, resting, UITheme.MIN_TEXT_CONTRAST)
+		"font_color", JourneyStyle.readable_on(colour, resting, UITheme.MIN_TEXT_CONTRAST)
 	)
 	button.add_theme_color_override(
-		"font_hover_color",
-		MiniGameStyle.readable_on(style.text, hovered, UITheme.MIN_TEXT_CONTRAST)
+		"font_hover_color", JourneyStyle.readable_on(style.text, hovered, UITheme.MIN_TEXT_CONTRAST)
 	)
 	button.add_theme_color_override("font_pressed_color", UITheme.text_on(colour))
 	button.add_theme_stylebox_override("normal", corner_button_box(edge, resting, style))
@@ -119,8 +118,8 @@ static func style_corner_button(button: Button, colour: Color, style: MiniGameSt
 
 
 # One state of SKIP or MAP: a game's button box, made small enough for the corner of the screen.
-static func corner_button_box(edge: Color, fill: Color, style: MiniGameStyle) -> StyleBoxFlat:
-	var box: StyleBoxFlat = MiniGamePanel.button_box(edge, fill, style)
+static func corner_button_box(edge: Color, fill: Color, style: JourneyStyle) -> StyleBoxFlat:
+	var box: StyleBoxFlat = StylePanel.button_box(edge, fill, style)
 	box.set_border_width_all(CORNER_BUTTON_BORDER)
 	box.content_margin_left = CORNER_BUTTON_PAD_X
 	box.content_margin_right = CORNER_BUTTON_PAD_X

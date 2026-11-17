@@ -145,6 +145,15 @@ const WORDS: Dictionary = {
 		["off", "OFF THE BEAT", SLOT_LINE, "A round that scored nothing."],
 		["flawless", "FLAWLESS", SLOT_BANNER, "The banner when every round is in time."],
 	],
+	QuizGame.KIND:
+	[
+		["question", "QUESTION", SLOT_NOUN, "Under the answers, before which question it is."],
+		["correct", "CORRECT", SLOT_LINE, "A right answer."],
+		["wrong", "WRONG", SLOT_LINE, "A wrong answer."],
+		["times_up", "TIME'S UP", SLOT_LINE, "When the time for a question runs out."],
+		["noted", "NOTED", SLOT_LINE, "After an answer to a question with no right answer."],
+		["flawless", "FLAWLESS", SLOT_BANNER, "The banner when every scored question is right."],
+	],
 	MemoryPairsGame.KIND:
 	[
 		["pairs", "PAIRS", SLOT_NOUN, "Above the cards, before how many are found."],
@@ -176,6 +185,21 @@ const WORDS: Dictionary = {
 			SLOT_BANNER,
 			"The banner when the picture is whole, and on the result."
 		],
+	],
+	RedLightGame.KIND:
+	[
+		["go", "GO", SLOT_NOUN, "Under the lamp while the light is green."],
+		["ready", "READY", SLOT_NOUN, "Under the lamp during the warning before a red."],
+		["stop", "STOP", SLOT_NOUN, "Under the lamp while the light is red."],
+		[
+			"catches",
+			"CATCHES",
+			SLOT_NOUN,
+			"Above the track, before how many times the player was caught."
+		],
+		["caught", "CAUGHT", SLOT_LINE, "When the player is caught moving on red."],
+		["finish", "FINISH", SLOT_BANNER, "The banner on reaching the finish, and on the result."],
+		["times_up", "TIME'S UP", SLOT_LINE, "When the time runs out, and on the result."],
 	],
 	QuickTimeEventGame.KIND:
 	[

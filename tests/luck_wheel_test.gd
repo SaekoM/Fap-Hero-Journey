@@ -86,14 +86,14 @@ func test_an_unknown_look_falls_back_to_the_prize_wheel() -> void:
 # here so a draw call the engine refuses shows up as an error in the run.
 func test_both_looks_draw_in_every_material() -> void:
 	for look: String in LuckWheel.LOOKS:
-		for material: String in MiniGameStyle.MATERIALS:
+		for material: String in JourneyStyle.MATERIALS:
 			for odds: int in [10, 50, 90]:
 				var wheel: DoubleOrNothingView.LuckWheelView = auto_free(
 					DoubleOrNothingView.LuckWheelView.new()
 				)
 				wheel.look = look
-				wheel.style = MiniGameStyle.resolve(
-					{"preset": MiniGameStyle.PRESET_CUSTOM, "material": material},
+				wheel.style = JourneyStyle.resolve(
+					{"preset": JourneyStyle.PRESET_CUSTOM, "material": material},
 					{},
 					UITheme.COLOUR_MODE_OFF
 				)

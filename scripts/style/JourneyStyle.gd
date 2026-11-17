@@ -1,4 +1,4 @@
-class_name MiniGameStyle
+class_name JourneyStyle
 extends RefCounted
 
 # How a journey looks and sounds: five independent parts (palette, material, panel frame, particles and sound set).
@@ -64,7 +64,25 @@ const PART_MATERIAL: String = "material"
 const PART_FRAME: String = "frame"
 const PART_PARTICLES: String = "particles"
 const PART_SOUNDS: String = "sounds"
-const PARTS: Array[String] = [PART_PALETTE, PART_MATERIAL, PART_FRAME, PART_PARTICLES, PART_SOUNDS]
+const PART_TRANSITION: String = "transition"
+const PARTS: Array[String] = [
+	PART_PALETTE, PART_MATERIAL, PART_FRAME, PART_PARTICLES, PART_SOUNDS, PART_TRANSITION
+]
+
+# How the cover between two nodes closes and opens (TransitionStyle). A fade is the app's own.
+const TRANSITION_FADE: String = "fade"
+const TRANSITION_WIPE: String = "wipe"
+const TRANSITION_IRIS: String = "iris"
+const TRANSITION_DISSOLVE: String = "dissolve"
+const TRANSITIONS: Array[String] = [
+	TRANSITION_FADE, TRANSITION_WIPE, TRANSITION_IRIS, TRANSITION_DISSOLVE
+]
+const TRANSITION_NAMES: Dictionary = {
+	TRANSITION_FADE: "Fade",
+	TRANSITION_WIPE: "Wipe",
+	TRANSITION_IRIS: "Iris",
+	TRANSITION_DISSOLVE: "Dissolve",
+}
 
 # Each palette is named after the preset it comes from, but for the author's own colours.
 const PALETTE_OWN: String = "own"
@@ -121,6 +139,8 @@ const OWN_INK_DIM: float = 0.6
 # The author's own files a style may carry. They are files like a mini-game's pictures: the save, the loader, a
 # rendition, the package export and the pre-save check all carry them (file_paths, with_file_paths).
 const FONT_KEY: String = "font"
+# Whether the typeface is also used for story text: true, or not stored at all. It means nothing without a typeface.
+const FONT_STORY_KEY: String = "font_story"
 const FONT_EXTENSIONS: Array[String] = ["ttf", "otf"]
 
 const PICTURE_KEY: String = "picture"
@@ -244,6 +264,7 @@ const PART_CHOICES: Dictionary = {
 	PART_FRAME: FRAMES,
 	PART_PARTICLES: PARTICLE_KINDS,
 	PART_SOUNDS: SOUND_SETS,
+	PART_TRANSITION: TRANSITIONS,
 }
 
 # What each choice is called in the builder.
@@ -290,9 +311,11 @@ const PART_CHOICE_NAMES: Dictionary = {
 	PART_FRAME: FRAME_NAMES,
 	PART_PARTICLES: PARTICLE_NAMES,
 	PART_SOUNDS: SOUND_SET_NAMES,
+	PART_TRANSITION: TRANSITION_NAMES,
 }
 
-# The five parts each preset is made of. The app's own is how games looked before styles.
+# The six parts each preset is made of. The app's own is how games looked before styles. Each preset's
+# transition is the owner's pick (2026-11-16).
 const PRESET_PARTS: Dictionary = {
 	PRESET_APP:
 	{
@@ -301,6 +324,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_PLAIN,
 		PART_PARTICLES: PARTICLES_SPARKS,
 		PART_SOUNDS: SOUNDS_APP,
+		PART_TRANSITION: TRANSITION_FADE,
 	},
 	PRESET_STONE:
 	{
@@ -309,6 +333,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_NOTCHED,
 		PART_PARTICLES: PARTICLES_SHARDS,
 		PART_SOUNDS: SOUNDS_LOW,
+		PART_TRANSITION: TRANSITION_FADE,
 	},
 	PRESET_BRASS:
 	{
@@ -317,6 +342,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_DOUBLE,
 		PART_PARTICLES: PARTICLES_SPARKS,
 		PART_SOUNDS: SOUNDS_BRIGHT,
+		PART_TRANSITION: TRANSITION_IRIS,
 	},
 	PRESET_NEON:
 	{
@@ -325,6 +351,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_BRACKETS,
 		PART_PARTICLES: PARTICLES_MOTES,
 		PART_SOUNDS: SOUNDS_SQUARE,
+		PART_TRANSITION: TRANSITION_WIPE,
 	},
 	PRESET_PAPER:
 	{
@@ -333,6 +360,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_PLAIN,
 		PART_PARTICLES: PARTICLES_PETALS,
 		PART_SOUNDS: SOUNDS_SOFT,
+		PART_TRANSITION: TRANSITION_DISSOLVE,
 	},
 	PRESET_GLASS:
 	{
@@ -341,6 +369,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_THIN,
 		PART_PARTICLES: PARTICLES_BUBBLES,
 		PART_SOUNDS: SOUNDS_HIGH,
+		PART_TRANSITION: TRANSITION_FADE,
 	},
 	PRESET_GOTHIC:
 	{
@@ -349,6 +378,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_ORNATE,
 		PART_PARTICLES: PARTICLES_ASH,
 		PART_SOUNDS: SOUNDS_LOW,
+		PART_TRANSITION: TRANSITION_IRIS,
 	},
 	PRESET_HORROR:
 	{
@@ -357,6 +387,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_NOTCHED,
 		PART_PARTICLES: PARTICLES_DRIPS,
 		PART_SOUNDS: SOUNDS_LOW,
+		PART_TRANSITION: TRANSITION_DISSOLVE,
 	},
 	PRESET_GIRLY:
 	{
@@ -365,6 +396,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_ROUNDED,
 		PART_PARTICLES: PARTICLES_HEARTS,
 		PART_SOUNDS: SOUNDS_HIGH,
+		PART_TRANSITION: TRANSITION_IRIS,
 	},
 	PRESET_CYBERPUNK:
 	{
@@ -373,6 +405,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_BRACKETS,
 		PART_PARTICLES: PARTICLES_GLITCH,
 		PART_SOUNDS: SOUNDS_SQUARE,
+		PART_TRANSITION: TRANSITION_WIPE,
 	},
 }
 
@@ -389,6 +422,7 @@ var material: String = MATERIAL_FLAT
 var frame: String = FRAME_PLAIN
 var particles: String = PARTICLES_SPARKS
 var sounds: String = SOUNDS_APP
+var transition: String = TRANSITION_FADE
 
 # Decorative colours by role. None of them says good or bad: those come from the colour mode.
 var surface: Color  # the game's panel
@@ -409,6 +443,7 @@ var is_apps_own: bool = true
 
 # The author's own files, each "" or empty when the style has none (StyleFiles loads them).
 var font_path: String = ""  # a typeface for headings
+var story_font_path: String = ""  # the same typeface, where its author also chose it for story text
 var picture_path: String = ""  # a picture behind every panel
 var picture_fit: String = PICTURE_FIT_STRETCH
 var picture_strength: float = DEFAULT_PICTURE_STRENGTH
@@ -442,11 +477,15 @@ static func normalize(raw: Variant) -> Dictionary:
 # simply not there: only what is set is kept, so a style with no files stores exactly what it always did.
 static func with_files_of(style: Dictionary, source: Dictionary) -> Dictionary:
 	var out: Dictionary = style.duplicate()
-	for key: String in [FONT_KEY, PICTURE_KEY, OWN_SOUNDS_KEY]:
+	for key: String in [FONT_KEY, FONT_STORY_KEY, PICTURE_KEY, OWN_SOUNDS_KEY]:
 		out.erase(key)
 	var font: String = str(source.get(FONT_KEY, "")).strip_edges()
 	if font != "":
 		out[FONT_KEY] = font
+		# Only a plain yes counts: anything else stored there is a no.
+		var for_story: Variant = source.get(FONT_STORY_KEY, false)
+		if for_story is bool and for_story:
+			out[FONT_STORY_KEY] = true
 	var picture: Dictionary = normalize_picture(source.get(PICTURE_KEY, {}))
 	if not picture.is_empty():
 		out[PICTURE_KEY] = picture
@@ -506,6 +545,7 @@ static func with_file_paths(style: Dictionary, new_path: Callable) -> Dictionary
 	var moved: Dictionary = {}
 	if normal.has(FONT_KEY):
 		moved[FONT_KEY] = str(new_path.call(str(normal[FONT_KEY])))
+		moved[FONT_STORY_KEY] = normal.has(FONT_STORY_KEY)
 	if normal.has(PICTURE_KEY):
 		var picture: Dictionary = (normal[PICTURE_KEY] as Dictionary).duplicate()
 		picture["path"] = str(new_path.call(str(picture["path"])))
@@ -579,10 +619,10 @@ static func look_only(style: Variant) -> Dictionary:
 # `colour_mode`. The game's own accent colour, if it has one, replaces the palette's.
 static func resolve(
 	journey_style: Dictionary, definition: Dictionary, colour_mode: String
-) -> MiniGameStyle:
+) -> JourneyStyle:
 	var chosen: Dictionary = normalize(journey_style)
 	var parts: Dictionary = parts_of(chosen)
-	var style: MiniGameStyle = MiniGameStyle.new()
+	var style: JourneyStyle = JourneyStyle.new()
 	style.is_apps_own = not is_a_look(chosen)
 	style._take_files(chosen)
 	style.palette = parts[PART_PALETTE]
@@ -590,6 +630,7 @@ static func resolve(
 	style.frame = parts[PART_FRAME]
 	style.particles = parts[PART_PARTICLES]
 	style.sounds = parts[PART_SOUNDS]
+	style.transition = parts[PART_TRANSITION]
 	var colours: Dictionary = palette_colours(style.palette)
 	if style.palette == PALETTE_OWN:
 		colours = own_palette_colours(parts.get(COLOURS_KEY, {}))
@@ -627,6 +668,7 @@ static func resolve(
 # Takes the author's own files from `chosen`, the stored style in effect.
 func _take_files(chosen: Dictionary) -> void:
 	font_path = str(chosen.get(FONT_KEY, ""))
+	story_font_path = font_path if chosen.has(FONT_STORY_KEY) else ""
 	var picture: Dictionary = chosen.get(PICTURE_KEY, {})
 	if not picture.is_empty():
 		picture_path = str(picture["path"])
@@ -643,7 +685,7 @@ static func is_a_look(style: Variant) -> bool:
 
 
 # The style a game has in a journey with no style of its own: how games looked before styles.
-static func app_style(definition: Dictionary = {}) -> MiniGameStyle:
+static func app_style(definition: Dictionary = {}) -> JourneyStyle:
 	return resolve({}, definition, UITheme.colour_mode)
 
 

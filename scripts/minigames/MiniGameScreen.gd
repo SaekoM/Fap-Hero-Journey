@@ -13,6 +13,9 @@ extends Control
 # the screen also shows.
 
 signal resolved(tier_id: String)
+# What the player's answers in a Quiz change in the journey, for the result being kept: each a dictionary of
+# set_flags, clear_flags and set_counters. Sent just before `resolved`, and only when there is something to change.
+signal answers_kept(changes: Array)
 
 enum Phase { INTRO, PLAY, FINALE, RESULT }
 
@@ -54,11 +57,11 @@ const LINE_READ_SECS_PER_CHARACTER: float = 0.055
 # Set by GameLoop before setup(). The journey's auto-advance (fork/shop) duration; 0 = off. It runs
 # whenever the screen is waiting on the player with no clock of its own.
 var auto_advance_secs: int = 0
-# Set by GameLoop before setup(). The journey's mini-game style (MiniGameStyle); {} = the app's own.
+# Set by GameLoop before setup(). The journey's mini-game style (JourneyStyle); {} = the app's own.
 var journey_style: Dictionary = {}
 
 var _definition: Dictionary = {}
-var _style: MiniGameStyle = MiniGameStyle.app_style()
+var _style: JourneyStyle = JourneyStyle.app_style()
 var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _begin_attempt: Callable  # () -> {seed, attempt}; counts the attempt and returns its seed
 var _can_pay: Callable  # (cost: Dictionary) -> bool
@@ -98,8 +101,12 @@ var _feedback: Label = null
 var _ladder_view: DoubleOrNothingView = null
 var _push_view: PushYourLuckView = null
 var _turn_view: TurnGameView = null
+# What the answers of the attempt just played change (a Quiz's asks). A retry starts it empty again, so only the
+# attempt whose result is kept counts.
+var _kept_changes: Array = []
 var _pairs_view: MemoryPairsView = null
 var _puzzle_view: SlidePuzzleView = null
+var _red_light_view: RedLightView = null
 var _turn_mouse_catcher: Control = null  # covers the screen during a turn game, so a click anywhere counts
 
 
@@ -111,7 +118,7 @@ func setup(
 	pay: Callable
 ) -> void:
 	_definition = definition
-	_style = JourneyStyle.for_game(journey_style, definition)
+	_style = StyleInEffect.for_game(journey_style, definition)
 	_accent = _style.accent
 	UISound.use_game_sound_set(_style.sounds)
 	_begin_attempt = begin_attempt
@@ -145,7 +152,7 @@ func _build_frame() -> void:
 	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_center)
 	var panel: PanelContainer = PanelContainer.new()
-	MiniGamePanel.dress(panel, MiniGamePanel.stylebox(_style), _style)
+	StylePanel.dress(panel, StylePanel.stylebox(_style), _style)
 	panel.custom_minimum_size = Vector2(640, 0)
 	# The strip keeps its place under the panel even while empty, so a line appearing never moves the game.
 	var stack: VBoxContainer = VBoxContainer.new()
@@ -193,7 +200,7 @@ func _build_line_strip() -> Control:
 	_line_strip.modulate.a = 0.0
 	var bar: StyleBoxFlat = StyleBoxFlat.new()
 	bar.bg_color = UITheme.BAR_BG
-	bar.border_color = Color(_accent, MiniGamePanel.EDGE_ALPHA)
+	bar.border_color = Color(_accent, StylePanel.EDGE_ALPHA)
 	bar.set_border_width_all(1)
 	bar.set_corner_radius_all(UITheme.CORNER_RADIUS)
 	bar.set_content_margin_all(10)
@@ -210,6 +217,7 @@ func _build_line_strip() -> Control:
 	_line_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_line_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITheme.style_label(_line_text, UITheme.WHITE_SOFT, UITheme.story_font_size(LINE_FONT_SIZE))
+	StyleFiles.give_story_font(_line_text, _style)
 	rows.add_child(_line_text)
 	return _line_strip
 
@@ -245,6 +253,7 @@ func _clear_body(keep: Control = null) -> void:
 	_turn_view = null
 	_pairs_view = null
 	_puzzle_view = null
+	_red_light_view = null
 	if _turn_mouse_catcher != null:
 		_turn_mouse_catcher.queue_free()
 		_turn_mouse_catcher = null
@@ -401,6 +410,10 @@ func _instructions() -> String:
 					),
 				]
 			)
+		QuizGame.KIND:
+			return _quiz_rules()
+		RedLightGame.KIND:
+			return _red_light_rules()
 		MemoryPairsGame.KIND:
 			return _pairs_rules()
 		SlidePuzzleGame.KIND:
@@ -505,6 +518,7 @@ func _start_attempt() -> void:
 	var seed_value: int = int(begun.get("seed", 0))
 	_phase = Phase.PLAY
 	_status.text = _attempts_text()
+	_kept_changes = []
 	_clear_body()
 	_elapsed_ms = 0.0
 	if _character != null:
@@ -562,6 +576,12 @@ func _start_attempt() -> void:
 			_build_turn_view(
 				EchoGameView.new(), EchoGame.new(_definition["knobs"], seed_value, _time_scale)
 			)
+		QuizGame.KIND:
+			_build_turn_view(
+				QuizGameView.new(), QuizGame.new(_definition["knobs"], seed_value, _time_scale)
+			)
+		RedLightGame.KIND:
+			_build_red_light_view(seed_value)
 		MemoryPairsGame.KIND:
 			_pairs_view = MemoryPairsView.new()
 			_pairs_view.finished.connect(_on_pairs_finished)
@@ -655,6 +675,8 @@ func _resolve(tier_id: String) -> void:
 	_resolved = true
 	_stop_countdown()
 	_device.stop()
+	if not _kept_changes.is_empty():
+		answers_kept.emit(_kept_changes)
 	resolved.emit(tier_id)
 
 
@@ -862,6 +884,60 @@ func _on_game_waiting(is_waiting: bool) -> void:
 # ── Stop the Bar, Hold & Release and Shell Game ──────────────────────────────────────────
 
 
+# Red Light, Green Light plays in its own view, on its own clock, so auto-advance never counts against it. A
+# catcher over the whole screen takes the mouse, as for a turn game, so holding the button anywhere is the hold.
+func _build_red_light_view(seed_value: int) -> void:
+	_red_light_view = RedLightView.new()
+	_red_light_view.finished.connect(_on_pairs_finished)
+	_stop_countdown()
+	_body.add_child(_red_light_view)
+	_red_light_view.setup(
+		_definition,
+		RedLightGame.new(_definition["knobs"], seed_value, _time_scale),
+		_device,
+		_character,
+		_style
+	)
+	_turn_mouse_catcher = Control.new()
+	_turn_mouse_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_turn_mouse_catcher.gui_input.connect(_red_light_view.handle_pointer)
+	add_child(_turn_mouse_catcher)
+
+
+# What Red Light, Green Light asks of the player, for its intro.
+func _red_light_rules() -> String:
+	var knobs: Dictionary = _definition["knobs"]
+	return (
+		(
+			"Hold E, Enter, Space or the mouse button while the light is green to move along the track, and "
+			+ "let go before it turns red. Caught moving on red, you lose ground. Reach the finish within "
+			+ "%d seconds.%s"
+		)
+		% [
+			int(knobs["time_limit_s"]),
+			" A warning shows just before each red." if int(knobs["warning_ms"]) > 0 else "",
+		]
+	)
+
+
+# What a Quiz asks of the player, for its intro.
+func _quiz_rules() -> String:
+	var knobs: Dictionary = _definition["knobs"]
+	var count: int = QuizGame.question_count(knobs)
+	var limit_s: int = roundi(int(knobs["time_limit_s"]) * _time_scale)
+	return (
+		"Answer each question: click an answer, press its number, or choose with ↑ ↓ and E or Enter. %s%s"
+		% [
+			"There is one question." if count == 1 else "There are %d questions." % count,
+			(
+				" You have %d seconds for each one with a right answer." % limit_s
+				if limit_s > 0
+				else ""
+			),
+		]
+	)
+
+
 # A turn game plays in its own view. A catcher over the whole screen takes the mouse, rather than _input, so a click
 # meant for anything opened on top of this screen can't count as a press.
 func _build_turn_view(view: TurnGameView, game: TurnScoreGame) -> void:
@@ -882,6 +958,7 @@ func _on_pairs_finished(score: int, headline: String) -> void:
 
 
 func _on_turn_game_finished(score: int) -> void:
+	_kept_changes = _turn_view.kept_changes()
 	_finish_play(
 		MiniGameResolver.tier_for_score(_definition["tiers"], score), "SCORE  %d%%" % score
 	)
@@ -912,6 +989,8 @@ func _input(event: InputEvent) -> void:
 		handled = _pairs_view.handle_input(event)
 	elif _phase == Phase.PLAY and _puzzle_view != null:
 		handled = _puzzle_view.handle_input(event)
+	elif _phase == Phase.PLAY and _red_light_view != null:
+		handled = _red_light_view.handle_input(event)
 	if handled:
 		get_viewport().set_input_as_handled()
 
@@ -1092,11 +1171,13 @@ func _paragraph(text: String) -> Label:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.custom_minimum_size = Vector2(560, 0)
 	_style.style_label(label, _style.text, UITheme.story_font_size(15))
+	# An intro and a result are the author's words.
+	StyleFiles.give_story_font(label, _style)
 	return label
 
 
 func _button(text: String, accent: Color) -> Button:
 	var button: Button = Button.new()
 	button.text = text
-	MiniGamePanel.style_button(button, accent, _style)
+	StylePanel.style_button(button, accent, _style)
 	return button

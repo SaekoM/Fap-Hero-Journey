@@ -1,4 +1,4 @@
-class_name MiniGamePanel
+class_name StylePanel
 extends RefCounted
 
 # The panel a mini-game plays in, drawn in the game's style: its surface and edge from the palette, and one of
@@ -42,27 +42,27 @@ const DISABLED_EDGE_ALPHA: float = 0.8
 
 
 # The panel's surface and border for `style`.
-static func stylebox(style: MiniGameStyle) -> StyleBoxFlat:
+static func stylebox(style: JourneyStyle) -> StyleBoxFlat:
 	var box: StyleBoxFlat = StyleBoxFlat.new()
 	box.bg_color = style.surface
 	box.border_color = Color(style.edge, EDGE_ALPHA)
 	box.set_content_margin_all(CONTENT_MARGIN)
 	match style.frame:
-		MiniGameStyle.FRAME_THIN:
+		JourneyStyle.FRAME_THIN:
 			box.set_border_width_all(THIN_BORDER_WIDTH)
 			box.set_corner_radius_all(UITheme.CORNER_RADIUS)
-		MiniGameStyle.FRAME_NOTCHED:
+		JourneyStyle.FRAME_NOTCHED:
 			box.set_border_width_all(BORDER_WIDTH)
 			box.set_corner_radius_all(NOTCH_SIZE)
 			box.corner_detail = NOTCH_CORNER_DETAIL
-		MiniGameStyle.FRAME_BRACKETS:
+		JourneyStyle.FRAME_BRACKETS:
 			# Only the corners are marked, by draw_frame.
 			box.set_border_width_all(0)
 			box.set_corner_radius_all(0)
-		MiniGameStyle.FRAME_ORNATE:
+		JourneyStyle.FRAME_ORNATE:
 			box.set_border_width_all(BORDER_WIDTH)
 			box.set_corner_radius_all(0)
-		MiniGameStyle.FRAME_ROUNDED:
+		JourneyStyle.FRAME_ROUNDED:
 			box.set_border_width_all(BORDER_WIDTH)
 			box.set_corner_radius_all(ROUNDED_RADIUS)
 		_:
@@ -74,28 +74,27 @@ static func stylebox(style: MiniGameStyle) -> StyleBoxFlat:
 # Whether `frame` draws lines of its own over its stylebox.
 static func has_drawn_frame(frame: String) -> bool:
 	return (
-		frame
-		in [MiniGameStyle.FRAME_DOUBLE, MiniGameStyle.FRAME_BRACKETS, MiniGameStyle.FRAME_ORNATE]
+		frame in [JourneyStyle.FRAME_DOUBLE, JourneyStyle.FRAME_BRACKETS, JourneyStyle.FRAME_ORNATE]
 	)
 
 
 # Draws what `style`'s frame adds over the panel's stylebox. Call from `panel`'s draw signal: the lines sit inside
 # the panel's content margin, so they never cross what the panel holds.
-static func draw_frame(panel: Control, style: MiniGameStyle) -> void:
+static func draw_frame(panel: Control, style: JourneyStyle) -> void:
 	draw_frame_in(panel, panel.size, style)
 
 
 # The same for a panel of `panel_size` drawn on `canvas` with its top left corner at the canvas's origin: for a
 # picture of a panel rather than a panel itself.
-static func draw_frame_in(canvas: CanvasItem, panel_size: Vector2, style: MiniGameStyle) -> void:
+static func draw_frame_in(canvas: CanvasItem, panel_size: Vector2, style: JourneyStyle) -> void:
 	match style.frame:
-		MiniGameStyle.FRAME_DOUBLE:
+		JourneyStyle.FRAME_DOUBLE:
 			var inner: Rect2 = Rect2(Vector2.ZERO, panel_size).grow(-DOUBLE_INSET)
 			canvas.draw_rect(inner, Color(style.edge_light, EDGE_ALPHA), false, DOUBLE_INNER_WIDTH)
-		MiniGameStyle.FRAME_BRACKETS:
+		JourneyStyle.FRAME_BRACKETS:
 			for corner: PackedVector2Array in bracket_lines(panel_size):
 				canvas.draw_polyline(corner, style.edge, BRACKET_WIDTH)
-		MiniGameStyle.FRAME_ORNATE:
+		JourneyStyle.FRAME_ORNATE:
 			var inner: Rect2 = Rect2(Vector2.ZERO, panel_size).grow(-ORNATE_INSET)
 			canvas.draw_rect(inner, Color(style.edge_light, EDGE_ALPHA), false, ORNATE_INNER_WIDTH)
 			for diamond: PackedVector2Array in ornate_diamonds(panel_size):
@@ -145,7 +144,7 @@ static func bracket_lines(panel_size: Vector2) -> Array[PackedVector2Array]:
 
 # Makes `panel` a panel of `style` drawn with `box` (one of this style's boxes): the box, and whatever the frame
 # draws over it.
-static func dress(panel: Control, box: StyleBoxFlat, style: MiniGameStyle) -> void:
+static func dress(panel: Control, box: StyleBoxFlat, style: JourneyStyle) -> void:
 	panel.add_theme_stylebox_override("panel", box)
 	if draws_over_its_box(style):
 		panel.draw.connect(func() -> void: draw_over_box(panel, style))
@@ -153,7 +152,7 @@ static func dress(panel: Control, box: StyleBoxFlat, style: MiniGameStyle) -> vo
 
 # Letters `control` in `colour` under a style. The app's own look keeps the lettering UITheme has just given it,
 # which is worked out for the app's own ground.
-static func reletter(control: Control, colour: Color, style: MiniGameStyle) -> void:
+static func reletter(control: Control, colour: Color, style: JourneyStyle) -> void:
 	if not style.is_apps_own:
 		control.add_theme_color_override("font_color", colour)
 
@@ -162,20 +161,20 @@ static func reletter(control: Control, colour: Color, style: MiniGameStyle) -> v
 
 
 # Whether a panel of `style` has anything to draw over its box: the style's picture, or lines of its frame.
-static func draws_over_its_box(style: MiniGameStyle) -> bool:
+static func draws_over_its_box(style: JourneyStyle) -> bool:
 	return has_drawn_frame(style.frame) or StyleFiles.panel_picture(style) != null
 
 
 # Draws what `style` lays over a panel's box: its picture, then its frame's lines. Call from `panel`'s draw
 # signal. A panel draws before what it holds, so both end up behind the panel's contents.
-static func draw_over_box(panel: Control, style: MiniGameStyle) -> void:
+static func draw_over_box(panel: Control, style: JourneyStyle) -> void:
 	draw_picture_in(panel, picture_area(panel.size, style), style)
 	draw_frame(panel, style)
 
 
 # Where the picture goes on a panel of `panel_size`: inside the border, and far enough in to clear a rounded or
 # cut corner, which a picture can't follow.
-static func picture_area(panel_size: Vector2, style: MiniGameStyle) -> Rect2:
+static func picture_area(panel_size: Vector2, style: JourneyStyle) -> Rect2:
 	var box: StyleBoxFlat = stylebox(style)
 	var inset: float = (
 		box.border_width_left + ceilf(box.corner_radius_top_left * PICTURE_CORNER_CLEARANCE)
@@ -185,12 +184,12 @@ static func picture_area(panel_size: Vector2, style: MiniGameStyle) -> Rect2:
 
 # Draws the style's picture across `area` of `canvas`, as faintly as its strength says, tiled or stretched to fill
 # (cropped evenly, never squashed). Nothing is drawn for a style with no picture.
-static func draw_picture_in(canvas: CanvasItem, area: Rect2, style: MiniGameStyle) -> void:
+static func draw_picture_in(canvas: CanvasItem, area: Rect2, style: JourneyStyle) -> void:
 	var picture: Texture2D = StyleFiles.panel_picture(style)
 	if picture == null or area.size.x <= 0.0 or area.size.y <= 0.0:
 		return
 	var faintly: Color = Color(1.0, 1.0, 1.0, style.picture_strength)
-	if style.picture_fit == MiniGameStyle.PICTURE_FIT_TILE:
+	if style.picture_fit == JourneyStyle.PICTURE_FIT_TILE:
 		canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 		canvas.draw_texture_rect(picture, area, true, faintly)
 		return
@@ -204,23 +203,22 @@ static func draw_picture_in(canvas: CanvasItem, area: Rect2, style: MiniGameStyl
 # Styles `button` in `colour` for a game in `style`. Under the app's own palette it is UITheme.style_button exactly,
 # so nothing changes for a journey with no style. Under any other it sits on the palette's surfaces: edged and
 # lettered in `colour`, filled with `colour` while pressed, with the frame's corners.
-static func style_button(button: Button, colour: Color, style: MiniGameStyle) -> void:
+static func style_button(button: Button, colour: Color, style: JourneyStyle) -> void:
 	# A button's lettering is a heading, so it takes the style's typeface where there is one.
 	StyleFiles.give_heading_font(button, style)
-	if style.palette == MiniGameStyle.PRESET_APP:
+	if style.palette == JourneyStyle.PRESET_APP:
 		UITheme.style_button(button, colour)
 		return
 	var resting: Color = style.surface_deep
 	var hovered: Color = button_hover_fill(colour, style)
-	var edge: Color = MiniGameStyle.readable_on(colour, style.surface, UITheme.MIN_UI_CONTRAST)
+	var edge: Color = JourneyStyle.readable_on(colour, style.surface, UITheme.MIN_UI_CONTRAST)
 	button.text = button.text.to_upper()
 	button.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
 	button.add_theme_color_override(
-		"font_color", MiniGameStyle.readable_on(colour, resting, UITheme.MIN_TEXT_CONTRAST)
+		"font_color", JourneyStyle.readable_on(colour, resting, UITheme.MIN_TEXT_CONTRAST)
 	)
 	button.add_theme_color_override(
-		"font_hover_color",
-		MiniGameStyle.readable_on(style.text, hovered, UITheme.MIN_TEXT_CONTRAST)
+		"font_hover_color", JourneyStyle.readable_on(style.text, hovered, UITheme.MIN_TEXT_CONTRAST)
 	)
 	button.add_theme_color_override("font_pressed_color", UITheme.text_on(colour))
 	button.add_theme_stylebox_override("normal", button_box(edge, resting, style))
@@ -230,9 +228,9 @@ static func style_button(button: Button, colour: Color, style: MiniGameStyle) ->
 
 
 # style_button for a button that may be disabled: it then sits quiet on the style's deep surface, still readable.
-static func style_disableable_button(button: Button, colour: Color, style: MiniGameStyle) -> void:
+static func style_disableable_button(button: Button, colour: Color, style: JourneyStyle) -> void:
 	style_button(button, colour, style)
-	var quiet: Color = MiniGameStyle.readable_on(
+	var quiet: Color = JourneyStyle.readable_on(
 		style.text_dim, style.surface_deep, UITheme.MIN_TEXT_CONTRAST
 	)
 	button.add_theme_color_override("font_disabled_color", quiet)
@@ -242,31 +240,31 @@ static func style_disableable_button(button: Button, colour: Color, style: MiniG
 
 
 # Gives `box` the corners a button has under `style`'s frame: cut, square, soft, or left as they were.
-static func give_button_corners(box: StyleBoxFlat, style: MiniGameStyle) -> void:
+static func give_button_corners(box: StyleBoxFlat, style: JourneyStyle) -> void:
 	match style.frame:
-		MiniGameStyle.FRAME_NOTCHED:
+		JourneyStyle.FRAME_NOTCHED:
 			box.set_corner_radius_all(BUTTON_NOTCH_SIZE)
 			box.corner_detail = NOTCH_CORNER_DETAIL
-		MiniGameStyle.FRAME_BRACKETS, MiniGameStyle.FRAME_ORNATE:
+		JourneyStyle.FRAME_BRACKETS, JourneyStyle.FRAME_ORNATE:
 			box.set_corner_radius_all(0)
-		MiniGameStyle.FRAME_ROUNDED:
+		JourneyStyle.FRAME_ROUNDED:
 			box.set_corner_radius_all(BUTTON_ROUNDED_RADIUS)
 
 
 # What a button in `colour` is filled with while the pointer is over it.
-static func button_hover_fill(colour: Color, style: MiniGameStyle) -> Color:
+static func button_hover_fill(colour: Color, style: JourneyStyle) -> Color:
 	var tint: Color = Color(colour.r, colour.g, colour.b, 1.0)
 	return style.surface_deep.lerp(tint, BUTTON_HOVER_TINT)
 
 
 # One state of a button: the app's own button box, with the corners of the style's frame and, under the glowing
 # material, a soft glow in the edge's colour.
-static func button_box(edge: Color, fill: Color, style: MiniGameStyle) -> StyleBoxFlat:
+static func button_box(edge: Color, fill: Color, style: JourneyStyle) -> StyleBoxFlat:
 	var box: StyleBoxFlat = UITheme.make_btn_style(edge, fill)
-	if style.frame == MiniGameStyle.FRAME_THIN:
+	if style.frame == JourneyStyle.FRAME_THIN:
 		box.set_border_width_all(THIN_BORDER_WIDTH)
 	give_button_corners(box, style)
-	if style.material == MiniGameStyle.MATERIAL_GLOWING:
+	if style.material == JourneyStyle.MATERIAL_GLOWING:
 		box.shadow_color = Color(edge, BUTTON_GLOW_ALPHA)
 		box.shadow_size = BUTTON_GLOW_SIZE
 	return box

@@ -1826,11 +1826,11 @@ func _make_arrange_button(node: Dictionary, elements_source: Callable) -> Contro
 # The style the arrangement editor draws `node`'s boxes in: the look of the place the node is in, or the journey's,
 # as the builder holds them now; null when that brings no look of its own. A player's JOURNEY STYLES switch has no
 # say here: this is the creator's view.
-func _arrangement_style(node: Dictionary) -> MiniGameStyle:
-	var stored: Dictionary = JourneyStyle.at_place(
+func _arrangement_style(node: Dictionary) -> JourneyStyle:
+	var stored: Dictionary = StyleInEffect.at_place(
 		_owner.journey_style_in_effect(), _owner._journey_settings, node, true
 	)
-	return JourneyStyle.for_screen(stored)
+	return StyleInEffect.for_screen(stored)
 
 
 func _builder_background_view(node: Dictionary) -> Dictionary:

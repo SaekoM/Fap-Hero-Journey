@@ -649,8 +649,8 @@ static func parse_graph_for_editor(path: String, folder: String) -> Dictionary:
 # in Phase 3, at which point those consumers stop reading the nested arrays.
 # The journey's style with its files resolved (relative saved path → absolute), so they can be loaded directly.
 static func _journey_style_resolved(data: Dictionary, base: String) -> Dictionary:
-	return MiniGameStyle.with_file_paths(
-		MiniGameStyle.stored_in(data),
+	return JourneyStyle.with_file_paths(
+		JourneyStyle.stored_in(data),
 		func(path: String) -> String: return _resolved_media(path, base)
 	)
 
