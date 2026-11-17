@@ -1,7 +1,7 @@
 class_name JourneyStylePicker
 extends VBoxContainer
 
-# Picks a style (JourneyStyle): a preset, or CUSTOM with each of its five parts, beside a live sample of what it
+# Picks a style (JourneyStyle): a preset, or CUSTOM with each of its six parts, beside a live sample of what it
 # gives. A custom style's palette may be four colours of the author's own. The same picker sets a journey's style
 # and a place's look.
 #
@@ -122,7 +122,7 @@ static func option_of(stored: Dictionary, has_inherit: bool) -> String:
 	return str(style["preset"])
 
 
-# What a choice stores. `parts` are the five parts a custom style starts from: those of what was showing.
+# What a choice stores. `parts` are the six parts a custom style starts from: those of what was showing.
 static func style_for_option(option: String, has_inherit: bool, parts: Dictionary) -> Dictionary:
 	if option == OPTION_INHERIT:
 		return {}
@@ -192,7 +192,7 @@ func _build_own_colours() -> void:
 	_own_colours_box = VBoxContainer.new()
 	_own_colours_box.add_theme_constant_override("separation", 4)
 	_parts_box.add_child(_own_colours_box)
-	# Under the palette's picker, which is the first of the five.
+	# Under the palette's picker, which is the first of the parts.
 	_parts_box.move_child(_own_colours_box, 2)
 	for role: String in JourneyStyle.OWN_COLOUR_ROLES:
 		var row: HBoxContainer = HBoxContainer.new()

@@ -1,8 +1,9 @@
 class_name JourneyStyle
 extends RefCounted
 
-# How a journey looks and sounds: five independent parts (palette, material, panel frame, particles and sound set).
-# A journey picks one style, a rendition may have its own, and a place may have a look of its own. A preset names all five
+# How a journey looks and sounds: six independent parts (PARTS: palette, material, panel frame, particles, sound set
+# and transition).
+# A journey picks one style, a rendition may have its own, and a place may have a look of its own. A preset names all six
 # parts; CUSTOM lets the author pick each, and its palette may be four colours of the author's own.
 # MINIGAMES_DESIGN.md → "Journey style".
 #
@@ -701,7 +702,7 @@ var own_sound_paths: Dictionary = {}  # slot -> path
 var own_sound_levels: Dictionary = {}  # slot -> percent, for the slots whose level isn't as recorded
 
 
-# A stored style made safe to use: {} when `raw` names no style, otherwise its preset, plus all five parts for a
+# A stored style made safe to use: {} when `raw` names no style, otherwise its preset, plus all six parts for a
 # custom one, and its four colours when its palette is the author's own. An unknown preset is no style, and a
 # custom style's unknown part falls back to the app's own.
 static func normalize(raw: Variant) -> Dictionary:
@@ -863,7 +864,7 @@ static func part_choice_name(part: String, choice: String) -> String:
 	return str((PART_CHOICE_NAMES[part] as Dictionary).get(choice, choice))
 
 
-# The five parts a stored style comes to; the app's own for {}. With the author's own palette, their four colours
+# The six parts a stored style comes to; the app's own for {}. With the author's own palette, their four colours
 # come too.
 static func parts_of(style: Dictionary) -> Dictionary:
 	var normal: Dictionary = normalize(style)

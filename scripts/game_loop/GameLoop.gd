@@ -147,6 +147,9 @@ var _shared_display_styled_for: int = 0
 # The stored style in effect at the node the journey is on: its place's look where it has one, else its part's.
 # The cover between nodes closes in the style of the node being left and opens in the style of the one arrived at.
 var _style_at_this_node: Dictionary = {}
+# The data of the node that style was worked out from ({} for a round, which is in its part's style), kept so the
+# style can be worked out again if the player turns JOURNEY STYLES on or off while the node is still up.
+var _node_data_at_this_node: Dictionary = {}
 # The cover between nodes and the clip's picture and sound under it: the one thing that moves any of the three.
 var _node_transition: NodeTransition = null
 var _map_layer: CanvasLayer = null
@@ -719,6 +722,7 @@ func _load_current_item() -> void:
 	_take_the_style_of_this_nodes_part()
 	# A round is in its part's style. A node with a screen of its own says so as it opens (_styled_for).
 	_style_at_this_node = StyleInEffect.in_effect()
+	_node_data_at_this_node = {}
 	# Cleared on the FIRST item after a resume (whatever its type), so it only ever affects the
 	# node the save landed on — a checkpoint there is skipped; later checkpoints show normally.
 	var just_resumed: bool = _resumed_from_save
@@ -1762,6 +1766,7 @@ func _style_finish_button(button: Button, on_the_hud_bar: bool) -> void:
 # The stored style of the node with `node_data`, for its screen to draw in: its place's look, else its part's.
 # Remembered as the style at this node, which is what the cover between nodes is coloured by.
 func _styled_for(node_data: Dictionary) -> Dictionary:
+	_node_data_at_this_node = node_data
 	_style_at_this_node = StyleInEffect.in_effect_at(node_data)
 	return _style_at_this_node
 
@@ -1777,6 +1782,21 @@ func _colour_the_cover() -> void:
 # that isn't opened fresh at each node: the HUD bar, the sounds, the beat bar and the map.
 func _take_the_style_of_this_nodes_part() -> void:
 	StyleInEffect.arrive_at(GameState.CurrentNodeId())
+	_restyle_the_shared_display_if_its_style_changed()
+
+
+# The player may have turned JOURNEY STYLES on or off in Options. Everything that isn't opened fresh at each node
+# follows at once, and so does the cover between nodes, where they used to wait for the next node and leave the
+# rest of this one half in each look. A storyboard, fork or shop already open keeps the look it was built in.
+func _follow_the_players_style_choice() -> void:
+	_style_at_this_node = StyleInEffect.in_effect_at(_node_data_at_this_node)
+	_restyle_the_shared_display_if_its_style_changed()
+
+
+# Restyles the HUD bar, the sounds, the beat bar and the map when the style in effect is no longer the one they
+# were last styled for: play has crossed into a part with another style, or the player has changed their mind
+# about journey styles.
+func _restyle_the_shared_display_if_its_style_changed() -> void:
 	var style_now: int = StyleInEffect.in_effect().hash()
 	if style_now == _shared_display_styled_for:
 		return
@@ -4367,6 +4387,10 @@ func _on_options_closed() -> void:
 	# Beat-bar visibility setting may have toggled — create or destroy the bar
 	# to match the new state without requiring the user to exit the journey.
 	_refresh_beat_bar_visibility()
+	# JOURNEY STYLES may have been turned on or off in Options. Not while the journey itself is closing, which
+	# also takes the Options overlay with it: there is nothing left to restyle then.
+	if not is_queued_for_deletion():
+		_follow_the_players_style_choice()
 	# Stroke range / delay may have changed in Options — re-sync the Quick Settings drawer if open.
 	if is_instance_valid(_session_panel):
 		_session_panel.resync()

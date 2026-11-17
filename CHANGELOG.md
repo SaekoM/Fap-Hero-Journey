@@ -84,6 +84,8 @@
   **Frosted**; new panel frames **Bevelled**, **Stitched**, **Riveted**, **Chamfered**, **Banner** and **Pill**;
   and new particles **Snow**, **Rain**, **Confetti**, **Stars**, **Smoke**, **Feathers**, **Fireflies** and
   **Lightning**. The nine presets there were already are unchanged.
+- **Turning JOURNEY STYLES on or off mid-journey takes effect at once.** The bar, the journey's sounds, the beat
+  bar, the map and the transition used to keep the old look until the next node.
 - **Transitions have a sound.** Every kind but Fade makes one as the screen closes and a softer one as it opens,
   in the style's **SOUNDS** voice, under the game-sounds switch and volume. A ninth slot in **YOUR OWN SOUNDS**,
   **TRANSITION**, replaces it with a recording of yours, which is also heard under a Fade. A journey with no style
