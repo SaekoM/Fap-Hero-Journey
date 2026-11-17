@@ -60,7 +60,7 @@ func _ready() -> void:
 	UISound.game_complete()
 	_look = StyleInEffect.for_shared_display()
 	# The run's scene has gone and taken the journey's own sounds with it; the end screen is still the journey's.
-	UISound.use_journey_sounds(_look.own_sound_paths)
+	UISound.use_journey_sounds(_look.own_sound_paths, _look.own_sound_levels)
 	_apply_layout()
 	_apply_theme()
 	_build_confetti()

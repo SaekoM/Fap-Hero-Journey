@@ -1,8 +1,8 @@
 class_name NodeTransition
 extends Node
 
-# The move from one node of a journey to the next, as one thing: the cover that closes and opens over the screen,
-# and the picture and the sound of the clip under it. MINIGAMES_DESIGN.md → "Transitions between nodes".
+# The move from one node of a journey to the next, as one thing: the cover that closes and opens over the screen
+# with the sound it makes, and the picture and the sound of the clip under it. MINIGAMES_DESIGN.md → "Transitions between nodes".
 #
 # The game loop says what should happen (close, open, a round's tail, a dip for a skip); this decides how the
 # three move, and it is the only thing that moves them. Each has somewhere it is heading and is walked there a
@@ -82,6 +82,8 @@ func dress(look: JourneyStyle) -> void:
 	_look = look
 	TransitionStyle.dress(_cover, look)
 	_show_the_cover()
+	# So the cover's sound is ready in this style's voice by the time it moves.
+	UISound.prepare_voice(look.sounds)
 
 
 func is_shut() -> bool:
@@ -110,6 +112,9 @@ func close() -> void:
 
 
 func start_closing() -> void:
+	# A cover that is already shut has nothing to close, and makes no sound of closing.
+	if not is_shut():
+		TransitionStyle.play_sound(_look, false)
 	_cover.mouse_filter = Control.MOUSE_FILTER_STOP
 	_cover_is_opening = false
 	_cover_target = 1.0
@@ -133,6 +138,8 @@ func start_opening(onto_a_playing_clip: bool) -> void:
 	if onto_a_playing_clip:
 		_take_the_clip_over()
 		_bring_the_clip_up(keeps_the_picture_lit())
+	if _cover_amount > 0.0:
+		TransitionStyle.play_sound(_look, true)
 	_cover_is_opening = true
 	_cover_target = 0.0
 

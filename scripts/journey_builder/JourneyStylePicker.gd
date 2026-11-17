@@ -30,7 +30,7 @@ const PART_TIPS: Dictionary = {
 	JourneyStyle.PART_SOUNDS:
 	"The voice of the game's built-in sounds. Recordings, like the lock's latch, stay as they are.",
 	JourneyStyle.PART_TRANSITION:
-	"How the screen closes and opens between two nodes: a fade, a wipe across, an iris to the centre, or a dissolve. It always takes the same time.",
+	"How the screen closes and opens between two nodes: a fade, or one of the kinds that move across the screen, close on its centre or break it up. Every kind but Fade makes a sound in the style's SOUNDS voice. It always takes the same time.",
 }
 # The four colours of a palette of the author's own, and what each one colours.
 const OWN_COLOUR_LABELS: Dictionary = {

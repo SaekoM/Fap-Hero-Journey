@@ -510,3 +510,70 @@ func test_parts_stack_and_each_keeps_its_own() -> void:
 	)
 	assert_dict(part_styles["d"]).is_equal(plain)
 	assert_bool(part_styles.has("a")).is_false()
+
+
+# ── The presets added later ──────────────────────────────────────────────────
+
+const NEWER_PRESETS: Array[String] = [
+	JourneyStyle.PRESET_NOIR,
+	JourneyStyle.PRESET_VAPORWAVE,
+	JourneyStyle.PRESET_TAVERN,
+	JourneyStyle.PRESET_CONSOLE,
+	JourneyStyle.PRESET_PASTEL,
+	JourneyStyle.PRESET_ROYAL,
+	JourneyStyle.PRESET_OCEAN,
+	JourneyStyle.PRESET_WINTER,
+]
+
+
+func test_every_preset_has_a_name_a_palette_and_its_parts() -> void:
+	for preset: String in JourneyStyle.PRESETS:
+		assert_bool(JourneyStyle.PRESET_NAMES.has(preset)).is_true()
+		assert_bool(JourneyStyle.PALETTES.has(preset)).is_true()
+		assert_bool(JourneyStyle.PRESET_PARTS.has(preset)).is_true()
+		assert_str(str(JourneyStyle.PRESET_PARTS[preset][JourneyStyle.PART_PALETTE])).is_equal(
+			preset
+		)
+
+
+# A preset that fell through to the app's own colours would look like no style at all.
+func test_every_newer_preset_has_colours_of_its_own() -> void:
+	var apps_own: Dictionary = JourneyStyle.palette_colours(JourneyStyle.PRESET_APP)
+	var surfaces_seen: Dictionary = {}
+	for preset: String in NEWER_PRESETS:
+		var colours: Dictionary = JourneyStyle.palette_colours(preset)
+		assert_bool((colours["surface"] as Color).is_equal_approx(apps_own["surface"])).is_false()
+		var surface: String = (colours["surface"] as Color).to_html(false)
+		assert_bool(surfaces_seen.has(surface)).is_false()
+		surfaces_seen[surface] = true
+
+
+# Between them the newer presets show every material, frame and kind of particle that came with them.
+func test_the_newer_presets_show_every_part_that_came_with_them() -> void:
+	var used: Dictionary = {}
+	for preset: String in NEWER_PRESETS:
+		for part: String in JourneyStyle.PARTS:
+			used[str(JourneyStyle.PRESET_PARTS[preset][part])] = true
+	for choice: String in [
+		JourneyStyle.MATERIAL_BRUSHED,
+		JourneyStyle.MATERIAL_HATCHED,
+		JourneyStyle.MATERIAL_HALFTONE,
+		JourneyStyle.MATERIAL_OUTLINE,
+		JourneyStyle.MATERIAL_BANDED,
+		JourneyStyle.MATERIAL_FROSTED,
+		JourneyStyle.FRAME_BEVELLED,
+		JourneyStyle.FRAME_STITCHED,
+		JourneyStyle.FRAME_RIVETED,
+		JourneyStyle.FRAME_CHAMFERED,
+		JourneyStyle.FRAME_BANNER,
+		JourneyStyle.FRAME_PILL,
+		JourneyStyle.PARTICLES_SNOW,
+		JourneyStyle.PARTICLES_RAIN,
+		JourneyStyle.PARTICLES_CONFETTI,
+		JourneyStyle.PARTICLES_STARS,
+		JourneyStyle.PARTICLES_SMOKE,
+		JourneyStyle.PARTICLES_FEATHERS,
+		JourneyStyle.PARTICLES_FIREFLIES,
+		JourneyStyle.PARTICLES_LIGHTNING,
+	]:
+		assert_bool(used.has(choice)).is_true()

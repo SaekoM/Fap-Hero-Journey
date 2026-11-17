@@ -87,8 +87,10 @@ func test_brackets_sit_in_the_corners_and_point_inwards() -> void:
 # ── Text and marks on the surface ────────────────────────────────────────────
 
 
-func test_only_paper_and_girly_have_a_light_surface() -> void:
-	var light: Array[String] = [JourneyStyle.PRESET_PAPER, JourneyStyle.PRESET_GIRLY]
+func test_only_paper_girly_and_pastel_have_a_light_surface() -> void:
+	var light: Array[String] = [
+		JourneyStyle.PRESET_PAPER, JourneyStyle.PRESET_GIRLY, JourneyStyle.PRESET_PASTEL
+	]
 	for preset: String in JourneyStyle.PRESETS:
 		assert_bool(_style_of(preset).is_light()).is_equal(preset in light)
 
@@ -318,3 +320,207 @@ func test_a_rounded_frame_has_the_softest_corners_on_its_panel_and_buttons() -> 
 	assert_bool(StylePanel.has_drawn_frame(JourneyStyle.FRAME_ROUNDED)).is_false()
 	var button: StyleBoxFlat = StylePanel.button_box(Color.WHITE, Color.BLACK, rounded)
 	assert_int(button.corner_radius_top_left).is_equal(StylePanel.BUTTON_ROUNDED_RADIUS)
+
+
+# ── The frames added later ───────────────────────────────────────────────────
+
+
+func test_every_frame_that_draws_over_its_box_says_so() -> void:
+	for frame: String in [
+		JourneyStyle.FRAME_BEVELLED, JourneyStyle.FRAME_STITCHED, JourneyStyle.FRAME_RIVETED
+	]:
+		assert_bool(StylePanel.has_drawn_frame(frame)).is_true()
+	for frame: String in [
+		JourneyStyle.FRAME_CHAMFERED, JourneyStyle.FRAME_BANNER, JourneyStyle.FRAME_PILL
+	]:
+		assert_bool(StylePanel.has_drawn_frame(frame)).is_false()
+
+
+func test_a_chamfered_frame_cuts_two_opposite_corners() -> void:
+	var chamfered: JourneyStyle = _custom_frame(JourneyStyle.FRAME_CHAMFERED)
+	var box: StyleBoxFlat = StylePanel.stylebox(chamfered)
+	assert_int(box.corner_radius_top_left).is_equal(StylePanel.CHAMFER_SIZE)
+	assert_int(box.corner_radius_bottom_right).is_equal(StylePanel.CHAMFER_SIZE)
+	assert_int(box.corner_radius_top_right).is_equal(0)
+	assert_int(box.corner_radius_bottom_left).is_equal(0)
+	assert_int(box.corner_detail).is_equal(1)
+	var button: StyleBoxFlat = StylePanel.button_box(Color.WHITE, Color.BLACK, chamfered)
+	assert_int(button.corner_radius_top_left).is_equal(StylePanel.BUTTON_CHAMFER_SIZE)
+	assert_int(button.corner_radius_top_right).is_equal(0)
+
+
+func test_a_banner_frame_has_a_heavy_bar_along_its_top_only() -> void:
+	var box: StyleBoxFlat = StylePanel.stylebox(_custom_frame(JourneyStyle.FRAME_BANNER))
+	assert_int(box.border_width_top).is_equal(StylePanel.BANNER_BAR_WIDTH)
+	assert_int(box.border_width_left).is_equal(StylePanel.BORDER_WIDTH)
+	assert_int(box.border_width_bottom).is_equal(StylePanel.BORDER_WIDTH)
+	assert_int(box.corner_radius_top_left).is_equal(0)
+
+
+func test_a_pill_frame_is_rounder_than_a_rounded_one() -> void:
+	var pill: JourneyStyle = _custom_frame(JourneyStyle.FRAME_PILL)
+	(
+		assert_bool(StylePanel.stylebox(pill).corner_radius_top_left > StylePanel.ROUNDED_RADIUS)
+		. is_true()
+	)
+	var button: StyleBoxFlat = StylePanel.button_box(Color.WHITE, Color.BLACK, pill)
+	assert_bool(button.corner_radius_top_left > StylePanel.BUTTON_ROUNDED_RADIUS).is_true()
+
+
+# What a frame draws over its box stays in the room the panel's content leaves at its edge.
+func test_stitches_and_rivets_stay_in_the_margin() -> void:
+	var panel_size: Vector2 = Vector2(400.0, 300.0)
+	var marks: PackedVector2Array = StylePanel.rivet_centres(panel_size)
+	assert_int(marks.size()).is_equal(4)
+	var sides: Array[PackedVector2Array] = StylePanel.inner_sides(
+		panel_size, StylePanel.STITCH_INSET
+	)
+	assert_int(sides.size()).is_equal(4)
+	for side: PackedVector2Array in sides:
+		marks.append_array(side)
+	for mark: Vector2 in marks:
+		assert_bool(Rect2(Vector2.ZERO, panel_size).has_point(mark)).is_true()
+		var from_edge: float = minf(
+			minf(mark.x, panel_size.x - mark.x), minf(mark.y, panel_size.y - mark.y)
+		)
+		assert_bool(from_edge < StylePanel.CONTENT_MARGIN).is_true()
+
+
+# The four sides go round the panel in order, each starting where the last one ended.
+func test_inner_sides_join_up_all_the_way_round() -> void:
+	var sides: Array[PackedVector2Array] = StylePanel.inner_sides(Vector2(200.0, 100.0), 10.0)
+	for side: int in sides.size():
+		var next_side: PackedVector2Array = sides[(side + 1) % sides.size()]
+		assert_bool(sides[side][1].is_equal_approx(next_side[0])).is_true()
+	assert_bool(sides[0][0].is_equal_approx(Vector2(10.0, 10.0))).is_true()
+	assert_bool(sides[0][1].is_equal_approx(Vector2(190.0, 10.0))).is_true()
+
+
+# A picture keeps clear of a frame's widest border and its largest corner, wherever on the panel those are.
+func test_a_picture_clears_a_frames_heaviest_side_and_corner() -> void:
+	var panel_size: Vector2 = Vector2(400.0, 300.0)
+	var under_a_banner: Rect2 = StylePanel.picture_area(
+		panel_size, _custom_frame(JourneyStyle.FRAME_BANNER)
+	)
+	assert_bool(under_a_banner.position.y >= StylePanel.BANNER_BAR_WIDTH).is_true()
+	var chamfered: Rect2 = StylePanel.picture_area(
+		panel_size, _custom_frame(JourneyStyle.FRAME_CHAMFERED)
+	)
+	assert_bool(chamfered.position.x > StylePanel.BORDER_WIDTH).is_true()
+
+
+# ── The materials added later ────────────────────────────────────────────────
+
+
+func _custom_material(material: String) -> JourneyStyle:
+	return JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_CUSTOM, "material": material}, {}, UITheme.COLOUR_MODE_OFF
+	)
+
+
+class DrawnInEveryMaterial:
+	extends Control
+
+	var styles: Array[JourneyStyle] = []
+
+	func _draw() -> void:
+		for style: JourneyStyle in styles:
+			var track: Rect2 = Rect2(10.0, 10.0, 180.0, 24.0)
+			MiniGameDraw.well(self, track, style)
+			MiniGameDraw.slab(self, Rect2(10.0, 10.0, 90.0, 24.0), style.accent, style)
+			MiniGameDraw.well_edge(self, track, style)
+			MiniGameDraw.disc(self, Vector2(60.0, 80.0), 18.0, style.glow, style)
+			MiniGameDraw.ring_segment(
+				self, Vector2(140.0, 80.0), 26.0, 14.0, 0.3, 4.1, style.accent, style
+			)
+
+
+# Every material draws every shape without an error: how each looks can only be judged by eye.
+func test_every_material_draws_every_shape() -> void:
+	var canvas: DrawnInEveryMaterial = auto_free(DrawnInEveryMaterial.new())
+	canvas.size = Vector2(200.0, 120.0)
+	for material: String in JourneyStyle.MATERIALS:
+		canvas.styles.append(_custom_material(material))
+	add_child(canvas)
+	canvas.queue_redraw()
+	await await_idle_frame()
+	await await_idle_frame()
+	assert_int(canvas.styles.size()).is_equal(JourneyStyle.MATERIALS.size())
+
+
+func test_brushing_and_hatching_stay_on_a_disc() -> void:
+	var centre: Vector2 = Vector2(50.0, 40.0)
+	var radius: float = 20.0
+	var lines: Array[PackedVector2Array] = MiniGameDraw.disc_chords(
+		centre, radius, MiniGameDraw.BRUSH_GAP
+	)
+	lines.append_array(MiniGameDraw.disc_hatches(centre, radius, MiniGameDraw.HATCH_GAP))
+	assert_bool(lines.size() > 10).is_true()
+	for line: PackedVector2Array in lines:
+		for end: Vector2 in line:
+			assert_float(end.distance_to(centre)).is_equal_approx(radius, 0.01)
+
+
+func test_hatching_stays_on_a_slab() -> void:
+	var slab: Rect2 = Rect2(30.0, 20.0, 120.0, 18.0)
+	var hatches: Array[PackedVector2Array] = MiniGameDraw.rect_hatches(slab, MiniGameDraw.HATCH_GAP)
+	assert_bool(hatches.size() > 10).is_true()
+	for hatch: PackedVector2Array in hatches:
+		for end: Vector2 in hatch:
+			assert_bool(slab.grow(0.01).has_point(end)).is_true()
+		# Every stroke slants the same way: up and to the right.
+		assert_bool(hatch[1].x > hatch[0].x and hatch[1].y < hatch[0].y).is_true()
+
+
+func test_halftone_dots_stay_put_and_stay_on_their_shape() -> void:
+	var small: Rect2 = Rect2(16.0, 16.0, 40.0, 40.0)
+	var grown: Rect2 = Rect2(16.0, 16.0, 120.0, 40.0)
+	var before: PackedVector2Array = MiniGameDraw.halftone_points(small)
+	var after: PackedVector2Array = MiniGameDraw.halftone_points(grown)
+	assert_bool(before.size() > 0 and after.size() > before.size()).is_true()
+	# A dot that is clear of the growing edge is where it was.
+	for dot: Vector2 in before:
+		assert_bool(small.has_point(dot)).is_true()
+		if dot.x < small.end.x - MiniGameDraw.HALFTONE_CELL:
+			assert_bool(after.has(dot)).is_true()
+	var centre: Vector2 = Vector2(80.0, 80.0)
+	var around: Rect2 = Rect2(centre - Vector2(40.0, 40.0), Vector2(80.0, 80.0))
+	var on_ring: PackedVector2Array = MiniGameDraw.points_on_ring(
+		MiniGameDraw.halftone_points(around), centre, 20.0, 40.0, 0.0, PI / 2.0
+	)
+	assert_bool(on_ring.size() > 0).is_true()
+	for dot: Vector2 in on_ring:
+		var out_from_centre: float = dot.distance_to(centre)
+		assert_bool(out_from_centre >= 20.0 and out_from_centre <= 40.0).is_true()
+		# The first quarter turn from the right is down and to the right on a canvas.
+		assert_bool(dot.x >= centre.x and dot.y >= centre.y).is_true()
+
+
+func test_bands_and_hatch_marks_round_a_ring_stay_inside_its_arc() -> void:
+	var from: float = 0.37
+	var to: float = 2.9
+	var slices: PackedVector2Array = MiniGameDraw.ring_band_slices(from, to)
+	assert_bool(slices.size() > 3).is_true()
+	# A slice's ends are kept at half the precision the arc's are given at, so they can sit a hair outside it.
+	var hair: float = 0.00001
+	for slice: Vector2 in slices:
+		assert_bool(slice.x >= from - hair and slice.y <= to + hair).is_true()
+		assert_bool(slice.y > slice.x).is_true()
+	var angles: PackedFloat32Array = MiniGameDraw.angles_between(from, to, MiniGameDraw.HATCH_ANGLE)
+	assert_bool(angles.size() > 10).is_true()
+	for angle: float in angles:
+		assert_bool(angle >= from - hair and angle < to + hair).is_true()
+	# A longer arc keeps every mark the shorter one had.
+	var longer: PackedFloat32Array = MiniGameDraw.angles_between(
+		from, to + 1.0, MiniGameDraw.HATCH_ANGLE
+	)
+	for index: int in angles.size():
+		assert_float(longer[index]).is_equal_approx(angles[index], 0.0001)
+
+
+func test_a_discs_bands_stay_inside_it() -> void:
+	var radii: PackedFloat32Array = MiniGameDraw.disc_band_radii(30.0)
+	assert_bool(radii.size() >= 2).is_true()
+	for band_radius: float in radii:
+		assert_bool(band_radius > 0.0).is_true()
+		assert_bool(band_radius + MiniGameDraw.BAND_WIDTH / 4.0 <= 30.0).is_true()

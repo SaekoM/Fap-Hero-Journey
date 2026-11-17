@@ -43,6 +43,8 @@ var _game_sound_set: String = SOUND_SET_APP
 # The recordings a journey's style plays in place of the app's sounds, by slot (use_journey_sounds). Empty
 # outside a journey, and for a journey that brings none.
 var _journey_sounds: Dictionary = {}
+# How much louder or quieter than recorded each of those plays, in decibels, by slot: the level its author set.
+var _journey_sound_trims_db: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_player: int = 0
 
@@ -93,7 +95,30 @@ const GAME_BLIPS: Dictionary = {
 	"gauge_shield_block": [[1760.0, 1318.5, 1046.5], 0.4, 0.3, "square"],
 	# Echo. One short note, so a rhythm's beats stay apart even at its quickest.
 	"echo_beat": [[659.3], 0.09, 0.42, "sine"],
+	# The cover between two nodes (TransitionStyle.SOUND_OF_KIND), named by what the cover does: one sound as it
+	# closes and a softer one, its notes the other way round, as it opens.
+	"transition_sweep": [[700.0, 2600.0, 5200.0], 0.42, 0.34, "noise"],
+	"transition_sweep_open": [[5200.0, 2600.0, 700.0], 0.42, 0.2, "noise"],
+	"transition_swell": [[330.0, 220.0, 165.0, 110.0], 0.44, 0.2, "sine"],
+	"transition_swell_open": [[110.0, 165.0, 220.0, 330.0], 0.44, 0.12, "sine"],
+	"transition_grain": [[6000.0, 4200.0, 2800.0], 0.44, 0.27, "noise"],
+	"transition_grain_open": [[2800.0, 4200.0, 6000.0], 0.44, 0.16, "noise"],
+	"transition_drip": [[880.0, 660.0, 494.0, 330.0], 0.44, 0.17, "sine"],
+	"transition_drip_open": [[330.0, 494.0, 660.0, 880.0], 0.44, 0.11, "sine"],
+	"transition_crackle": [[7000.0, 2600.0, 6000.0, 2200.0, 4800.0, 1800.0], 0.46, 0.37, "noise"],
+	"transition_crackle_open":
+	[[1800.0, 4800.0, 2200.0, 6000.0, 2600.0, 7000.0], 0.46, 0.22, "noise"],
+	"transition_glitch": [[220.0, 880.0, 110.0, 1760.0, 440.0], 0.3, 0.13, "square"],
+	"transition_glitch_open": [[440.0, 1760.0, 110.0, 880.0, 220.0], 0.3, 0.08, "square"],
 }
+
+# A transition's sounds are named TRANSITION_SOUND + what the cover does (+ TRANSITION_OPENING as it opens). The
+# silent one has no sound of the app's: only a journey's own TRANSITION recording is heard for it.
+const TRANSITION_SOUND: String = "transition_"
+const TRANSITION_OPENING: String = "_open"
+const TRANSITION_SILENT: String = "silent"
+# How much quieter a journey's own recording is played as the cover opens than as it closes.
+const TRANSITION_OPENING_OWN_DB: float = -8.0
 
 # The voices a mini-game's style can give those sounds (JourneyStyle.SOUND_SETS). Each changes how a sound is made,
 # never what it says: a caller's pitch still applies on top, so a dial tick still rises as the dial warms.
@@ -120,6 +145,20 @@ const JOURNEY_SOUND_SLOTS: Dictionary = {
 	"dial_wrong": JourneyStyle.SOUND_LOSE,
 	"dial_tick": JourneyStyle.SOUND_TICK,
 	"wheel_tick": JourneyStyle.SOUND_TICK,
+	"transition_sweep": JourneyStyle.SOUND_TRANSITION,
+	"transition_sweep_open": JourneyStyle.SOUND_TRANSITION,
+	"transition_swell": JourneyStyle.SOUND_TRANSITION,
+	"transition_swell_open": JourneyStyle.SOUND_TRANSITION,
+	"transition_grain": JourneyStyle.SOUND_TRANSITION,
+	"transition_grain_open": JourneyStyle.SOUND_TRANSITION,
+	"transition_drip": JourneyStyle.SOUND_TRANSITION,
+	"transition_drip_open": JourneyStyle.SOUND_TRANSITION,
+	"transition_crackle": JourneyStyle.SOUND_TRANSITION,
+	"transition_crackle_open": JourneyStyle.SOUND_TRANSITION,
+	"transition_glitch": JourneyStyle.SOUND_TRANSITION,
+	"transition_glitch_open": JourneyStyle.SOUND_TRANSITION,
+	"transition_silent": JourneyStyle.SOUND_TRANSITION,
+	"transition_silent_open": JourneyStyle.SOUND_TRANSITION,
 }
 const SOUND_SETS: Dictionary = {
 	"app": {"pitch": 1.0, "noise": 1.0, "length": 1.0, "loudness": 1.0, "voice": ""},
@@ -157,6 +196,20 @@ const GAME_SOUNDS: Array[String] = [
 	"stack_close_call",
 	"gauge_shield_block",
 	"echo_beat",
+	"transition_sweep",
+	"transition_sweep_open",
+	"transition_swell",
+	"transition_swell_open",
+	"transition_grain",
+	"transition_grain_open",
+	"transition_drip",
+	"transition_drip_open",
+	"transition_crackle",
+	"transition_crackle_open",
+	"transition_glitch",
+	"transition_glitch_open",
+	"transition_silent",
+	"transition_silent_open",
 ]
 
 
@@ -238,12 +291,18 @@ func error() -> void:
 # is well before a game's intro has been read.
 func use_game_sound_set(set_id: String) -> void:
 	_game_sound_set = set_id if SOUND_SETS.has(set_id) else SOUND_SET_APP
-	if _game_sound_set == SOUND_SET_APP:
+	prepare_voice(_game_sound_set)
+
+
+# Renders the voice `set_id` in the background if it has not been heard before, without making it the voice in
+# use. The app's own needs no rendering, and a voice that doesn't exist is the app's own.
+func prepare_voice(set_id: String) -> void:
+	if set_id == SOUND_SET_APP or not SOUND_SETS.has(set_id):
 		return
-	if _set_streams.has(_game_sound_set) or _sets_being_rendered.has(_game_sound_set):
+	if _set_streams.has(set_id) or _sets_being_rendered.has(set_id):
 		return
-	_sets_being_rendered[_game_sound_set] = true
-	WorkerThreadPool.add_task(_render_sound_set.bind(_game_sound_set))
+	_sets_being_rendered[set_id] = true
+	WorkerThreadPool.add_task(_render_sound_set.bind(set_id))
 
 
 func use_the_apps_own_game_sounds() -> void:
@@ -291,9 +350,10 @@ func _blip_from(recipe: Array) -> AudioStreamWAV:
 	return _make_blip(recipe[0], float(recipe[1]), float(recipe[2]), str(recipe[3]))
 
 
-# The stream for `kind` right now: the current voice's if it has one ready, otherwise the app's own.
-func _stream_for(kind: String) -> AudioStream:
-	var in_voice: Dictionary = _set_streams.get(_game_sound_set, {})
+# The stream for `kind` right now: the voice's if it has one ready, otherwise the app's own. `voice` is the voice
+# to play it in; "" is the one in use (use_game_sound_set).
+func _stream_for(kind: String, voice: String = "") -> AudioStream:
+	var in_voice: Dictionary = _set_streams.get(voice if voice != "" else _game_sound_set, {})
 	return in_voice.get(kind, _streams.get(kind))
 
 
@@ -416,22 +476,37 @@ func echo_beat(pitch: float) -> void:
 	_play_unjittered("echo_beat", pitch)
 
 
+# The cover between two nodes closing or, softer, opening (TransitionStyle.play_sound). `cover_sound` is what the
+# cover does (TransitionStyle.SOUNDS), or TRANSITION_SILENT for a cover with no sound of the app's. `voice` is the
+# voice of the style the cover is dressed in, which outside a mini-game is not the voice in use. A journey's own
+# TRANSITION recording stands in for any of them, played quieter as the cover opens.
+func transition(cover_sound: String, voice: String, opening: bool) -> void:
+	prepare_voice(voice)
+	var kind: String = TRANSITION_SOUND + cover_sound + (TRANSITION_OPENING if opening else "")
+	_start(kind, 1.0, voice, TRANSITION_OPENING_OWN_DB if opening else 0.0)
+
+
 # ── A journey's own sounds ───────────────────────────────────────────────────
 
 
 # Plays the journey's own recordings in place of the app's sounds, slot by slot (JourneyStyle.SOUND_SLOTS).
 # `paths` is {slot: file}; a slot with no file, or one that can't be read or runs too long, keeps the app's.
-func use_journey_sounds(paths: Dictionary) -> void:
+# `levels` is {slot: percent} for the recordings whose author set a level; the rest play as recorded.
+func use_journey_sounds(paths: Dictionary, levels: Dictionary = {}) -> void:
 	_journey_sounds = {}
+	_journey_sound_trims_db = {}
 	for slot: String in paths:
 		var recording: AudioStream = StyleFiles.sound(str(paths[slot]))
 		if recording != null and recording.get_length() <= JourneyStyle.LONGEST_OWN_SOUND_SECS:
 			_journey_sounds[slot] = recording
+			var level: int = int(levels.get(slot, JourneyStyle.DEFAULT_OWN_SOUND_LEVEL))
+			_journey_sound_trims_db[slot] = JourneyStyle.own_sound_level_db(level)
 
 
 # Goes back to the app's own sounds: on leaving a journey.
 func use_the_apps_own_sounds() -> void:
 	_journey_sounds = {}
+	_journey_sound_trims_db = {}
 
 
 # The journey's recording that stands in for the app's sound `kind`, or null when it has none.
@@ -447,12 +522,13 @@ func _play(kind: String) -> void:
 	_start(kind, PITCH_SCALE * randf_range(1.0 - PITCH_VARIATION, 1.0 + PITCH_VARIATION))
 
 
-# Plays `kind` at `pitch`, under the switch and volume of its category (game or UI).
-func _start(kind: String, pitch: float) -> void:
+# Plays `kind` at `pitch`, under the switch and volume of its category (game or UI). `voice` is the voice a game
+# sound is played in ("" is the one in use), and `own_trim_db` a trim for a journey's own recording of it.
+func _start(kind: String, pitch: float, voice: String = "", own_trim_db: float = 0.0) -> void:
 	var is_game: bool = kind in GAME_SOUNDS
 	if not (_game_enabled if is_game else _enabled):
 		return
-	var stream: AudioStream = _stream_for(kind) if is_game else _streams.get(kind)
+	var stream: AudioStream = _stream_for(kind, voice) if is_game else _streams.get(kind)
 	var own: AudioStream = journey_sound_for(kind)
 	if own != null:
 		# The harmony laid over a big win belongs to the app's sting, not to a recording.
@@ -464,8 +540,12 @@ func _start(kind: String, pitch: float) -> void:
 	var p: AudioStreamPlayer = _players[_next_player]
 	_next_player = (_next_player + 1) % _players.size()
 	p.stream = stream
-	# A recording is played as it was made; the app's own sounds each have a trim of their own.
-	var trim_db: float = 0.0 if own != null else float(GAIN_DB.get(kind, 0.0))
+	# The app's own sounds each have a trim of their own. A recording plays at the level its author set, which
+	# is as it was made unless they changed it.
+	var trim_db: float = float(GAIN_DB.get(kind, 0.0))
+	if own != null:
+		var slot: String = str(JOURNEY_SOUND_SLOTS.get(kind, ""))
+		trim_db = own_trim_db + float(_journey_sound_trims_db.get(slot, 0.0))
 	p.volume_db = (_game_volume_db if is_game else _volume_db) + trim_db
 	p.pitch_scale = pitch
 	p.play()

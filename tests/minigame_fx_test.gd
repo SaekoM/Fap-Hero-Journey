@@ -294,9 +294,16 @@ func _burst_of(kind: String) -> CPUParticles2D:
 	return host.get_child(0) as CPUParticles2D
 
 
-func test_petals_ash_and_hearts_curve_aside_as_they_fly() -> void:
+func test_the_kinds_that_drift_curve_aside_as_they_fly() -> void:
 	var swaying: Array[String] = [
-		JourneyStyle.PARTICLES_PETALS, JourneyStyle.PARTICLES_ASH, JourneyStyle.PARTICLES_HEARTS
+		JourneyStyle.PARTICLES_PETALS,
+		JourneyStyle.PARTICLES_ASH,
+		JourneyStyle.PARTICLES_HEARTS,
+		JourneyStyle.PARTICLES_SNOW,
+		JourneyStyle.PARTICLES_CONFETTI,
+		JourneyStyle.PARTICLES_SMOKE,
+		JourneyStyle.PARTICLES_FEATHERS,
+		JourneyStyle.PARTICLES_FIREFLIES,
 	]
 	for kind: String in JourneyStyle.PARTICLE_KINDS:
 		var burst: CPUParticles2D = _burst_of(kind)
@@ -374,3 +381,101 @@ func test_drips_are_the_accent_and_ash_the_colour_of_the_edges() -> void:
 	assert_bool(MiniGameFx.burst_colours(drips)[0].is_equal_approx(drips.accent)).is_true()
 	var ash: JourneyStyle = _particles(JourneyStyle.PARTICLES_ASH)
 	assert_bool(MiniGameFx.burst_colours(ash)[0].is_equal_approx(ash.edge_light)).is_true()
+
+
+# ── The particles added later ────────────────────────────────────────────────
+
+
+# Every shape that is drawn has something in it, and leaves some of its square empty.
+func test_every_drawn_shape_is_a_shape() -> void:
+	for shape: String in MiniGameFx.DRAWN_SHAPES:
+		var inside: int = 0
+		var outside: int = 0
+		for step_x: int in 21:
+			for step_y: int in 21:
+				if MiniGameFx.is_in_shape(shape, step_x / 10.0 - 1.0, step_y / 10.0 - 1.0):
+					inside += 1
+				else:
+					outside += 1
+		assert_bool(inside > 0).is_true()
+		assert_bool(outside > 0).is_true()
+
+
+func test_a_five_pointed_star_has_a_point_straight_up_and_hollows_between() -> void:
+	assert_bool(MiniGameFx.is_in_five_star(0.0, 0.95)).is_true()
+	assert_bool(MiniGameFx.is_in_five_star(0.0, 0.0)).is_true()
+	# Straight down is a hollow between two points, as far in as hollows go.
+	assert_bool(MiniGameFx.is_in_five_star(0.0, -0.3)).is_true()
+	assert_bool(MiniGameFx.is_in_five_star(0.0, -0.6)).is_false()
+	# The same either side of its middle.
+	for across: float in [0.2, 0.5, 0.8]:
+		for up: float in [-0.6, 0.0, 0.3]:
+			assert_bool(MiniGameFx.is_in_five_star(across, up)).is_equal(
+				MiniGameFx.is_in_five_star(-across, up)
+			)
+
+
+func test_a_feather_is_pointed_at_both_ends_and_widest_in_the_middle() -> void:
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_FEATHER, 0.3, 0.0)).is_true()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_FEATHER, 0.3, 0.9)).is_false()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_FEATHER, 0.3, -0.9)).is_false()
+	assert_bool(MiniGameFx.is_in_shape(MiniGameFx.SHAPE_FEATHER, 0.0, 0.9)).is_true()
+
+
+# Confetti is the one burst whose particles are each a colour of their own.
+func test_only_confetti_is_many_coloured() -> void:
+	for kind: String in JourneyStyle.PARTICLE_KINDS:
+		var mix: Array[Color] = MiniGameFx.burst_mix(_particles(kind))
+		assert_bool(mix.is_empty()).is_equal(kind != JourneyStyle.PARTICLES_CONFETTI)
+	assert_bool(MiniGameFx.burst_mix(null).is_empty()).is_true()
+	var style: JourneyStyle = _particles(JourneyStyle.PARTICLES_CONFETTI)
+	var host: Control = auto_free(Control.new())
+	add_child(host)
+	MiniGameFx.burst(host, Vector2.ZERO, 0.5, style)
+	var confetti: CPUParticles2D = _burst_in(host)
+	assert_object(confetti.color_initial_ramp).is_not_null()
+	# Something breaking is one colour, whatever the style throws.
+	host.remove_child(confetti)
+	confetti.free()
+	MiniGameFx.scatter(host, Vector2.ZERO, UITheme.DANGER, style)
+	assert_object(_burst_in(host).color_initial_ramp).is_null()
+
+
+# Each colour of a mix has an equal share of the gradient, so each is as likely as the next.
+func test_a_mix_gives_each_colour_an_equal_share() -> void:
+	var mix: Gradient = MiniGameFx.colour_mix([Color.RED, Color.GREEN, Color.BLUE, Color.WHITE])
+	assert_int(mix.get_point_count()).is_equal(4)
+	assert_bool(mix.sample(0.1).is_equal_approx(Color.RED)).is_true()
+	assert_bool(mix.sample(0.3).is_equal_approx(Color.GREEN)).is_true()
+	assert_bool(mix.sample(0.6).is_equal_approx(Color.BLUE)).is_true()
+	assert_bool(mix.sample(0.9).is_equal_approx(Color.WHITE)).is_true()
+
+
+func test_smoke_swells_and_takes_the_colour_of_the_styles_edges() -> void:
+	var style: JourneyStyle = _particles(JourneyStyle.PARTICLES_SMOKE)
+	var colours: Array[Color] = MiniGameFx.burst_colours(style)
+	assert_bool(colours[0].is_equal_approx(style.edge_light)).is_true()
+	var host: Control = auto_free(Control.new())
+	add_child(host)
+	MiniGameFx.burst(host, Vector2.ZERO, 0.5, style)
+	var smoke: CPUParticles2D = _burst_in(host)
+	var swelling: Curve = smoke.scale_amount_curve
+	assert_object(swelling).is_not_null()
+	assert_bool(swelling.sample(1.0) > swelling.sample(0.0)).is_true()
+	# It starts the size asked for and ends larger.
+	var size: Array = MiniGameFx.PARTICLE_MOTION[JourneyStyle.PARTICLES_SMOKE]["size"]
+	(
+		assert_float(smoke.scale_amount_max * swelling.sample(0.0) * MiniGameFx.DOT_PIXELS)
+		. is_equal_approx(float(size[1]), 0.01)
+	)
+
+
+# Snow and feathers turn slowly; everything else that tumbles keeps the usual spin.
+func test_a_slow_turner_turns_slower_than_the_usual_tumble() -> void:
+	for kind: String in [JourneyStyle.PARTICLES_SNOW, JourneyStyle.PARTICLES_FEATHERS]:
+		var host: Control = auto_free(Control.new())
+		add_child(host)
+		MiniGameFx.burst(host, Vector2.ZERO, 0.5, _particles(kind))
+		var thrown: CPUParticles2D = _burst_in(host)
+		assert_bool(thrown.angular_velocity_max < MiniGameFx.TUMBLE_SPEED).is_true()
+		assert_bool(thrown.angular_velocity_max > 0.0).is_true()

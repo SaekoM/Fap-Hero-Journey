@@ -2,7 +2,7 @@ class_name StylePanel
 extends RefCounted
 
 # The panel a mini-game plays in, drawn in the game's style: its surface and edge from the palette, and one of
-# seven frames. A frame is a stylebox plus, for some, lines drawn over it (draw_frame). MINIGAMES_DESIGN.md → "Game style".
+# its frames (JourneyStyle.FRAMES). A frame is a stylebox plus, for some, lines drawn over it (draw_frame). MINIGAMES_DESIGN.md → "Game style".
 # Its buttons too (style_button), which take the palette, the frame's corners and a glow under the glowing material.
 
 const CONTENT_MARGIN: int = 28
@@ -27,6 +27,28 @@ const ORNATE_INNER_WIDTH: float = 1.0
 const ORNATE_DIAMOND_SIZE: float = 7.0
 
 const ROUNDED_RADIUS: int = 22
+
+# Bevelled: a square panel lit along its top and left and shadowed along its bottom and right, just inside its
+# border.
+const FRAME_BEVEL_WIDTH: float = 2.0
+const FRAME_BEVEL_DARKEN: float = 0.55
+# Stitched: a dashed line run round inside the border.
+const STITCH_INSET: float = 8.0
+const STITCH_WIDTH: float = 1.5
+const STITCH_LENGTH: float = 7.0
+# Riveted: a stud in each corner, with a dot of shade on it.
+const RIVET_INSET: float = 11.0
+const RIVET_RADIUS: float = 3.5
+const RIVET_SHADE_OFFSET: Vector2 = Vector2(1.0, 1.0)
+const RIVET_SHADE_SIZE: float = 0.45
+# Chamfered: the top left and bottom right corners cut straight, the other two square.
+const CHAMFER_SIZE: int = 18
+const BUTTON_CHAMFER_SIZE: int = 8
+# Banner: a square panel with a heavy bar along its top.
+const BANNER_BAR_WIDTH: int = 8
+# Pill: rounder than rounded; a button's ends are whole half circles.
+const PILL_RADIUS: int = 36
+const BUTTON_PILL_RADIUS: int = 40
 # A picture stays this share of a corner's radius away from the panel's edge, which clears a cut corner exactly
 # and a rounded one with a little to spare.
 const PICTURE_CORNER_CLEARANCE: float = 0.5
@@ -65,16 +87,47 @@ static func stylebox(style: JourneyStyle) -> StyleBoxFlat:
 		JourneyStyle.FRAME_ROUNDED:
 			box.set_border_width_all(BORDER_WIDTH)
 			box.set_corner_radius_all(ROUNDED_RADIUS)
+		JourneyStyle.FRAME_BEVELLED:
+			box.set_border_width_all(BORDER_WIDTH)
+			box.set_corner_radius_all(0)
+		JourneyStyle.FRAME_CHAMFERED:
+			box.set_border_width_all(BORDER_WIDTH)
+			give_chamfer(box, CHAMFER_SIZE)
+		JourneyStyle.FRAME_BANNER:
+			box.set_border_width_all(BORDER_WIDTH)
+			box.border_width_top = BANNER_BAR_WIDTH
+			box.set_corner_radius_all(0)
+		JourneyStyle.FRAME_PILL:
+			box.set_border_width_all(BORDER_WIDTH)
+			box.set_corner_radius_all(PILL_RADIUS)
 		_:
+			# Plain, double line, stitched and riveted: the app's own border and corners.
 			box.set_border_width_all(BORDER_WIDTH)
 			box.set_corner_radius_all(UITheme.CORNER_RADIUS)
 	return box
 
 
+# Cuts the top left and bottom right corners of `box` straight, `size` across, and leaves the other two square.
+static func give_chamfer(box: StyleBoxFlat, size: int) -> void:
+	box.corner_radius_top_left = size
+	box.corner_radius_bottom_right = size
+	box.corner_radius_top_right = 0
+	box.corner_radius_bottom_left = 0
+	box.corner_detail = NOTCH_CORNER_DETAIL
+
+
 # Whether `frame` draws lines of its own over its stylebox.
 static func has_drawn_frame(frame: String) -> bool:
 	return (
-		frame in [JourneyStyle.FRAME_DOUBLE, JourneyStyle.FRAME_BRACKETS, JourneyStyle.FRAME_ORNATE]
+		frame
+		in [
+			JourneyStyle.FRAME_DOUBLE,
+			JourneyStyle.FRAME_BRACKETS,
+			JourneyStyle.FRAME_ORNATE,
+			JourneyStyle.FRAME_BEVELLED,
+			JourneyStyle.FRAME_STITCHED,
+			JourneyStyle.FRAME_RIVETED,
+		]
 	)
 
 
@@ -99,6 +152,48 @@ static func draw_frame_in(canvas: CanvasItem, panel_size: Vector2, style: Journe
 			canvas.draw_rect(inner, Color(style.edge_light, EDGE_ALPHA), false, ORNATE_INNER_WIDTH)
 			for diamond: PackedVector2Array in ornate_diamonds(panel_size):
 				canvas.draw_colored_polygon(diamond, style.edge_light)
+		JourneyStyle.FRAME_BEVELLED:
+			var lit: Color = style.edge_light
+			var shaded: Color = style.edge.darkened(FRAME_BEVEL_DARKEN)
+			var sides: Array[PackedVector2Array] = inner_sides(
+				panel_size, BORDER_WIDTH + FRAME_BEVEL_WIDTH / 2.0
+			)
+			# Top and left first, so the shade laps over the light where they meet.
+			canvas.draw_line(sides[0][0], sides[0][1], lit, FRAME_BEVEL_WIDTH)
+			canvas.draw_line(sides[3][0], sides[3][1], lit, FRAME_BEVEL_WIDTH)
+			canvas.draw_line(sides[1][0], sides[1][1], shaded, FRAME_BEVEL_WIDTH)
+			canvas.draw_line(sides[2][0], sides[2][1], shaded, FRAME_BEVEL_WIDTH)
+		JourneyStyle.FRAME_STITCHED:
+			var thread: Color = Color(style.edge_light, EDGE_ALPHA)
+			for side: PackedVector2Array in inner_sides(panel_size, STITCH_INSET):
+				canvas.draw_dashed_line(side[0], side[1], thread, STITCH_WIDTH, STITCH_LENGTH)
+		JourneyStyle.FRAME_RIVETED:
+			for centre: Vector2 in rivet_centres(panel_size):
+				canvas.draw_circle(centre, RIVET_RADIUS, style.edge_light)
+				canvas.draw_circle(
+					centre + RIVET_SHADE_OFFSET,
+					RIVET_RADIUS * RIVET_SHADE_SIZE,
+					style.edge.darkened(FRAME_BEVEL_DARKEN)
+				)
+
+
+# The four sides of the rectangle `inset` inside a panel of `panel_size`, each as its two ends: top, right, bottom,
+# left.
+static func inner_sides(panel_size: Vector2, inset: float) -> Array[PackedVector2Array]:
+	var near: Vector2 = Vector2(inset, inset)
+	var far: Vector2 = panel_size - near
+	var corners: Array[Vector2] = [near, Vector2(far.x, near.y), far, Vector2(near.x, far.y)]
+	var sides: Array[PackedVector2Array] = []
+	for corner: int in corners.size():
+		sides.append(PackedVector2Array([corners[corner], corners[(corner + 1) % corners.size()]]))
+	return sides
+
+
+# Where the four studs of a riveted panel of `panel_size` sit: one in each corner, in the room its content leaves.
+static func rivet_centres(panel_size: Vector2) -> PackedVector2Array:
+	var near: Vector2 = Vector2(RIVET_INSET, RIVET_INSET)
+	var far: Vector2 = panel_size - near
+	return PackedVector2Array([near, Vector2(far.x, near.y), far, Vector2(near.x, far.y)])
 
 
 # The four corner diamonds of an ornate panel of `panel_size`, each as its four points, set on the corners of the
@@ -176,9 +271,16 @@ static func draw_over_box(panel: Control, style: JourneyStyle) -> void:
 # cut corner, which a picture can't follow.
 static func picture_area(panel_size: Vector2, style: JourneyStyle) -> Rect2:
 	var box: StyleBoxFlat = stylebox(style)
-	var inset: float = (
-		box.border_width_left + ceilf(box.corner_radius_top_left * PICTURE_CORNER_CLEARANCE)
+	# The widest border and the largest corner, since a frame may have one side or one corner unlike the rest.
+	var border: int = maxi(
+		maxi(box.border_width_left, box.border_width_top),
+		maxi(box.border_width_right, box.border_width_bottom)
 	)
+	var corner: int = maxi(
+		maxi(box.corner_radius_top_left, box.corner_radius_top_right),
+		maxi(box.corner_radius_bottom_left, box.corner_radius_bottom_right)
+	)
+	var inset: float = border + ceilf(corner * PICTURE_CORNER_CLEARANCE)
 	return Rect2(Vector2.ZERO, panel_size).grow(-inset)
 
 
@@ -247,8 +349,14 @@ static func give_button_corners(box: StyleBoxFlat, style: JourneyStyle) -> void:
 			box.corner_detail = NOTCH_CORNER_DETAIL
 		JourneyStyle.FRAME_BRACKETS, JourneyStyle.FRAME_ORNATE:
 			box.set_corner_radius_all(0)
+		JourneyStyle.FRAME_BEVELLED, JourneyStyle.FRAME_BANNER:
+			box.set_corner_radius_all(0)
 		JourneyStyle.FRAME_ROUNDED:
 			box.set_corner_radius_all(BUTTON_ROUNDED_RADIUS)
+		JourneyStyle.FRAME_CHAMFERED:
+			give_chamfer(box, BUTTON_CHAMFER_SIZE)
+		JourneyStyle.FRAME_PILL:
+			box.set_corner_radius_all(BUTTON_PILL_RADIUS)
 
 
 # What a button in `colour` is filled with while the pointer is over it.

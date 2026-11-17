@@ -1812,7 +1812,8 @@ func _rebuild_map() -> void:
 
 # Has the app play the journey's own recordings in place of its sounds, where its style brings any.
 func _use_journey_sounds() -> void:
-	UISound.use_journey_sounds(_journey_look().own_sound_paths)
+	var look: JourneyStyle = _journey_look()
+	UISound.use_journey_sounds(look.own_sound_paths, look.own_sound_levels)
 
 
 # The style the round's own display is drawn in (HudStyle): the journey's, or the app's own where it brings no

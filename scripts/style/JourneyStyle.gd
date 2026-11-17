@@ -28,6 +28,14 @@ const PRESET_GOTHIC: String = "gothic"
 const PRESET_HORROR: String = "horror"
 const PRESET_GIRLY: String = "girly"
 const PRESET_CYBERPUNK: String = "cyberpunk"
+const PRESET_NOIR: String = "noir"
+const PRESET_VAPORWAVE: String = "vaporwave"
+const PRESET_TAVERN: String = "tavern"
+const PRESET_CONSOLE: String = "console"
+const PRESET_PASTEL: String = "pastel"
+const PRESET_ROYAL: String = "royal"
+const PRESET_OCEAN: String = "ocean"
+const PRESET_WINTER: String = "winter"
 const PRESET_CUSTOM: String = "custom"
 const PRESETS: Array[String] = [
 	PRESET_APP,
@@ -40,6 +48,14 @@ const PRESETS: Array[String] = [
 	PRESET_HORROR,
 	PRESET_GIRLY,
 	PRESET_CYBERPUNK,
+	PRESET_NOIR,
+	PRESET_VAPORWAVE,
+	PRESET_TAVERN,
+	PRESET_CONSOLE,
+	PRESET_PASTEL,
+	PRESET_ROYAL,
+	PRESET_OCEAN,
+	PRESET_WINTER,
 ]
 const PRESET_NAMES: Dictionary = {
 	PRESET_APP: "The app's own",
@@ -52,6 +68,14 @@ const PRESET_NAMES: Dictionary = {
 	PRESET_HORROR: "Horror",
 	PRESET_GIRLY: "Girly",
 	PRESET_CYBERPUNK: "Cyberpunk",
+	PRESET_NOIR: "Noir",
+	PRESET_VAPORWAVE: "Vaporwave",
+	PRESET_TAVERN: "Tavern",
+	PRESET_CONSOLE: "Sci-fi console",
+	PRESET_PASTEL: "Pastel",
+	PRESET_ROYAL: "Royal",
+	PRESET_OCEAN: "Ocean",
+	PRESET_WINTER: "Winter",
 	PRESET_CUSTOM: "Custom",
 }
 
@@ -74,14 +98,79 @@ const TRANSITION_FADE: String = "fade"
 const TRANSITION_WIPE: String = "wipe"
 const TRANSITION_IRIS: String = "iris"
 const TRANSITION_DISSOLVE: String = "dissolve"
+const TRANSITION_WIPE_RIGHT: String = "wipe_right"
+const TRANSITION_WIPE_DOWN: String = "wipe_down"
+const TRANSITION_WIPE_UP: String = "wipe_up"
+const TRANSITION_WIPE_DIAGONAL: String = "wipe_diagonal"
+const TRANSITION_CURTAIN: String = "curtain"
+const TRANSITION_BARN_DOOR: String = "barn_door"
+const TRANSITION_BLINDS: String = "blinds"
+const TRANSITION_BLINDS_UPRIGHT: String = "blinds_upright"
+const TRANSITION_CLOCK: String = "clock"
+const TRANSITION_PAGE_TURN: String = "page_turn"
+const TRANSITION_IRIS_DIAMOND: String = "iris_diamond"
+const TRANSITION_IRIS_STAR: String = "iris_star"
+const TRANSITION_IRIS_HEART: String = "iris_heart"
+const TRANSITION_CHECKERBOARD: String = "checkerboard"
+const TRANSITION_INK: String = "ink"
+const TRANSITION_DRIP: String = "drip"
+const TRANSITION_SCANLINES: String = "scanlines"
+const TRANSITION_GLITCH: String = "glitch"
+const TRANSITION_SHATTER: String = "shatter"
+const TRANSITION_BURN: String = "burn"
+# In the order the picker lists them: the fade, then the kinds that cross the screen, the ones that close on its
+# centre, and the ones that break it up.
 const TRANSITIONS: Array[String] = [
-	TRANSITION_FADE, TRANSITION_WIPE, TRANSITION_IRIS, TRANSITION_DISSOLVE
+	TRANSITION_FADE,
+	TRANSITION_WIPE,
+	TRANSITION_WIPE_RIGHT,
+	TRANSITION_WIPE_DOWN,
+	TRANSITION_WIPE_UP,
+	TRANSITION_WIPE_DIAGONAL,
+	TRANSITION_CURTAIN,
+	TRANSITION_BARN_DOOR,
+	TRANSITION_BLINDS,
+	TRANSITION_BLINDS_UPRIGHT,
+	TRANSITION_CLOCK,
+	TRANSITION_PAGE_TURN,
+	TRANSITION_IRIS,
+	TRANSITION_IRIS_DIAMOND,
+	TRANSITION_IRIS_STAR,
+	TRANSITION_IRIS_HEART,
+	TRANSITION_DISSOLVE,
+	TRANSITION_CHECKERBOARD,
+	TRANSITION_INK,
+	TRANSITION_DRIP,
+	TRANSITION_SCANLINES,
+	TRANSITION_GLITCH,
+	TRANSITION_SHATTER,
+	TRANSITION_BURN,
 ]
 const TRANSITION_NAMES: Dictionary = {
 	TRANSITION_FADE: "Fade",
-	TRANSITION_WIPE: "Wipe",
+	TRANSITION_WIPE: "Wipe from the left",
+	TRANSITION_WIPE_RIGHT: "Wipe from the right",
+	TRANSITION_WIPE_DOWN: "Wipe down",
+	TRANSITION_WIPE_UP: "Wipe up",
+	TRANSITION_WIPE_DIAGONAL: "Diagonal wipe",
+	TRANSITION_CURTAIN: "Curtain",
+	TRANSITION_BARN_DOOR: "Barn door",
+	TRANSITION_BLINDS: "Blinds",
+	TRANSITION_BLINDS_UPRIGHT: "Upright blinds",
+	TRANSITION_CLOCK: "Clock sweep",
+	TRANSITION_PAGE_TURN: "Page turn",
 	TRANSITION_IRIS: "Iris",
+	TRANSITION_IRIS_DIAMOND: "Diamond iris",
+	TRANSITION_IRIS_STAR: "Star iris",
+	TRANSITION_IRIS_HEART: "Heart iris",
 	TRANSITION_DISSOLVE: "Dissolve",
+	TRANSITION_CHECKERBOARD: "Checkerboard",
+	TRANSITION_INK: "Ink bleed",
+	TRANSITION_DRIP: "Drip",
+	TRANSITION_SCANLINES: "Scanlines",
+	TRANSITION_GLITCH: "Glitch blocks",
+	TRANSITION_SHATTER: "Shatter",
+	TRANSITION_BURN: "Burn",
 }
 
 # Each palette is named after the preset it comes from, but for the author's own colours.
@@ -97,6 +186,14 @@ const PALETTES: Array[String] = [
 	PRESET_HORROR,
 	PRESET_GIRLY,
 	PRESET_CYBERPUNK,
+	PRESET_NOIR,
+	PRESET_VAPORWAVE,
+	PRESET_TAVERN,
+	PRESET_CONSOLE,
+	PRESET_PASTEL,
+	PRESET_ROYAL,
+	PRESET_OCEAN,
+	PRESET_WINTER,
 	PALETTE_OWN,
 ]
 const PALETTE_NAMES: Dictionary = {
@@ -110,6 +207,14 @@ const PALETTE_NAMES: Dictionary = {
 	PRESET_HORROR: "Horror",
 	PRESET_GIRLY: "Girly",
 	PRESET_CYBERPUNK: "Cyberpunk",
+	PRESET_NOIR: "Noir",
+	PRESET_VAPORWAVE: "Vaporwave",
+	PRESET_TAVERN: "Tavern",
+	PRESET_CONSOLE: "Sci-fi console",
+	PRESET_PASTEL: "Pastel",
+	PRESET_ROYAL: "Royal",
+	PRESET_OCEAN: "Ocean",
+	PRESET_WINTER: "Winter",
 	PALETTE_OWN: "Your own colours",
 }
 
@@ -164,6 +269,7 @@ const SOUND_BACK: String = "back"
 const SOUND_WIN: String = "win"
 const SOUND_LOSE: String = "lose"
 const SOUND_TICK: String = "tick"
+const SOUND_TRANSITION: String = "transition"
 const SOUND_SLOTS: Array[String] = [
 	SOUND_CLICK,
 	SOUND_HOVER,
@@ -173,6 +279,7 @@ const SOUND_SLOTS: Array[String] = [
 	SOUND_WIN,
 	SOUND_LOSE,
 	SOUND_TICK,
+	SOUND_TRANSITION,
 ]
 const SOUND_SLOT_NAMES: Dictionary = {
 	SOUND_CLICK: "CLICK",
@@ -183,9 +290,18 @@ const SOUND_SLOT_NAMES: Dictionary = {
 	SOUND_WIN: "WIN",
 	SOUND_LOSE: "LOSE",
 	SOUND_TICK: "TICK",
+	SOUND_TRANSITION: "TRANSITION",
 }
 const SOUND_EXTENSIONS: Array[String] = ["wav", "ogg", "mp3"]
 const LONGEST_OWN_SOUND_SECS: float = 5.0
+# How loud each own sound plays, as a percentage of how it was recorded: {slot: percent}. Stored only for a slot
+# that has a recording and a level other than as recorded, so a style whose author never touched it saves as
+# it always did.
+const OWN_SOUND_LEVELS_KEY: String = "own_sound_levels"
+const DEFAULT_OWN_SOUND_LEVEL: int = 100
+const LOUDEST_OWN_SOUND_LEVEL: int = 200
+# What a level of nothing is played at: far enough down to be silent.
+const SILENT_OWN_SOUND_DB: float = -80.0
 
 # A colour that sits this close in hue to one that means something, while this vivid, is easy to mistake for it.
 const MEANING_HUE_WINDOW: float = 0.055
@@ -198,6 +314,12 @@ const MATERIAL_BEVELLED: String = "bevelled"
 const MATERIAL_GLOWING: String = "glowing"
 const MATERIAL_DRAWN: String = "drawn"
 const MATERIAL_GLOSSY: String = "glossy"
+const MATERIAL_BRUSHED: String = "brushed"
+const MATERIAL_HATCHED: String = "hatched"
+const MATERIAL_HALFTONE: String = "halftone"
+const MATERIAL_OUTLINE: String = "outline"
+const MATERIAL_BANDED: String = "banded"
+const MATERIAL_FROSTED: String = "frosted"
 const MATERIALS: Array[String] = [
 	MATERIAL_FLAT,
 	MATERIAL_ROUGH,
@@ -205,6 +327,12 @@ const MATERIALS: Array[String] = [
 	MATERIAL_GLOWING,
 	MATERIAL_DRAWN,
 	MATERIAL_GLOSSY,
+	MATERIAL_BRUSHED,
+	MATERIAL_HATCHED,
+	MATERIAL_HALFTONE,
+	MATERIAL_OUTLINE,
+	MATERIAL_BANDED,
+	MATERIAL_FROSTED,
 ]
 
 const FRAME_PLAIN: String = "plain"
@@ -214,6 +342,12 @@ const FRAME_BRACKETS: String = "brackets"
 const FRAME_THIN: String = "thin"
 const FRAME_ORNATE: String = "ornate"
 const FRAME_ROUNDED: String = "rounded"
+const FRAME_BEVELLED: String = "bevelled"
+const FRAME_STITCHED: String = "stitched"
+const FRAME_RIVETED: String = "riveted"
+const FRAME_CHAMFERED: String = "chamfered"
+const FRAME_BANNER: String = "banner"
+const FRAME_PILL: String = "pill"
 const FRAMES: Array[String] = [
 	FRAME_PLAIN,
 	FRAME_NOTCHED,
@@ -222,6 +356,12 @@ const FRAMES: Array[String] = [
 	FRAME_THIN,
 	FRAME_ORNATE,
 	FRAME_ROUNDED,
+	FRAME_BEVELLED,
+	FRAME_STITCHED,
+	FRAME_RIVETED,
+	FRAME_CHAMFERED,
+	FRAME_BANNER,
+	FRAME_PILL,
 ]
 
 const PARTICLES_SPARKS: String = "sparks"
@@ -234,6 +374,14 @@ const PARTICLES_ASH: String = "ash"
 const PARTICLES_DRIPS: String = "drips"
 const PARTICLES_HEARTS: String = "hearts"
 const PARTICLES_GLITCH: String = "glitch"
+const PARTICLES_SNOW: String = "snow"
+const PARTICLES_RAIN: String = "rain"
+const PARTICLES_CONFETTI: String = "confetti"
+const PARTICLES_STARS: String = "stars"
+const PARTICLES_SMOKE: String = "smoke"
+const PARTICLES_FEATHERS: String = "feathers"
+const PARTICLES_FIREFLIES: String = "fireflies"
+const PARTICLES_LIGHTNING: String = "lightning"
 const PARTICLE_KINDS: Array[String] = [
 	PARTICLES_SPARKS,
 	PARTICLES_SHARDS,
@@ -245,6 +393,14 @@ const PARTICLE_KINDS: Array[String] = [
 	PARTICLES_DRIPS,
 	PARTICLES_HEARTS,
 	PARTICLES_GLITCH,
+	PARTICLES_SNOW,
+	PARTICLES_RAIN,
+	PARTICLES_CONFETTI,
+	PARTICLES_STARS,
+	PARTICLES_SMOKE,
+	PARTICLES_FEATHERS,
+	PARTICLES_FIREFLIES,
+	PARTICLES_LIGHTNING,
 ]
 
 const SOUNDS_APP: String = "app"
@@ -275,6 +431,12 @@ const MATERIAL_NAMES: Dictionary = {
 	MATERIAL_GLOWING: "Glowing",
 	MATERIAL_DRAWN: "Drawn",
 	MATERIAL_GLOSSY: "Glossy",
+	MATERIAL_BRUSHED: "Brushed",
+	MATERIAL_HATCHED: "Hatched",
+	MATERIAL_HALFTONE: "Halftone",
+	MATERIAL_OUTLINE: "Outline",
+	MATERIAL_BANDED: "Banded",
+	MATERIAL_FROSTED: "Frosted",
 }
 const FRAME_NAMES: Dictionary = {
 	FRAME_PLAIN: "Plain",
@@ -284,6 +446,12 @@ const FRAME_NAMES: Dictionary = {
 	FRAME_THIN: "Thin",
 	FRAME_ORNATE: "Ornate",
 	FRAME_ROUNDED: "Rounded",
+	FRAME_BEVELLED: "Bevelled",
+	FRAME_STITCHED: "Stitched",
+	FRAME_RIVETED: "Riveted",
+	FRAME_CHAMFERED: "Chamfered",
+	FRAME_BANNER: "Banner",
+	FRAME_PILL: "Pill",
 }
 const PARTICLE_NAMES: Dictionary = {
 	PARTICLES_SPARKS: "Sparks",
@@ -296,6 +464,14 @@ const PARTICLE_NAMES: Dictionary = {
 	PARTICLES_DRIPS: "Drips",
 	PARTICLES_HEARTS: "Hearts",
 	PARTICLES_GLITCH: "Glitch",
+	PARTICLES_SNOW: "Snow",
+	PARTICLES_RAIN: "Rain",
+	PARTICLES_CONFETTI: "Confetti",
+	PARTICLES_STARS: "Stars",
+	PARTICLES_SMOKE: "Smoke",
+	PARTICLES_FEATHERS: "Feathers",
+	PARTICLES_FIREFLIES: "Fireflies",
+	PARTICLES_LIGHTNING: "Lightning",
 }
 const SOUND_SET_NAMES: Dictionary = {
 	SOUNDS_APP: "The app's own",
@@ -315,7 +491,7 @@ const PART_CHOICE_NAMES: Dictionary = {
 }
 
 # The six parts each preset is made of. The app's own is how games looked before styles. Each preset's
-# transition is the owner's pick (2026-11-16).
+# transition is the owner's pick (2026-11-16; moved to the kinds added on 2026-11-17, again the owner's pick).
 const PRESET_PARTS: Dictionary = {
 	PRESET_APP:
 	{
@@ -342,7 +518,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_DOUBLE,
 		PART_PARTICLES: PARTICLES_SPARKS,
 		PART_SOUNDS: SOUNDS_BRIGHT,
-		PART_TRANSITION: TRANSITION_IRIS,
+		PART_TRANSITION: TRANSITION_CLOCK,
 	},
 	PRESET_NEON:
 	{
@@ -351,7 +527,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_BRACKETS,
 		PART_PARTICLES: PARTICLES_MOTES,
 		PART_SOUNDS: SOUNDS_SQUARE,
-		PART_TRANSITION: TRANSITION_WIPE,
+		PART_TRANSITION: TRANSITION_SCANLINES,
 	},
 	PRESET_PAPER:
 	{
@@ -360,7 +536,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_PLAIN,
 		PART_PARTICLES: PARTICLES_PETALS,
 		PART_SOUNDS: SOUNDS_SOFT,
-		PART_TRANSITION: TRANSITION_DISSOLVE,
+		PART_TRANSITION: TRANSITION_PAGE_TURN,
 	},
 	PRESET_GLASS:
 	{
@@ -369,7 +545,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_THIN,
 		PART_PARTICLES: PARTICLES_BUBBLES,
 		PART_SOUNDS: SOUNDS_HIGH,
-		PART_TRANSITION: TRANSITION_FADE,
+		PART_TRANSITION: TRANSITION_SHATTER,
 	},
 	PRESET_GOTHIC:
 	{
@@ -378,7 +554,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_ORNATE,
 		PART_PARTICLES: PARTICLES_ASH,
 		PART_SOUNDS: SOUNDS_LOW,
-		PART_TRANSITION: TRANSITION_IRIS,
+		PART_TRANSITION: TRANSITION_BURN,
 	},
 	PRESET_HORROR:
 	{
@@ -387,7 +563,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_NOTCHED,
 		PART_PARTICLES: PARTICLES_DRIPS,
 		PART_SOUNDS: SOUNDS_LOW,
-		PART_TRANSITION: TRANSITION_DISSOLVE,
+		PART_TRANSITION: TRANSITION_DRIP,
 	},
 	PRESET_GIRLY:
 	{
@@ -396,7 +572,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_ROUNDED,
 		PART_PARTICLES: PARTICLES_HEARTS,
 		PART_SOUNDS: SOUNDS_HIGH,
-		PART_TRANSITION: TRANSITION_IRIS,
+		PART_TRANSITION: TRANSITION_IRIS_HEART,
 	},
 	PRESET_CYBERPUNK:
 	{
@@ -405,7 +581,81 @@ const PRESET_PARTS: Dictionary = {
 		PART_FRAME: FRAME_BRACKETS,
 		PART_PARTICLES: PARTICLES_GLITCH,
 		PART_SOUNDS: SOUNDS_SQUARE,
-		PART_TRANSITION: TRANSITION_WIPE,
+		PART_TRANSITION: TRANSITION_GLITCH,
+	},
+	# The eight presets added on 2026-11-17. The owner chose which presets; what each is made of is my pick, so
+	# that between them they show every material, frame and kind of particle added that day.
+	PRESET_NOIR:
+	{
+		PART_PALETTE: PRESET_NOIR,
+		PART_MATERIAL: MATERIAL_HATCHED,
+		PART_FRAME: FRAME_BANNER,
+		PART_PARTICLES: PARTICLES_SMOKE,
+		PART_SOUNDS: SOUNDS_LOW,
+		PART_TRANSITION: TRANSITION_BLINDS,
+	},
+	PRESET_VAPORWAVE:
+	{
+		PART_PALETTE: PRESET_VAPORWAVE,
+		PART_MATERIAL: MATERIAL_HALFTONE,
+		PART_FRAME: FRAME_CHAMFERED,
+		PART_PARTICLES: PARTICLES_STARS,
+		PART_SOUNDS: SOUNDS_SQUARE,
+		PART_TRANSITION: TRANSITION_WIPE_DIAGONAL,
+	},
+	PRESET_TAVERN:
+	{
+		PART_PALETTE: PRESET_TAVERN,
+		PART_MATERIAL: MATERIAL_BRUSHED,
+		PART_FRAME: FRAME_STITCHED,
+		PART_PARTICLES: PARTICLES_FIREFLIES,
+		PART_SOUNDS: SOUNDS_LOW,
+		PART_TRANSITION: TRANSITION_BARN_DOOR,
+	},
+	PRESET_CONSOLE:
+	{
+		PART_PALETTE: PRESET_CONSOLE,
+		PART_MATERIAL: MATERIAL_OUTLINE,
+		PART_FRAME: FRAME_RIVETED,
+		PART_PARTICLES: PARTICLES_LIGHTNING,
+		PART_SOUNDS: SOUNDS_SQUARE,
+		PART_TRANSITION: TRANSITION_BLINDS_UPRIGHT,
+	},
+	PRESET_PASTEL:
+	{
+		PART_PALETTE: PRESET_PASTEL,
+		PART_MATERIAL: MATERIAL_FROSTED,
+		PART_FRAME: FRAME_PILL,
+		PART_PARTICLES: PARTICLES_CONFETTI,
+		PART_SOUNDS: SOUNDS_SOFT,
+		PART_TRANSITION: TRANSITION_IRIS_DIAMOND,
+	},
+	PRESET_ROYAL:
+	{
+		PART_PALETTE: PRESET_ROYAL,
+		PART_MATERIAL: MATERIAL_BEVELLED,
+		PART_FRAME: FRAME_BEVELLED,
+		PART_PARTICLES: PARTICLES_FEATHERS,
+		PART_SOUNDS: SOUNDS_BRIGHT,
+		PART_TRANSITION: TRANSITION_CURTAIN,
+	},
+	PRESET_OCEAN:
+	{
+		PART_PALETTE: PRESET_OCEAN,
+		PART_MATERIAL: MATERIAL_BANDED,
+		PART_FRAME: FRAME_ROUNDED,
+		PART_PARTICLES: PARTICLES_RAIN,
+		PART_SOUNDS: SOUNDS_SOFT,
+		PART_TRANSITION: TRANSITION_WIPE_UP,
+	},
+	PRESET_WINTER:
+	{
+		PART_PALETTE: PRESET_WINTER,
+		PART_MATERIAL: MATERIAL_FROSTED,
+		PART_FRAME: FRAME_THIN,
+		PART_PARTICLES: PARTICLES_SNOW,
+		PART_SOUNDS: SOUNDS_HIGH,
+		PART_TRANSITION: TRANSITION_DISSOLVE,
 	},
 }
 
@@ -448,6 +698,7 @@ var picture_path: String = ""  # a picture behind every panel
 var picture_fit: String = PICTURE_FIT_STRETCH
 var picture_strength: float = DEFAULT_PICTURE_STRENGTH
 var own_sound_paths: Dictionary = {}  # slot -> path
+var own_sound_levels: Dictionary = {}  # slot -> percent, for the slots whose level isn't as recorded
 
 
 # A stored style made safe to use: {} when `raw` names no style, otherwise its preset, plus all five parts for a
@@ -477,7 +728,9 @@ static func normalize(raw: Variant) -> Dictionary:
 # simply not there: only what is set is kept, so a style with no files stores exactly what it always did.
 static func with_files_of(style: Dictionary, source: Dictionary) -> Dictionary:
 	var out: Dictionary = style.duplicate()
-	for key: String in [FONT_KEY, FONT_STORY_KEY, PICTURE_KEY, OWN_SOUNDS_KEY]:
+	for key: String in [
+		FONT_KEY, FONT_STORY_KEY, PICTURE_KEY, OWN_SOUNDS_KEY, OWN_SOUND_LEVELS_KEY
+	]:
 		out.erase(key)
 	var font: String = str(source.get(FONT_KEY, "")).strip_edges()
 	if font != "":
@@ -492,6 +745,11 @@ static func with_files_of(style: Dictionary, source: Dictionary) -> Dictionary:
 	var own_sounds: Dictionary = normalize_own_sounds(source.get(OWN_SOUNDS_KEY, {}))
 	if not own_sounds.is_empty():
 		out[OWN_SOUNDS_KEY] = own_sounds
+	var levels: Dictionary = normalize_own_sound_levels(
+		source.get(OWN_SOUND_LEVELS_KEY, {}), own_sounds
+	)
+	if not levels.is_empty():
+		out[OWN_SOUND_LEVELS_KEY] = levels
 	return out
 
 
@@ -521,6 +779,29 @@ static func normalize_own_sounds(raw: Variant) -> Dictionary:
 		if path != "":
 			sounds[slot] = path
 	return sounds
+
+
+# Stored levels made safe to use: {slot: percent}, for the slots of `own_sounds` whose level is a number other
+# than as recorded, held between silent and the loudest allowed. A level for a slot with no recording is dropped.
+static func normalize_own_sound_levels(raw: Variant, own_sounds: Dictionary) -> Dictionary:
+	var levels: Dictionary = {}
+	if not raw is Dictionary:
+		return levels
+	for slot: String in own_sounds:
+		var stored: Variant = (raw as Dictionary).get(slot)
+		if not (stored is int or stored is float):
+			continue
+		var level: int = clampi(roundi(float(stored)), 0, LOUDEST_OWN_SOUND_LEVEL)
+		if level != DEFAULT_OWN_SOUND_LEVEL:
+			levels[slot] = level
+	return levels
+
+
+# How many decibels above or below its recording a sound at `level` percent is played.
+static func own_sound_level_db(level: int) -> float:
+	if level <= 0:
+		return SILENT_OWN_SOUND_DB
+	return linear_to_db(float(level) / float(DEFAULT_OWN_SOUND_LEVEL))
 
 
 # Every file a stored style names: its typeface, its panel picture and its own sounds.
@@ -554,6 +835,8 @@ static func with_file_paths(style: Dictionary, new_path: Callable) -> Dictionary
 	for slot: String in normal.get(OWN_SOUNDS_KEY, {}):
 		own_sounds[slot] = str(new_path.call(str(normal[OWN_SOUNDS_KEY][slot])))
 	moved[OWN_SOUNDS_KEY] = own_sounds
+	# A level stays with its slot; with_files_of drops the level of a recording that did not come along.
+	moved[OWN_SOUND_LEVELS_KEY] = normal.get(OWN_SOUND_LEVELS_KEY, {})
 	return with_files_of(normal, moved)
 
 
@@ -675,6 +958,7 @@ func _take_files(chosen: Dictionary) -> void:
 		picture_fit = str(picture["fit"])
 		picture_strength = float(picture["strength"])
 	own_sound_paths = (chosen.get(OWN_SOUNDS_KEY, {}) as Dictionary).duplicate()
+	own_sound_levels = (chosen.get(OWN_SOUND_LEVELS_KEY, {}) as Dictionary).duplicate()
 
 
 # Whether the stored `style` gives a look other than the app's own. A rendition that picks the app's own over a
@@ -816,6 +1100,28 @@ static func palette_colours(palette_id: String) -> Dictionary:
 			return girly
 		PRESET_CYBERPUNK:
 			return _colours("#0a0b14", "#04050b", "#2b2f66", "#5a61c8", "#fcee0a", "#ff2a6d")
+		PRESET_NOIR:
+			return _colours("#161616", "#0a0a0a", "#5c5c5c", "#a8a8a8", "#e8e8e8", "#ffffff")
+		PRESET_VAPORWAVE:
+			return _colours("#1a1033", "#0e0820", "#5a3fa0", "#9d7bea", "#ff71ce", "#01cdfe")
+		PRESET_TAVERN:
+			return _colours("#2a1c12", "#170f09", "#7a5230", "#b98a55", "#d9892b", "#ffd27a")
+		PRESET_CONSOLE:
+			return _colours("#08141a", "#030b0f", "#1f5566", "#4fa3b8", "#3dffa8", "#b6fff0")
+		PRESET_PASTEL:
+			# A light surface, like Paper and Girly, with its own ink.
+			var pastel: Dictionary = _colours(
+				"#f3effa", "#e2daf2", "#b6a6d9", "#8a76b8", "#7a5cc7", "#ff9ec4"
+			)
+			pastel["text"] = Color.html("#2b2440")
+			pastel["text_dim"] = Color.html("#5c5378")
+			return pastel
+		PRESET_ROYAL:
+			return _colours("#1c1030", "#100820", "#6b4aa0", "#b497e0", "#e3b341", "#ffe9a3")
+		PRESET_OCEAN:
+			return _colours("#0b1d2e", "#05111c", "#2c6a8f", "#6fb3d6", "#35d0c8", "#c8f6ff")
+		PRESET_WINTER:
+			return _colours("#15202e", "#0b131d", "#5d7f9c", "#a9c7de", "#8fd3ff", "#ffffff")
 	return {
 		"surface": UITheme.PANEL_BG_FORK,
 		"surface_deep": UITheme.BAR_BG,

@@ -2,8 +2,9 @@ class_name MiniGameFx
 extends RefCounted
 
 # Celebration effects the mini-games share. What a burst throws comes from the game's style
-# (JourneyStyle.particles): sparks, shards, motes, petals, bubbles, embers, ash, drips, hearts or glitch. Each
-# kind has a shape and a way of moving of its own.
+# (JourneyStyle.particles): sparks, shards, motes, petals, bubbles, embers, ash, drips, hearts, glitch, snow,
+# rain, confetti, stars, smoke, feathers, fireflies or lightning. Each kind has a shape and a way of moving of
+# its own.
 # MINIGAMES_DESIGN.md → "Game style".
 
 # What a particle is drawn as. A square needs no picture; a dot is a soft round glow; the rest are drawn once, in
@@ -18,6 +19,14 @@ const SHAPE_FLAKE: String = "flake"
 const SHAPE_DROP: String = "drop"
 const SHAPE_HEART: String = "heart"
 const SHAPE_BAR: String = "bar"
+const SHAPE_SNOWFLAKE: String = "snowflake"
+const SHAPE_STREAK: String = "streak"
+const SHAPE_SLIP: String = "slip"
+const SHAPE_FIVE_STAR: String = "five_star"
+const SHAPE_FEATHER: String = "feather"
+const SHAPE_BOLT: String = "bolt"
+const SHAPE_PUFF: String = "puff"
+const SHAPE_LANTERN: String = "lantern"
 const DRAWN_SHAPES: Array[String] = [
 	SHAPE_SPLINTER,
 	SHAPE_STAR,
@@ -27,6 +36,14 @@ const DRAWN_SHAPES: Array[String] = [
 	SHAPE_DROP,
 	SHAPE_HEART,
 	SHAPE_BAR,
+	SHAPE_SNOWFLAKE,
+	SHAPE_STREAK,
+	SHAPE_SLIP,
+	SHAPE_FIVE_STAR,
+	SHAPE_FEATHER,
+	SHAPE_BOLT,
+	SHAPE_PUFF,
+	SHAPE_LANTERN,
 ]
 
 # How a particle goes: smoothly to nothing; all there until it suddenly isn't; or dimming and brightening on the way.
@@ -53,6 +70,9 @@ const FLICKER_DIM: float = 0.3
 #   shrinks_to   the share of its size it has left at the end
 #   stretched    it points the way it is travelling
 #   steps        it jumps this many times a second rather than gliding
+#   turns        how fast a tumbling one turns, in degrees a second, where the usual tumble is too quick for it
+#   grows_to     how many times its size it has swollen to by the end
+#   many_coloured  each one is one of the style's colours, where the rest all run from one colour to another
 const PARTICLE_MOTION: Dictionary = {
 	JourneyStyle.PARTICLES_SPARKS:
 	{
@@ -172,6 +192,108 @@ const PARTICLE_MOTION: Dictionary = {
 		"fade": FADE_FLICKER,
 		"steps": 14,
 	},
+	# Six-armed flakes, barely thrown, turning slowly and wandering as they come down.
+	JourneyStyle.PARTICLES_SNOW:
+	{
+		"gravity": Vector2(0.0, 70.0),
+		"speed": [20.0, 80.0, 140.0],
+		"spread": 180.0,
+		"lifetime": 2.2,
+		"size": [7.0, 13.0],
+		"shape": SHAPE_SNOWFLAKE,
+		"tumbling": true,
+		"turns": 80.0,
+		"sway": 0.1,
+	},
+	# Thin streaks in a wide fan, then down hard, pointing the way they fall.
+	JourneyStyle.PARTICLES_RAIN:
+	{
+		"gravity": Vector2(0.0, 1400.0),
+		"speed": [60.0, 200.0, 320.0],
+		"spread": 80.0,
+		"lifetime": 0.9,
+		"size": [10.0, 18.0],
+		"shape": SHAPE_STREAK,
+		"tumbling": false,
+		"stretched": true,
+	},
+	# Slips of paper thrown high, each its own colour, turning over as they flutter down.
+	JourneyStyle.PARTICLES_CONFETTI:
+	{
+		"gravity": Vector2(0.0, 260.0),
+		"speed": [140.0, 260.0, 400.0],
+		"spread": 70.0,
+		"lifetime": 2.0,
+		"size": [6.0, 11.0],
+		"shape": SHAPE_SLIP,
+		"tumbling": true,
+		"sway": 0.08,
+		"many_coloured": true,
+	},
+	# Five-pointed stars thrown up and out, spinning and twinkling as they drop.
+	JourneyStyle.PARTICLES_STARS:
+	{
+		"gravity": Vector2(0.0, 180.0),
+		"speed": [150.0, 280.0, 430.0],
+		"spread": 90.0,
+		"lifetime": 1.3,
+		"size": [8.0, 15.0],
+		"shape": SHAPE_FIVE_STAR,
+		"tumbling": true,
+		"fade": FADE_FLICKER,
+	},
+	# Billowing puffs that rise slowly and swell as they thin out.
+	JourneyStyle.PARTICLES_SMOKE:
+	{
+		"gravity": Vector2(0.0, -70.0),
+		"speed": [15.0, 50.0, 90.0],
+		"spread": 60.0,
+		"lifetime": 2.2,
+		"size": [10.0, 18.0],
+		"shape": SHAPE_PUFF,
+		"tumbling": false,
+		"sway": 0.05,
+		"grows_to": 2.6,
+	},
+	# Long leaves of a feather, the slowest of all to come down, rocking from side to side.
+	JourneyStyle.PARTICLES_FEATHERS:
+	{
+		"gravity": Vector2(0.0, 45.0),
+		"speed": [40.0, 110.0, 170.0],
+		"spread": 120.0,
+		"lifetime": 2.6,
+		"size": [10.0, 18.0],
+		"shape": SHAPE_FEATHER,
+		"tumbling": true,
+		"turns": 90.0,
+		"sway": 0.14,
+	},
+	# Small lights, each with a halo, that wander nowhere in particular, blinking.
+	JourneyStyle.PARTICLES_FIREFLIES:
+	{
+		"gravity": Vector2.ZERO,
+		"speed": [10.0, 45.0, 80.0],
+		"spread": 180.0,
+		"lifetime": 2.4,
+		"size": [6.0, 10.0],
+		"shape": SHAPE_LANTERN,
+		"tumbling": false,
+		"fade": FADE_FLICKER,
+		"sway": 0.2,
+	},
+	# Jagged bolts thrown every way at once, pointing the way they go, flickering and gone.
+	JourneyStyle.PARTICLES_LIGHTNING:
+	{
+		"gravity": Vector2.ZERO,
+		"speed": [300.0, 520.0, 760.0],
+		"spread": 180.0,
+		"lifetime": 0.35,
+		"size": [12.0, 22.0],
+		"shape": SHAPE_BOLT,
+		"tumbling": false,
+		"fade": FADE_FLICKER,
+		"stretched": true,
+	},
 }
 
 # Each pixel of a drawn shape is tested this many times across and down, so its edge is smooth.
@@ -188,6 +310,32 @@ const FLAKE_FLATNESS: float = 1.4
 const FLAKE_SIZE: float = 0.8
 const DROP_HALF_WIDTH: float = 0.36
 const BAR_HALF_HEIGHT: float = 0.3
+# A snowflake is three bars crossing at its middle, one upright and one leaning each way.
+const SNOWFLAKE_ARMS: Array[float] = [PI / 2.0, PI / 6.0, PI * 5.0 / 6.0]
+const SNOWFLAKE_ARM_LENGTH: float = 0.95
+const SNOWFLAKE_ARM_HALF_WIDTH: float = 0.15
+const STREAK_HALF_WIDTH: float = 0.14
+const SLIP_HALF_WIDTH: float = 0.5
+const SLIP_HALF_HEIGHT: float = 0.85
+# A five-pointed star: how far its points reach, how far in the hollows between them come, and the angle from one
+# point to the next.
+const STAR_OUTER: float = 1.0
+const STAR_INNER: float = 0.42
+const STAR_POINT_APART: float = TAU / 5.0
+const FEATHER_HALF_WIDTH: float = 0.42
+# A bolt is everything near a zigzag from its top to its bottom.
+const BOLT_ZIGZAG: Array[Vector2] = [
+	Vector2(0.3, 1.0), Vector2(-0.35, 0.1), Vector2(0.3, -0.05), Vector2(-0.3, -1.0)
+]
+const BOLT_HALF_WIDTH: float = 0.17
+# A puff of smoke is three rounds run together: two side by side and one on top. Each is (x, y, radius).
+const PUFF_ROUNDS: Array[Vector3] = [
+	Vector3(-0.4, -0.2, 0.5), Vector3(0.38, -0.25, 0.5), Vector3(0.0, 0.3, 0.55)
+]
+# A lantern is a light with a thin halo round it.
+const LANTERN_LIGHT: float = 0.5
+const LANTERN_HALO_INNER: float = 0.78
+const LANTERN_HALO_OUTER: float = 0.95
 
 const FEWEST_PARTICLES: int = 24
 const MOST_PARTICLES: int = 96
@@ -213,7 +361,9 @@ static var _shape_textures: Dictionary = {}  # shape -> Texture2D, each drawn on
 static func burst(host: Control, at: Vector2, strength: float, style: JourneyStyle = null) -> void:
 	var colours: Array[Color] = burst_colours(style)
 	var amount: int = roundi(lerpf(FEWEST_PARTICLES, MOST_PARTICLES, strength))
-	_emit(host, at, particle_kind(style), amount, strength, colours[0], colours[1])
+	_emit(
+		host, at, particle_kind(style), amount, strength, colours[0], colours[1], burst_mix(style)
+	)
 
 
 # The style's particles in a colour of the caller's own, for something breaking rather than a celebration.
@@ -263,9 +413,20 @@ static func burst_colours(style: JourneyStyle) -> Array[Color]:
 			return [EMBER_HOT, EMBER_COOL]
 		JourneyStyle.PARTICLES_DRIPS:
 			return [style.accent, Color(style.accent, 0.0)]
-		JourneyStyle.PARTICLES_ASH:
+		JourneyStyle.PARTICLES_ASH, JourneyStyle.PARTICLES_SMOKE:
 			return [style.edge_light, Color(style.edge, 0.0)]
 	return [style.glow, Color(style.accent, 0.0)]
+
+
+# The colours a many-coloured burst (confetti) is made up of: each particle is one of them. Empty for every other
+# kind, which runs from one colour to another (burst_colours).
+static func burst_mix(style: JourneyStyle) -> Array[Color]:
+	var mix: Array[Color] = []
+	if style == null or is_the_apps_own_burst(style):
+		return mix
+	if bool((PARTICLE_MOTION[particle_kind(style)] as Dictionary).get("many_coloured", false)):
+		mix.append_array([style.glow, style.accent, style.second, style.edge_light])
+	return mix
 
 
 static func is_the_apps_own_burst(style: JourneyStyle) -> bool:
@@ -282,7 +443,8 @@ static func _emit(
 	amount: int,
 	strength: float,
 	from_colour: Color,
-	to_colour: Color
+	to_colour: Color,
+	mix: Array[Color] = []
 ) -> void:
 	var motion: Dictionary = PARTICLE_MOTION[kind]
 	var speed: Array = motion["speed"]
@@ -309,10 +471,17 @@ static func _emit(
 	if bool(motion["tumbling"]):
 		particles.angle_min = 0.0
 		particles.angle_max = 360.0
-		particles.angular_velocity_min = -TUMBLE_SPEED
-		particles.angular_velocity_max = TUMBLE_SPEED
+		var turn_speed: float = float(motion.get("turns", TUMBLE_SPEED))
+		particles.angular_velocity_min = -turn_speed
+		particles.angular_velocity_max = turn_speed
 	_give_behaviour(particles, motion)
-	particles.color_ramp = fade_ramp(str(motion.get("fade", FADE_SMOOTH)), from_colour, to_colour)
+	var fade: String = str(motion.get("fade", FADE_SMOOTH))
+	if mix.is_empty():
+		particles.color_ramp = fade_ramp(fade, from_colour, to_colour)
+	else:
+		# Each particle starts as one of the mix and keeps that colour as it fades.
+		particles.color_initial_ramp = colour_mix(mix)
+		particles.color_ramp = fade_ramp(fade, Color.WHITE, Color(1.0, 1.0, 1.0, 0.0))
 	host.add_child(particles)
 	particles.emitting = true
 	var gone_after: float = particles.lifetime + CLEAN_UP_AFTER_SECS
@@ -331,6 +500,17 @@ static func _give_behaviour(particles: CPUParticles2D, motion: Dictionary) -> vo
 		shrinking.add_point(Vector2(0.0, 1.0))
 		shrinking.add_point(Vector2(1.0, float(motion["shrinks_to"])))
 		particles.scale_amount_curve = shrinking
+	if motion.has("grows_to"):
+		# A curve's height is a share of the largest size, so growing starts low and ends at the whole of it.
+		var grows_to: float = float(motion["grows_to"])
+		var growing: Curve = Curve.new()
+		growing.add_point(Vector2(0.0, 1.0 / grows_to))
+		growing.add_point(Vector2(1.0, 1.0))
+		particles.scale_amount_curve = growing
+		# The largest first: set the other way round, the smallest would pass the largest for a moment and the
+		# engine would lift the largest to meet it.
+		particles.scale_amount_max *= grows_to
+		particles.scale_amount_min *= grows_to
 	if bool(motion.get("stretched", false)):
 		particles.particle_flag_align_y = true
 	if motion.has("steps"):
@@ -363,6 +543,21 @@ static func fade_ramp(fade: String, from_colour: Color, to_colour: Color) -> Gra
 			ramp.set_color(0, from_colour)
 			ramp.set_color(1, to_colour)
 	return ramp
+
+
+# A gradient that holds each of `colours` for an equal share of its length, for particles that are each given
+# one of them.
+static func colour_mix(colours: Array[Color]) -> Gradient:
+	var offsets: PackedFloat32Array = []
+	var held: PackedColorArray = []
+	for index: int in colours.size():
+		offsets.append(float(index) / float(colours.size()))
+		held.append(colours[index])
+	var mix: Gradient = Gradient.new()
+	mix.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	mix.offsets = offsets
+	mix.colors = held
+	return mix
 
 
 # What each particle of `motion` is drawn with: nothing for a plain square, a soft dot, or its shape.
@@ -433,7 +628,62 @@ static func is_in_shape(shape: String, x: float, y: float) -> bool:
 			return is_in_heart(x * HEART_REACH, y * HEART_REACH + HEART_LIFT)
 		SHAPE_BAR:
 			return absf(y) <= BAR_HALF_HEIGHT
+		SHAPE_SNOWFLAKE:
+			for arm: float in SNOWFLAKE_ARMS:
+				var along_arm: Vector2 = Vector2.from_angle(arm)
+				var along: float = absf(Vector2(x, y).dot(along_arm))
+				var across: float = absf(Vector2(x, y).cross(along_arm))
+				if along <= SNOWFLAKE_ARM_LENGTH and across <= SNOWFLAKE_ARM_HALF_WIDTH:
+					return true
+			return false
+		SHAPE_STREAK:
+			return absf(x) <= STREAK_HALF_WIDTH
+		SHAPE_SLIP:
+			return absf(x) <= SLIP_HALF_WIDTH and absf(y) <= SLIP_HALF_HEIGHT
+		SHAPE_FIVE_STAR:
+			return is_in_five_star(x, y)
+		SHAPE_FEATHER:
+			# Widest across its middle, drawn to a point at both ends.
+			return absf(x) <= FEATHER_HALF_WIDTH * (1.0 - y * y)
+		SHAPE_BOLT:
+			for corner: int in BOLT_ZIGZAG.size() - 1:
+				var nearest: Vector2 = Geometry2D.get_closest_point_to_segment(
+					Vector2(x, y), BOLT_ZIGZAG[corner], BOLT_ZIGZAG[corner + 1]
+				)
+				if nearest.distance_to(Vector2(x, y)) <= BOLT_HALF_WIDTH:
+					return true
+			return false
+		SHAPE_PUFF:
+			for a_round: Vector3 in PUFF_ROUNDS:
+				if Vector2(x, y).distance_to(Vector2(a_round.x, a_round.y)) <= a_round.z:
+					return true
+			return false
+		SHAPE_LANTERN:
+			var from_its_middle: float = Vector2(x, y).length()
+			var in_the_halo: bool = (
+				from_its_middle >= LANTERN_HALO_INNER and from_its_middle <= LANTERN_HALO_OUTER
+			)
+			return from_its_middle <= LANTERN_LIGHT or in_the_halo
 	return false
+
+
+# Whether (x, y) is inside a five-pointed star with one point straight up, y up. Each of its ten edges is a
+# straight line from a point to the hollow beside it, which this follows by angle.
+static func is_in_five_star(x: float, y: float) -> bool:
+	var from_centre: float = Vector2(x, y).length()
+	if from_centre <= STAR_INNER:
+		return true
+	var from_straight_up: float = absf(angle_difference(PI / 2.0, atan2(y, x)))
+	var past_a_point: float = fposmod(from_straight_up, STAR_POINT_APART)
+	var off_a_point: float = minf(past_a_point, STAR_POINT_APART - past_a_point)
+	var hollow: float = STAR_POINT_APART / 2.0
+	var edge: float = (
+		STAR_OUTER
+		* STAR_INNER
+		* sin(hollow)
+		/ (STAR_OUTER * sin(off_a_point) + STAR_INNER * sin(hollow - off_a_point))
+	)
+	return from_centre <= edge
 
 
 # Whether (x, y) is inside the heart, y up.

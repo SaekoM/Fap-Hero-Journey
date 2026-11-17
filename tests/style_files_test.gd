@@ -411,3 +411,96 @@ func test_the_picker_ticks_and_unticks_story_text() -> void:
 	)
 	# Taking the typeface away takes the tick with it.
 	assert_bool(StyleFilesPicker.with_font(ticked, "").has(JourneyStyle.FONT_STORY_KEY)).is_false()
+
+
+# ── How loud a recording plays ───────────────────────────────────────────────
+
+
+func _gothic_with_levels(levels: Dictionary) -> Dictionary:
+	var style: Dictionary = _gothic_with_files()
+	style["own_sound_levels"] = levels
+	return style
+
+
+# A style whose author never set a level saves exactly as it did before there were levels.
+func test_a_style_with_no_levels_stores_none() -> void:
+	assert_bool(JourneyStyle.normalize(_gothic_with_files()).has("own_sound_levels")).is_false()
+	var as_recorded: Dictionary = JourneyStyle.normalize(_gothic_with_levels({"click": 100}))
+	assert_bool(as_recorded.has("own_sound_levels")).is_false()
+
+
+func test_a_level_is_kept_for_a_recording_and_dropped_without_one() -> void:
+	var style: Dictionary = JourneyStyle.normalize(
+		_gothic_with_levels({"click": 50.0, "hover": 30})
+	)
+	assert_dict(style["own_sound_levels"]).is_equal({"click": 50})
+
+
+func test_a_level_is_held_between_silent_and_the_loudest() -> void:
+	var style: Dictionary = JourneyStyle.normalize(_gothic_with_levels({"click": 900, "win": -20}))
+	assert_dict(style["own_sound_levels"]).is_equal(
+		{"click": JourneyStyle.LOUDEST_OWN_SOUND_LEVEL, "win": 0}
+	)
+
+
+# Something that isn't a number is no level at all, and must not be read as silence.
+func test_a_level_that_is_not_a_number_is_ignored() -> void:
+	var style: Dictionary = JourneyStyle.normalize(
+		_gothic_with_levels({"click": "loud", "win": 40})
+	)
+	assert_dict(style["own_sound_levels"]).is_equal({"win": 40})
+	assert_dict(JourneyStyle.normalize_own_sound_levels("loud", {"click": "a.wav"})).is_empty()
+
+
+func test_a_level_is_a_share_of_the_recording_in_decibels() -> void:
+	assert_float(JourneyStyle.own_sound_level_db(100)).is_equal_approx(0.0, 0.001)
+	assert_float(JourneyStyle.own_sound_level_db(50)).is_equal_approx(-6.02, 0.01)
+	assert_float(JourneyStyle.own_sound_level_db(200)).is_equal_approx(6.02, 0.01)
+	assert_float(JourneyStyle.own_sound_level_db(0)).is_equal(JourneyStyle.SILENT_OWN_SOUND_DB)
+
+
+func test_a_resolved_style_knows_its_levels() -> void:
+	var style: JourneyStyle = JourneyStyle.resolve(
+		_gothic_with_levels({"click": 50}), {}, UITheme.COLOUR_MODE_OFF
+	)
+	assert_dict(style.own_sound_levels).is_equal({"click": 50})
+	var plain: JourneyStyle = JourneyStyle.resolve(
+		_gothic_with_files(), {}, UITheme.COLOUR_MODE_OFF
+	)
+	assert_dict(plain.own_sound_levels).is_empty()
+
+
+func _under_a_folder(path: String) -> String:
+	return "journey/" + path
+
+
+func _only_the_win_sound(path: String) -> String:
+	return path if path.ends_with("win.ogg") else ""
+
+
+# A save and a load move the files; each level stays with its slot, and goes when its recording does.
+func test_levels_follow_their_recordings_through_a_save() -> void:
+	var stored: Dictionary = _gothic_with_levels({"click": 50, "win": 150})
+	var moved: Dictionary = JourneyStyle.with_file_paths(stored, _under_a_folder)
+	assert_dict(moved["own_sound_levels"]).is_equal({"click": 50, "win": 150})
+	var fewer: Dictionary = JourneyStyle.with_file_paths(stored, _only_the_win_sound)
+	assert_dict(fewer["own_sound_levels"]).is_equal({"win": 150})
+
+
+func test_the_picker_sets_a_level_only_for_a_recording() -> void:
+	var files: Dictionary = JourneyStyle.with_files_of({}, FILES)
+	var quieter: Dictionary = StyleFilesPicker.with_sound_level(files, "click", 40.0)
+	assert_dict(quieter["own_sound_levels"]).is_equal({"click": 40})
+	var no_recording: Dictionary = StyleFilesPicker.with_sound_level(files, "hover", 40.0)
+	assert_bool(no_recording.has("own_sound_levels")).is_false()
+	# Back to as recorded stores nothing again.
+	var as_recorded: Dictionary = StyleFilesPicker.with_sound_level(quieter, "click", 100.0)
+	assert_bool(as_recorded.has("own_sound_levels")).is_false()
+
+
+func test_taking_a_recording_away_takes_its_level() -> void:
+	var files: Dictionary = StyleFilesPicker.with_sound_level(
+		JourneyStyle.with_files_of({}, FILES), "click", 40.0
+	)
+	var without: Dictionary = StyleFilesPicker.with_sound(files, "click", "")
+	assert_bool(without.has("own_sound_levels")).is_false()

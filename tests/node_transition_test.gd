@@ -3,7 +3,11 @@ extends GdUnitTestSuite
 # The move between two nodes (NodeTransition): the cover, and the clip's picture and sound under it, walked a
 # step at a time. Driven here through advance(), which is all a frame does.
 
-const WIPE: Dictionary = {"preset": JourneyStyle.PRESET_NEON}
+const WIPE: Dictionary = {
+	"preset": JourneyStyle.PRESET_CUSTOM,
+	"palette": JourneyStyle.PRESET_STONE,
+	"transition": JourneyStyle.TRANSITION_WIPE,
+}
 const STEP: float = NodeTransition.LONGEST_STEP_SECS
 const SILENT: float = NodeTransition.SILENT_DB
 

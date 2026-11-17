@@ -16,6 +16,8 @@ const SLOT_LABEL_WIDTH: float = 86.0
 const SMALL_BUTTON_WIDTH: float = 30.0
 const NO_FILE: String = "none"
 const STRENGTH_STEP: float = 5.0
+const LEVEL_STEP: float = 5.0
+const LEVEL_BOX_WIDTH: float = 84.0
 const FONT_FILTER: String = "*.ttf, *.otf ; Typefaces"
 const PICTURE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp ; Pictures"
 const SOUND_FILTER: String = "*.wav, *.ogg, *.mp3 ; Sounds"
@@ -29,6 +31,8 @@ const SOUND_TIPS: Dictionary = {
 	JourneyStyle.SOUND_LOSE: "A mini-game going badly: a bust, a wrong try.",
 	JourneyStyle.SOUND_TICK:
 	"A dial or wheel ticking. It still plays at the pitch the game asks for, so a hint carried by pitch survives.",
+	JourneyStyle.SOUND_TRANSITION:
+	"The screen closing between two nodes, and again, quieter, as it opens. It stands in for the sound the TRANSITION makes, and is heard under a Fade too.",
 }
 
 var _files: Dictionary = {}  # what is shown: {font?, picture?, own_sounds?}
@@ -40,6 +44,9 @@ var _picture_strength: HSlider
 var _picture_strength_value: Label
 var _picture_options: Control
 var _sound_names: Dictionary = {}  # slot -> Label
+var _sound_levels: Dictionary = {}  # slot -> SpinBox
+# True while show_files is filling the level boxes in, so that showing a level isn't taken for setting one.
+var _showing_files: bool = false
 var _controls: Array[Control] = []  # everything that is switched off while there is no style to carry files
 var _unavailable_hint: Label
 var _player: AudioStreamPlayer
@@ -78,8 +85,15 @@ func show_files(stored: Dictionary, available: bool) -> void:
 		_picture_strength.set_value_no_signal(float(picture["strength"]) * 100.0)
 		_picture_strength_value.text = "%d%%" % roundi(float(picture["strength"]) * 100.0)
 	var own_sounds: Dictionary = _files.get(JourneyStyle.OWN_SOUNDS_KEY, {})
+	var levels: Dictionary = _files.get(JourneyStyle.OWN_SOUND_LEVELS_KEY, {})
+	_showing_files = true
 	for slot: String in JourneyStyle.SOUND_SLOTS:
 		(_sound_names[slot] as Label).text = file_label(str(own_sounds.get(slot, "")))
+		var level: SpinBox = _sound_levels[slot]
+		level.value = float(levels.get(slot, JourneyStyle.DEFAULT_OWN_SOUND_LEVEL))
+		# Only a recording has a level.
+		level.editable = available and own_sounds.has(slot)
+	_showing_files = false
 
 
 # What a file is called in the list: its name without the folders it is in, or "none".
@@ -130,6 +144,18 @@ static func with_sound(files: Dictionary, slot: String, path: String) -> Diction
 	)
 	own_sounds[slot] = path
 	out[JourneyStyle.OWN_SOUNDS_KEY] = own_sounds
+	return JourneyStyle.with_files_of({}, out)
+
+
+# `files` with the level of the sound for `slot` set to `percent` of how it was recorded. A slot with no sound
+# has no level to set.
+static func with_sound_level(files: Dictionary, slot: String, percent: float) -> Dictionary:
+	var out: Dictionary = files.duplicate(true)
+	var levels: Dictionary = (
+		(out.get(JourneyStyle.OWN_SOUND_LEVELS_KEY, {}) as Dictionary).duplicate()
+	)
+	levels[slot] = percent
+	out[JourneyStyle.OWN_SOUND_LEVELS_KEY] = levels
 	return JourneyStyle.with_files_of({}, out)
 
 
@@ -220,7 +246,8 @@ func _build_sounds() -> void:
 			"YOUR OWN SOUNDS",
 			(
 				"Your recordings in place of the app's sounds, wherever each plays inside the journey. WAV, "
-				+ "OGG or MP3, five seconds at most. A slot left empty keeps the app's sound."
+				+ "OGG or MP3, five seconds at most. A slot left empty keeps the app's sound. The number "
+				+ "beside a recording is its level: 100% plays it as recorded."
 			)
 		)
 	)
@@ -237,9 +264,31 @@ func _build_sounds() -> void:
 		var name_label: Label = _name_label()
 		_sound_names[slot] = name_label
 		row.add_child(name_label)
+		row.add_child(_level_box(slot))
 		row.add_child(_small_button("▶", _play_slot.bind(slot)))
 		row.add_child(_small_button("…", _choose_sound.bind(slot)))
 		row.add_child(_small_button("✕", _set_sound.bind("", slot)))
+
+
+# The box that sets how loud the recording for `slot` plays.
+func _level_box(slot: String) -> SpinBox:
+	var level: SpinBox = SpinBox.new()
+	level.min_value = 0.0
+	level.max_value = float(JourneyStyle.LOUDEST_OWN_SOUND_LEVEL)
+	level.step = LEVEL_STEP
+	level.value = float(JourneyStyle.DEFAULT_OWN_SOUND_LEVEL)
+	level.suffix = "%"
+	level.custom_minimum_size = Vector2(LEVEL_BOX_WIDTH, 0.0)
+	level.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"LEVEL: how loud this recording plays. 100% is as recorded, lower is quieter, and 0% is silent."
+		)
+	)
+	UITheme.style_spin_box(level)
+	level.value_changed.connect(_set_sound_level.bind(slot))
+	_sound_levels[slot] = level
+	return level
 
 
 # ── Choosing and clearing ────────────────────────────────────────────────────
@@ -289,12 +338,23 @@ func _set_sound(path: String, slot: String) -> void:
 	_report(with_sound(_files, slot, path))
 
 
-# Plays the recording picked for `slot`, as it will sound in the journey.
+# Sets how loud the recording for `slot` plays. The level comes first because it is what the box hands over;
+# the slot is bound on.
+func _set_sound_level(percent: float, slot: String) -> void:
+	if _showing_files:
+		return
+	_report(with_sound_level(_files, slot, percent))
+
+
+# Plays the recording picked for `slot`, as it will sound in the journey: at the level set for it.
 func _play_slot(slot: String) -> void:
 	var own_sounds: Dictionary = _files.get(JourneyStyle.OWN_SOUNDS_KEY, {})
 	var recording: AudioStream = StyleFiles.sound(str(own_sounds.get(slot, "")))
 	if recording != null:
+		var levels: Dictionary = _files.get(JourneyStyle.OWN_SOUND_LEVELS_KEY, {})
+		var level: int = int(levels.get(slot, JourneyStyle.DEFAULT_OWN_SOUND_LEVEL))
 		_player.stream = recording
+		_player.volume_db = JourneyStyle.own_sound_level_db(level)
 		_player.play()
 
 

@@ -16,7 +16,7 @@
   style, its nodes on cards of it, with each kind of node keeping its own colour. The end screen's panel, words, route and confetti are the
   style's too: a style that throws hearts rains hearts. A style can also carry **files of your own**: a **typeface** (TTF or
   OTF) for headings, a **panel picture** behind every panel, tiled or stretched and as faint as you set it, and
-  **your own sounds** in eight slots (click, hover, story line, confirm, back, win, lose, tick). Tick **ALSO USE FOR
+  **your own sounds** in nine slots (click, hover, story line, confirm, back, win, lose, tick, transition). Tick **ALSO USE FOR
   STORY TEXT** and the typeface carries storyboard lines, descriptions and a mini-game's own text too; a player can
   keep story text in the app's font with **OPTIONS → GENERAL → ACCESSIBILITY → STORY TEXT IN JOURNEY FONTS**. A
   journey's **detail page** in the journey list is drawn in its style too, so a player sees its look before they
@@ -71,12 +71,25 @@
   a shape and a word as well as a colour. Reaching the finish scores 100% less 10 for each catch; running out of
   time scores half the share covered. On a device it strokes on green and is still on red. Needs FHJ 0.9.4.
 - **Transitions between nodes are part of a style.** Under a style, the cover between two nodes takes the style's
-  deep surface instead of black, and a new part, **TRANSITION**, picks how it closes and opens: **Fade**, **Wipe**,
-  **Iris** or **Dissolve**. Each preset has one (Brass, Gothic and Girly iris; Neon and Cyberpunk wipe; Paper and
-  Horror dissolve; Stone and Glass fade), and **▶ PLAY THE TRANSITION** in the style editor shows it. The timing
+  deep surface instead of black, and a new part, **TRANSITION**, picks how it closes and opens. There are 24 kinds:
+  **Fade**; the wipes (**from the left**, **from the right**, **down**, **up**, **diagonal**), **Curtain**, **Barn door**, **Blinds**, **Upright blinds**, **Clock sweep** and **Page turn**, which cross the screen; **Iris**, **Diamond iris**, **Star iris** and **Heart iris**, which close on its centre; and **Dissolve**, **Checkerboard**, **Ink bleed**, **Drip**, **Scanlines**, **Glitch blocks**, **Shatter** and **Burn**, which break it up. Each preset has one (Stone fade, Brass clock sweep, Neon
+  scanlines, Paper page turn, Glass shatter, Gothic burn, Horror drip, Girly heart iris, Cyberpunk glitch
+  blocks), and **▶ PLAY THE TRANSITION** in the style editor shows it. The timing
   is the same for every kind, and a journey with no style fades through black exactly as before. Under a wipe, an
   iris or a dissolve the clip's picture stays lit, so the kind is the only effect on screen, and the movement
   eases in and out.
+- **Eight more presets, and more of everything they are made of.** New presets **Noir**, **Vaporwave**, **Tavern**,
+  **Sci-fi console**, **Pastel**, **Royal**, **Ocean** and **Winter**, each with a palette of its own that a
+  **Custom** style can use too. New materials **Brushed**, **Hatched**, **Halftone**, **Outline**, **Banded** and
+  **Frosted**; new panel frames **Bevelled**, **Stitched**, **Riveted**, **Chamfered**, **Banner** and **Pill**;
+  and new particles **Snow**, **Rain**, **Confetti**, **Stars**, **Smoke**, **Feathers**, **Fireflies** and
+  **Lightning**. The nine presets there were already are unchanged.
+- **Transitions have a sound.** Every kind but Fade makes one as the screen closes and a softer one as it opens,
+  in the style's **SOUNDS** voice, under the game-sounds switch and volume. A ninth slot in **YOUR OWN SOUNDS**,
+  **TRANSITION**, replaces it with a recording of yours, which is also heard under a Fade. A journey with no style
+  is as silent between nodes as before.
+- **Your own sounds have a level.** Each recording in **YOUR OWN SOUNDS** has a number beside it: 100% plays it
+  as recorded, lower is quieter, and it goes up to 200%. **▶** plays it at that level.
 - **Transitions no longer jump ahead on a slow frame.** The cover between nodes and the clip's picture and sound
   now move together, a step at a time. A stutter as the next clip starts used to throw the cover part of the way
   open at once; it now only holds it back for a moment.
