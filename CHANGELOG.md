@@ -51,8 +51,9 @@
   Cyberpunk glitch blocks, Noir blinds, Vaporwave diagonal wipe, Tavern barn door, Sci-fi console upright
   blinds, Pastel diamond iris, Royal curtain, Ocean wipe up and Winter dissolve. **▶ PLAY THE TRANSITION** in the
   style editor shows and sounds it. The timing is the same for every kind. Under every kind but Fade the clip's
-  picture stays lit, so the kind is the only effect on screen. A journey with no style fades through black, in
-  silence, exactly as before.
+  picture stays lit, so the kind is the only effect on screen. The same cover closes over
+  the last node and opens on the end screen, where there used to be a plain black fade and a spinner. A journey
+  with no style fades through black, in silence, exactly as before.
 - **Button feel is part of a style.** **BUTTON FEEL** picks how a button answers the pointer: **Tint** (the
   app's own), **Glow**, **Lift**, **Underline**, **Invert**, **Heavy edge**, **Ghost**, **Grow**, **Tab** or
   **Soften**. Each preset has one: Lift for Stone, Brass, Girly, Tavern and Pastel; Glow for Neon, Glass,

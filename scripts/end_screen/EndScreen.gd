@@ -11,6 +11,8 @@ const PANEL_HALF_W: int = 440
 const BORDER_WIDTH: int = 3
 const LOG_INDENT_PX: int = 14  # pixels of left indent per fork-nesting depth
 const ROUTE_PANE_HEIGHT: int = 220
+# Above everything on this screen, as the cover between nodes is above everything in a run.
+const COVER_LAYER: int = 100
 
 const GraphViewScene: PackedScene = preload("res://scenes/graph_view/GraphView.tscn")
 
@@ -56,6 +58,31 @@ var _actions_target: int = 0
 var _time_target: int = 0  # seconds
 
 
+# A run in a styled journey closed the style's cover over its last node before coming here
+# (GameLoop._leave_for_the_end_screen). This screen then starts behind a cover of its own, shut from its first
+# frame, and opens it with the kind and the sound of the journey's style, as the cover opens on any node. A run
+# that came by the app's own fade left no word, and nothing is done.
+func _open_the_cover_the_run_closed() -> void:
+	if not GameState.has_meta(TransitionStyle.END_SCREEN_COVER_META):
+		return
+	GameState.remove_meta(TransitionStyle.END_SCREEN_COVER_META)
+	var layer: CanvasLayer = CanvasLayer.new()
+	layer.layer = COVER_LAYER
+	add_child(layer)
+	var cover: ColorRect = ColorRect.new()
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(cover)
+	var transition: NodeTransition = NodeTransition.new()
+	layer.add_child(transition)
+	var no_clip: VideoStreamPlayer = null
+	transition.set_up(cover, no_clip)
+	transition.dress(_look)
+	transition.shut_now()
+	var onto_a_playing_clip: bool = false
+	await transition.open(onto_a_playing_clip)
+	layer.queue_free()
+
+
 func _ready() -> void:
 	UISound.game_complete()
 	_look = StyleInEffect.for_shared_display()
@@ -67,6 +94,7 @@ func _ready() -> void:
 	_populate()
 	_back_btn.pressed.connect(_on_back_pressed)
 	_maybe_add_save_run_button()
+	_open_the_cover_the_run_closed()
 	_play_reveal()
 
 

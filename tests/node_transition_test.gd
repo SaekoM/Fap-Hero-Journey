@@ -298,3 +298,31 @@ func test_the_clip_can_be_silenced_and_restored_at_once() -> void:
 	transition.restore_clip()
 	assert_float(_light()).is_equal(1.0)
 	assert_float(_clip.volume_db).is_equal_approx(NodeTransition.FULL_DB, 0.01)
+
+
+# ── With no clip: the end screen's cover ─────────────────────────────────────
+
+
+# The end screen opens a cover the run closed, and has no clip under it.
+func test_a_cover_with_no_clip_starts_shut_and_opens() -> void:
+	var cover: ColorRect = auto_free(ColorRect.new())
+	cover.size = Vector2(1600.0, 900.0)
+	var transition: NodeTransition = auto_free(NodeTransition.new())
+	var no_clip: VideoStreamPlayer = null
+	transition.set_up(cover, no_clip)
+	transition.dress(_style_of(WIPE))
+	transition.shut_now()
+	assert_bool(transition.is_shut()).is_true()
+	transition.start_opening(false)
+	_run(transition, NodeTransition.COVER_SECS + 0.1)
+	assert_bool(transition.is_shut()).is_false()
+	assert_float(transition._cover_amount).is_equal(0.0)
+
+
+func test_the_cover_into_the_end_screen_is_the_styles_colour() -> void:
+	var look: JourneyStyle = _style_of(WIPE)
+	assert_bool(look.is_apps_own).is_false()
+	var styled_cover: Color = TransitionStyle.cover_colour(look)
+	assert_bool(styled_cover.is_equal_approx(Color(look.surface_deep, 1.0))).is_true()
+	var apps_own_cover: Color = TransitionStyle.cover_colour(_style_of({}))
+	assert_bool(apps_own_cover.is_equal_approx(Color.BLACK)).is_true()

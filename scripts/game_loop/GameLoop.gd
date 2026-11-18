@@ -39,6 +39,7 @@ const TRANSITION_HOLD_TIME: float = 0.30
 # How long a clip's picture and sound take to die away at a round's tail: the tail fade starts this long before
 # the clip ends, and a skip that lands inside it ends the round.
 const CLIP_FADE_TIME: float = NodeTransition.CLIP_FADE_SECS
+const END_SCREEN_SCENE: String = "res://scenes/end_screen/EndScreen.tscn"
 # Process frames the transition keeps the black up after the video reports a texture — see
 # _await_video_ready for why the texture alone isn't proof of a presented frame.
 const VIDEO_READY_SETTLE_FRAMES: int = 4
@@ -152,6 +153,7 @@ var _style_at_this_node: Dictionary = {}
 var _node_data_at_this_node: Dictionary = {}
 # The cover between nodes and the clip's picture and sound under it: the one thing that moves any of the three.
 var _node_transition: NodeTransition = null
+var _leaving_for_the_end_screen: bool = false
 var _map_layer: CanvasLayer = null
 var _hud_map_btn: Button = null
 
@@ -3948,7 +3950,24 @@ func _transition_to_end_screen() -> void:
 		_record_run(true)  # completed run → scoreboard
 		_capture_completion_carryover()  # feature #5: stash Part-1 end-state so an installed sequel can resume
 	JourneySaveService.delete_save(GameState.Journey.get("folder_name", ""))
-	Transition.change_scene("res://scenes/end_screen/EndScreen.tscn")
+	_leave_for_the_end_screen()
+
+
+# Hands the screen over to the end screen. Under a style the cover closes over the last node as it does between
+# nodes, in the look of the place being left, and the end screen opens one in its place
+# (EndScreen._open_the_cover_the_run_closed). With no style in effect it is the app's own fade, as it always was.
+func _leave_for_the_end_screen() -> void:
+	if _leaving_for_the_end_screen:
+		return
+	_leaving_for_the_end_screen = true
+	var look: JourneyStyle = StyleInEffect.for_screen(_style_at_this_node)
+	if look.is_apps_own:
+		Transition.change_scene(END_SCREEN_SCENE)
+		return
+	_colour_the_cover()
+	await _node_transition.close()
+	GameState.set_meta(TransitionStyle.END_SCREEN_COVER_META, true)
+	Transition.change_scene_under_a_cover(END_SCREEN_SCENE, TransitionStyle.cover_colour(look))
 
 
 # Feature #5: on completing a BASE journey, stash its end-state keyed by the base's JourneyId so an
