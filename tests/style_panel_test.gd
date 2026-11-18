@@ -524,3 +524,285 @@ func test_a_discs_bands_stay_inside_it() -> void:
 	for band_radius: float in radii:
 		assert_bool(band_radius > 0.0).is_true()
 		assert_bool(band_radius + MiniGameDraw.BAND_WIDTH / 4.0 <= 30.0).is_true()
+
+
+# ── How a button answers the pointer ─────────────────────────────────────────
+
+
+func _custom_feel(feel: String, palette: String = JourneyStyle.PRESET_STONE) -> JourneyStyle:
+	return JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_CUSTOM, "palette": palette, "buttons": feel},
+		{},
+		UITheme.COLOUR_MODE_OFF
+	)
+
+
+func _button_with(feel: String, palette: String = JourneyStyle.PRESET_STONE) -> Button:
+	var style: JourneyStyle = _custom_feel(feel, palette)
+	return _styled_button(style.accent, style)
+
+
+# Tint is what every style's buttons did before feels: nothing about it may have moved.
+func test_tint_leaves_a_button_exactly_as_it_was() -> void:
+	var style: JourneyStyle = _custom_feel(JourneyStyle.BUTTONS_TINT)
+	var button: Button = _styled_button(style.accent, style)
+	for state: String in ["normal", "hover", "pressed"]:
+		var box: StyleBoxFlat = _box(button, state)
+		var plain: StyleBoxFlat = StylePanel.button_box(box.border_color, box.bg_color, style)
+		assert_int(box.shadow_size).is_equal(plain.shadow_size)
+		assert_int(box.border_width_bottom).is_equal(plain.border_width_bottom)
+	(
+		assert_bool(
+			_box(button, "hover").bg_color.is_equal_approx(
+				StylePanel.button_hover_fill(style.accent, style)
+			)
+		)
+		. is_true()
+	)
+
+
+func test_a_style_with_no_feel_stored_has_tint() -> void:
+	var older: Dictionary = {
+		"preset": JourneyStyle.PRESET_CUSTOM, "palette": JourneyStyle.PRESET_STONE
+	}
+	assert_str(str(JourneyStyle.normalize(older)["buttons"])).is_equal(JourneyStyle.BUTTONS_TINT)
+	assert_str(JourneyStyle.app_style().buttons).is_equal(JourneyStyle.BUTTONS_TINT)
+
+
+# Every feel but Lift and Ghost leaves a button at rest as it was: only the pointer brings it out.
+func test_only_lift_and_ghost_change_a_button_at_rest() -> void:
+	var plain: StyleBoxFlat = _box(_button_with(JourneyStyle.BUTTONS_TINT), "normal")
+	for feel: String in JourneyStyle.BUTTON_FEELS:
+		var resting: StyleBoxFlat = _box(_button_with(feel), "normal")
+		assert_bool(resting.bg_color.is_equal_approx(plain.bg_color)).is_equal(
+			feel != JourneyStyle.BUTTONS_GHOST
+		)
+		assert_bool(resting.border_width_bottom > plain.border_width_bottom).is_equal(
+			feel == JourneyStyle.BUTTONS_LIFT
+		)
+		assert_bool(resting.shadow_size > plain.shadow_size).is_equal(
+			feel == JourneyStyle.BUTTONS_LIFT
+		)
+
+
+func test_glow_is_a_halo_that_grows_when_pressed() -> void:
+	var button: Button = _button_with(JourneyStyle.BUTTONS_GLOW)
+	var under_pointer: StyleBoxFlat = _box(button, "hover")
+	var pressed: StyleBoxFlat = _box(button, "pressed")
+	assert_int(under_pointer.shadow_size).is_equal(StylePanel.FEEL_GLOW_SIZE)
+	assert_bool(pressed.shadow_size > under_pointer.shadow_size).is_true()
+	# A halo sits all round the button, not below it.
+	assert_bool(under_pointer.shadow_offset.is_equal_approx(Vector2.ZERO)).is_true()
+
+
+func test_lift_rises_under_the_pointer_and_sits_flat_when_pressed() -> void:
+	var button: Button = _button_with(JourneyStyle.BUTTONS_LIFT)
+	var plain: StyleBoxFlat = _box(_button_with(JourneyStyle.BUTTONS_TINT), "normal")
+	var resting: StyleBoxFlat = _box(button, "normal")
+	var under_pointer: StyleBoxFlat = _box(button, "hover")
+	var pressed: StyleBoxFlat = _box(button, "pressed")
+	assert_bool(resting.shadow_offset.y > 0.0).is_true()
+	assert_bool(under_pointer.shadow_offset.y > resting.shadow_offset.y).is_true()
+	assert_bool(under_pointer.shadow_size > resting.shadow_size).is_true()
+	assert_int(pressed.shadow_size).is_equal(0)
+	# What shows on any surface, however dark: the ledge, and the box and its words moving.
+	assert_int(resting.border_width_bottom).is_equal(StylePanel.FEEL_LIFT_RESTING_LEDGE)
+	assert_bool(under_pointer.border_width_bottom > resting.border_width_bottom).is_true()
+	assert_int(pressed.border_width_bottom).is_equal(plain.border_width_bottom)
+	assert_bool(under_pointer.expand_margin_top > 0.0).is_true()
+	assert_bool(under_pointer.content_margin_top < resting.content_margin_top).is_true()
+	assert_bool(pressed.content_margin_top > resting.content_margin_top).is_true()
+
+
+# Moving a button's words must not change how much room the button takes, or it would jump as the pointer
+# crosses it.
+func test_no_feel_changes_the_room_a_button_takes() -> void:
+	for feel: String in JourneyStyle.BUTTON_FEELS:
+		var button: Button = _button_with(feel)
+		var resting: StyleBoxFlat = _box(button, "normal")
+		var room: float = resting.content_margin_top + resting.content_margin_bottom
+		for state: String in ["hover", "pressed"]:
+			var box: StyleBoxFlat = _box(button, state)
+			assert_float(box.content_margin_top + box.content_margin_bottom).is_equal_approx(
+				room, 0.001
+			)
+			assert_float(box.content_margin_left).is_equal(resting.content_margin_left)
+
+
+# The HUD bar gives its buttons a smaller padding of its own, and keeps the way Lift moves their words.
+func test_a_bar_button_keeps_the_way_lift_moves_its_words() -> void:
+	var style: JourneyStyle = _custom_feel(JourneyStyle.BUTTONS_LIFT)
+	var button: Button = auto_free(Button.new())
+	HudStyle.style_bar_button(button, style.accent, style)
+	var resting: StyleBoxFlat = _box(button, "normal")
+	assert_float(resting.content_margin_top).is_equal(resting.content_margin_bottom)
+	assert_bool(_box(button, "hover").content_margin_top < resting.content_margin_top).is_true()
+	assert_bool(_box(button, "pressed").content_margin_top > resting.content_margin_top).is_true()
+
+
+func test_underline_is_a_heavy_bar_along_the_bottom_only() -> void:
+	var button: Button = _button_with(JourneyStyle.BUTTONS_UNDERLINE)
+	var under_pointer: StyleBoxFlat = _box(button, "hover")
+	assert_int(under_pointer.border_width_bottom).is_equal(StylePanel.FEEL_UNDERLINE_WIDTH)
+	assert_bool(under_pointer.border_width_bottom > under_pointer.border_width_top).is_true()
+	assert_int(_box(button, "pressed").border_width_bottom).is_equal(
+		StylePanel.FEEL_UNDERLINE_WIDTH
+	)
+
+
+func test_invert_fills_with_the_buttons_colour_under_the_pointer() -> void:
+	var style: JourneyStyle = _custom_feel(JourneyStyle.BUTTONS_INVERT)
+	var button: Button = _styled_button(style.accent, style)
+	assert_bool(_box(button, "hover").bg_color.is_equal_approx(Color(style.accent, 1.0))).is_true()
+	(
+		assert_bool(
+			_box(button, "pressed").bg_color.is_equal_approx(_box(button, "hover").bg_color)
+		)
+		. is_false()
+	)
+
+
+# Under every feel, on a dark surface and a light one, a button's words can be read on its fill in each state.
+func test_a_button_can_be_read_under_every_feel() -> void:
+	var words: Dictionary = {
+		"normal": "font_color", "hover": "font_hover_color", "pressed": "font_pressed_color"
+	}
+	for palette: String in [JourneyStyle.PRESET_STONE, JourneyStyle.PRESET_PAPER]:
+		for feel: String in JourneyStyle.BUTTON_FEELS:
+			var style: JourneyStyle = _custom_feel(feel, palette)
+			for colour: Color in [style.accent, style.second]:
+				var button: Button = _styled_button(colour, style)
+				for state: String in words:
+					var fill: Color = Color(_box(button, state).bg_color, 1.0)
+					var contrast: float = UITheme.contrast_ratio(
+						button.get_theme_color(words[state]), fill
+					)
+					assert_bool(contrast >= UITheme.MIN_UI_CONTRAST).is_true()
+
+
+# A button that may be disabled, and SKIP and MAP on a storyboard, take the feel like any other.
+func test_a_disableable_button_and_a_corner_button_take_the_feel() -> void:
+	var style: JourneyStyle = _custom_feel(JourneyStyle.BUTTONS_UNDERLINE)
+	var may_be_disabled: Button = auto_free(Button.new())
+	StylePanel.style_disableable_button(may_be_disabled, style.accent, style)
+	assert_int(_box(may_be_disabled, "hover").border_width_bottom).is_equal(
+		StylePanel.FEEL_UNDERLINE_WIDTH
+	)
+	var skip: Button = auto_free(Button.new())
+	StoryboardStyle.style_corner_button(skip, style.accent, style)
+	assert_int(_box(skip, "hover").border_width_bottom).is_equal(StylePanel.FEEL_UNDERLINE_WIDTH)
+
+
+func test_every_preset_has_the_feel_the_owner_picked() -> void:
+	var picked: Dictionary = {
+		JourneyStyle.BUTTONS_TINT: [JourneyStyle.PRESET_APP],
+		JourneyStyle.BUTTONS_LIFT:
+		[
+			JourneyStyle.PRESET_STONE,
+			JourneyStyle.PRESET_BRASS,
+			JourneyStyle.PRESET_GIRLY,
+			JourneyStyle.PRESET_TAVERN,
+			JourneyStyle.PRESET_PASTEL,
+		],
+		JourneyStyle.BUTTONS_GLOW:
+		[
+			JourneyStyle.PRESET_NEON,
+			JourneyStyle.PRESET_GLASS,
+			JourneyStyle.PRESET_VAPORWAVE,
+			JourneyStyle.PRESET_ROYAL,
+			JourneyStyle.PRESET_OCEAN,
+		],
+		JourneyStyle.BUTTONS_UNDERLINE:
+		[
+			JourneyStyle.PRESET_PAPER,
+			JourneyStyle.PRESET_GOTHIC,
+			JourneyStyle.PRESET_CONSOLE,
+			JourneyStyle.PRESET_WINTER,
+		],
+		JourneyStyle.BUTTONS_INVERT:
+		[JourneyStyle.PRESET_HORROR, JourneyStyle.PRESET_CYBERPUNK, JourneyStyle.PRESET_NOIR],
+	}
+	var presets_seen: int = 0
+	for feel: String in picked:
+		for preset: String in picked[feel]:
+			assert_str(_style_of(preset).buttons).is_equal(feel)
+			presets_seen += 1
+	assert_int(presets_seen).is_equal(JourneyStyle.PRESETS.size())
+
+
+# ── The feels added later ────────────────────────────────────────────────────
+
+
+func test_heavy_edge_thickens_the_whole_border() -> void:
+	var button: Button = _button_with(JourneyStyle.BUTTONS_HEAVY)
+	var resting: StyleBoxFlat = _box(button, "normal")
+	for state: String in ["hover", "pressed"]:
+		var box: StyleBoxFlat = _box(button, state)
+		assert_int(box.border_width_left).is_equal(StylePanel.FEEL_HEAVY_EDGE_WIDTH)
+		assert_int(box.border_width_top).is_equal(StylePanel.FEEL_HEAVY_EDGE_WIDTH)
+		assert_bool(box.border_width_left > resting.border_width_left).is_true()
+
+
+# At rest a ghost is its words alone, set against the panel; the pointer brings its box out as it would be.
+func test_a_ghost_is_only_its_words_until_the_pointer_finds_it() -> void:
+	for palette: String in [JourneyStyle.PRESET_STONE, JourneyStyle.PRESET_PAPER]:
+		var style: JourneyStyle = _custom_feel(JourneyStyle.BUTTONS_GHOST, palette)
+		var button: Button = _styled_button(style.accent, style)
+		var resting: StyleBoxFlat = _box(button, "normal")
+		assert_float(resting.bg_color.a).is_equal(0.0)
+		assert_float(resting.border_color.a).is_equal(0.0)
+		var on_the_panel: float = UITheme.contrast_ratio(
+			button.get_theme_color("font_color"), Color(style.surface, 1.0)
+		)
+		assert_bool(on_the_panel >= UITheme.MIN_TEXT_CONTRAST).is_true()
+		assert_float(_box(button, "hover").bg_color.a).is_equal(1.0)
+		assert_bool(_box(button, "hover").border_color.a > 0.0).is_true()
+
+
+func test_grow_swells_under_the_pointer_and_is_its_own_size_when_pressed() -> void:
+	var button: Button = _button_with(JourneyStyle.BUTTONS_GROW)
+	var under_pointer: StyleBoxFlat = _box(button, "hover")
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		assert_float(under_pointer.get_expand_margin(side)).is_equal(StylePanel.FEEL_GROW_BY)
+		assert_float(_box(button, "pressed").get_expand_margin(side)).is_equal(0.0)
+		assert_float(_box(button, "normal").get_expand_margin(side)).is_equal(0.0)
+
+
+func test_tab_is_a_heavy_bar_down_the_left_side_only() -> void:
+	var button: Button = _button_with(JourneyStyle.BUTTONS_TAB)
+	var under_pointer: StyleBoxFlat = _box(button, "hover")
+	assert_int(under_pointer.border_width_left).is_equal(StylePanel.FEEL_TAB_WIDTH)
+	assert_bool(under_pointer.border_width_left > under_pointer.border_width_right).is_true()
+	assert_int(_box(button, "pressed").border_width_left).is_equal(StylePanel.FEEL_TAB_WIDTH)
+
+
+# Even a frame that cuts a button's corners straight has them rounded off under the pointer.
+func test_soften_rounds_a_buttons_corners_whatever_its_frame() -> void:
+	for frame: String in [JourneyStyle.FRAME_PLAIN, JourneyStyle.FRAME_NOTCHED]:
+		var style: JourneyStyle = (
+			JourneyStyle
+			. resolve(
+				{
+					"preset": JourneyStyle.PRESET_CUSTOM,
+					"palette": JourneyStyle.PRESET_STONE,
+					"frame": frame,
+					"buttons": JourneyStyle.BUTTONS_SOFTEN,
+				},
+				{},
+				UITheme.COLOUR_MODE_OFF
+			)
+		)
+		var button: Button = _styled_button(style.accent, style)
+		var resting: StyleBoxFlat = _box(button, "normal")
+		var under_pointer: StyleBoxFlat = _box(button, "hover")
+		assert_int(under_pointer.corner_radius_top_left).is_equal(StylePanel.FEEL_SOFTEN_RADIUS)
+		assert_bool(under_pointer.corner_radius_top_left > resting.corner_radius_top_left).is_true()
+		assert_bool(under_pointer.corner_detail > 1).is_true()
+
+
+func test_every_feel_has_a_name_and_no_two_share_one() -> void:
+	var names_seen: Dictionary = {}
+	for feel: String in JourneyStyle.BUTTON_FEELS:
+		var shown_name: String = str(JourneyStyle.BUTTON_FEEL_NAMES[feel])
+		assert_bool(names_seen.has(shown_name)).is_false()
+		names_seen[shown_name] = true

@@ -68,3 +68,23 @@ func test_a_button_with_no_boxes_of_its_own_is_left_alone() -> void:
 	add_child(button)
 	ButtonLetters.centre(button, 8, 8)
 	assert_bool(button.has_theme_stylebox_override("normal")).is_false()
+
+
+# A style's button feel may move a button's words up under the pointer and down when pressed. Centring the
+# letters keeps that, on top of its own correction, however often it is done.
+func test_centring_keeps_the_way_a_buttons_feel_moves_its_words() -> void:
+	var button: Button = _button("◇ MAP")
+	var under_pointer: StyleBox = button.get_theme_stylebox("hover")
+	under_pointer.content_margin_top = 6.0
+	under_pointer.content_margin_bottom = 10.0
+	var pressed: StyleBox = button.get_theme_stylebox("pressed")
+	pressed.content_margin_top = 9.0
+	pressed.content_margin_bottom = 7.0
+	for _again: int in 3:
+		ButtonLetters.centre(button, 8, 8)
+		var resting: StyleBox = button.get_theme_stylebox("normal")
+		assert_float(under_pointer.content_margin_top).is_equal(resting.content_margin_top - 2.0)
+		assert_float(pressed.content_margin_top).is_equal(resting.content_margin_top + 1.0)
+		for state: String in ButtonLetters.BOX_STATES:
+			var box: StyleBox = button.get_theme_stylebox(state)
+			assert_float(box.content_margin_top + box.content_margin_bottom).is_equal(16.0)

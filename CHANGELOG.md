@@ -86,6 +86,17 @@
   **Lightning**. The nine presets there were already are unchanged.
 - **Turning JOURNEY STYLES on or off mid-journey takes effect at once.** The bar, the journey's sounds, the beat
   bar, the map and the transition used to keep the old look until the next node.
+- **Button feel, a seventh part of a style.** **BUTTON FEEL** picks how a button answers the pointer: **Tint** (as
+  before), **Glow**, **Lift**, **Underline** or **Invert**. Every preset has one (Lift for Stone, Brass, Girly,
+  Tavern and Pastel; Glow for Neon, Glass, Vaporwave, Royal and Ocean; Underline for Paper, Gothic, Sci-fi
+  console and Winter; Invert for Horror, Cyberpunk and Noir). It reaches every styled button, the HUD bar's and
+  a storyboard's SKIP and MAP included. A journey with no style keeps Tint. **TRY THIS BUTTON** in the style
+  picker is a real button in the style, to feel it before playing.
+- **Six more sound voices and five more button feels.** **SOUNDS** adds **Music box**, **Bells**, **Arcade**,
+  **Wooden**, **Organ** and **Pluck**; a voice can now change how a sound fades, starts and rings, not only its
+  pitch. Nine presets move to them: Girly and Pastel to Music box, Royal and Winter to Bells, Cyberpunk and
+  Vaporwave to Arcade, Tavern to Wooden, Gothic to Organ and Noir to Pluck. **BUTTON FEEL** adds **Heavy edge**,
+  **Ghost**, **Grow**, **Tab** and **Soften**; presets keep the feels they had.
 - **Transitions have a sound.** Every kind but Fade makes one as the screen closes and a softer one as it opens,
   in the style's **SOUNDS** voice, under the game-sounds switch and volume. A ninth slot in **YOUR OWN SOUNDS**,
   **TRANSITION**, replaces it with a recording of yours, which is also heard under a Fade. A journey with no style

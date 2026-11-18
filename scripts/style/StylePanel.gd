@@ -62,6 +62,41 @@ const BUTTON_GLOW_SIZE: int = 6
 const BUTTON_GLOW_ALPHA: float = 0.4
 const DISABLED_EDGE_ALPHA: float = 0.8
 
+# How each button feel shows (give_feel).
+# Glow: a soft halo in the button's colour, wider and stronger while pressed.
+const FEEL_GLOW_SIZE: int = 7
+const FEEL_GLOW_ALPHA: float = 0.45
+const FEEL_GLOW_PRESSED_SIZE: int = 11
+const FEEL_GLOW_PRESSED_ALPHA: float = 0.7
+# Lift: the button is a raised key. At rest it stands on a ledge (a thicker bottom edge) over a shadow. Under the
+# pointer it rises: the ledge deepens, the box grows upwards, its words go up with it and the shadow lengthens.
+# Pressed, it is pushed flat: no ledge, no shadow, its words a touch lower.
+# The shadow alone was the first version, and on a dark surface a dark shadow can't be seen: the owner found Lift
+# and Tint looked exactly the same (2026-11-17). The ledge and the movement show on any surface.
+const FEEL_LIFT_SHADE_ALPHA: float = 0.7
+const FEEL_LIFT_RESTING_SIZE: int = 3
+const FEEL_LIFT_RESTING_DROP: float = 3.0
+const FEEL_LIFT_RAISED_SIZE: int = 7
+const FEEL_LIFT_RAISED_DROP: float = 6.0
+const FEEL_LIFT_RESTING_LEDGE: int = 4
+const FEEL_LIFT_RAISED_LEDGE: int = 6
+const FEEL_LIFT_RISE: float = 2.0
+const FEEL_LIFT_PRESS: float = 1.0
+# Underline: a heavy bar along the bottom edge.
+const FEEL_UNDERLINE_WIDTH: int = 5
+# Invert: filled with its colour under the pointer, and a shade darker while pressed.
+const FEEL_INVERT_PRESSED_DARKEN: float = 0.25
+# Heavy edge: the whole border thickens.
+const FEEL_HEAVY_EDGE_WIDTH: int = 4
+# Ghost: at rest only its words are there, on the panel itself; the pointer brings its box out.
+# Grow: the box swells this far every way under the pointer, and is its own size again when pressed.
+const FEEL_GROW_BY: float = 3.0
+# Tab: a heavy bar down its left side.
+const FEEL_TAB_WIDTH: int = 6
+# Soften: its corners round off.
+const FEEL_SOFTEN_RADIUS: int = 16
+const FEEL_SOFTEN_CORNER_DETAIL: int = 8
+
 
 # The panel's surface and border for `style`.
 static func stylebox(style: JourneyStyle) -> StyleBoxFlat:
@@ -310,6 +345,7 @@ static func style_button(button: Button, colour: Color, style: JourneyStyle) -> 
 	StyleFiles.give_heading_font(button, style)
 	if style.palette == JourneyStyle.PRESET_APP:
 		UITheme.style_button(button, colour)
+		give_feel(button, colour, style)
 		return
 	var resting: Color = style.surface_deep
 	var hovered: Color = button_hover_fill(colour, style)
@@ -327,6 +363,82 @@ static func style_button(button: Button, colour: Color, style: JourneyStyle) -> 
 	button.add_theme_stylebox_override("hover", button_box(edge, hovered, style))
 	button.add_theme_stylebox_override("pressed", button_box(edge, colour, style))
 	button.add_theme_stylebox_override("focus", UITheme.focus_ring_style())
+	give_feel(button, colour, style)
+
+
+# Gives a button that already has its three boxes (normal, hover, pressed) the feel of `style`: how it answers
+# the pointer. Tint, the app's own, is the boxes as they are, so a journey with no style is untouched. Every
+# other feel changes only what the pointer brings: a button at rest looks the same under all of them but Lift,
+# which stands it on a ledge and a shadow, and Ghost, which leaves only its words.
+static func give_feel(button: Button, colour: Color, style: JourneyStyle) -> void:
+	if style.buttons == JourneyStyle.BUTTONS_TINT:
+		return
+	var resting: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+	var under_pointer: StyleBoxFlat = button.get_theme_stylebox("hover") as StyleBoxFlat
+	var pressed: StyleBoxFlat = button.get_theme_stylebox("pressed") as StyleBoxFlat
+	if resting == null or under_pointer == null or pressed == null:
+		return
+	var solid: Color = Color(colour.r, colour.g, colour.b, 1.0)
+	match style.buttons:
+		JourneyStyle.BUTTONS_GLOW:
+			_give_shadow(under_pointer, Color(solid, FEEL_GLOW_ALPHA), FEEL_GLOW_SIZE, 0.0)
+			_give_shadow(
+				pressed, Color(solid, FEEL_GLOW_PRESSED_ALPHA), FEEL_GLOW_PRESSED_SIZE, 0.0
+			)
+		JourneyStyle.BUTTONS_LIFT:
+			var shade: Color = Color(Color.BLACK, FEEL_LIFT_SHADE_ALPHA)
+			_give_shadow(resting, shade, FEEL_LIFT_RESTING_SIZE, FEEL_LIFT_RESTING_DROP)
+			resting.border_width_bottom = FEEL_LIFT_RESTING_LEDGE
+			_give_shadow(under_pointer, shade, FEEL_LIFT_RAISED_SIZE, FEEL_LIFT_RAISED_DROP)
+			under_pointer.border_width_bottom = FEEL_LIFT_RAISED_LEDGE
+			under_pointer.expand_margin_top = FEEL_LIFT_RISE
+			_move_words(under_pointer, -FEEL_LIFT_RISE)
+			_give_shadow(pressed, shade, 0, 0.0)
+			_move_words(pressed, FEEL_LIFT_PRESS)
+		JourneyStyle.BUTTONS_UNDERLINE:
+			under_pointer.border_width_bottom = FEEL_UNDERLINE_WIDTH
+			pressed.border_width_bottom = FEEL_UNDERLINE_WIDTH
+		JourneyStyle.BUTTONS_INVERT:
+			var pressed_fill: Color = solid.darkened(FEEL_INVERT_PRESSED_DARKEN)
+			under_pointer.bg_color = solid
+			pressed.bg_color = pressed_fill
+			button.add_theme_color_override("font_hover_color", UITheme.text_on(solid))
+			button.add_theme_color_override("font_pressed_color", UITheme.text_on(pressed_fill))
+		JourneyStyle.BUTTONS_HEAVY:
+			under_pointer.set_border_width_all(FEEL_HEAVY_EDGE_WIDTH)
+			pressed.set_border_width_all(FEEL_HEAVY_EDGE_WIDTH)
+		JourneyStyle.BUTTONS_GHOST:
+			# Nothing of the box shows at rest, so its words have to be readable on the panel behind it. The
+			# fill keeps the panel's colour under its full transparency, which is what its words are set against.
+			resting.bg_color = Color(style.surface, 0.0)
+			resting.border_color = Color(resting.border_color, 0.0)
+			resting.shadow_size = 0
+			button.add_theme_color_override(
+				"font_color",
+				JourneyStyle.readable_on(solid, style.surface, UITheme.MIN_TEXT_CONTRAST)
+			)
+		JourneyStyle.BUTTONS_GROW:
+			under_pointer.set_expand_margin_all(FEEL_GROW_BY)
+		JourneyStyle.BUTTONS_TAB:
+			under_pointer.border_width_left = FEEL_TAB_WIDTH
+			pressed.border_width_left = FEEL_TAB_WIDTH
+		JourneyStyle.BUTTONS_SOFTEN:
+			for softened: StyleBoxFlat in [under_pointer, pressed]:
+				softened.set_corner_radius_all(FEEL_SOFTEN_RADIUS)
+				softened.corner_detail = FEEL_SOFTEN_CORNER_DETAIL
+
+
+# Moves what `box` holds `down` pixels (up, for a negative number) without changing how much room it takes.
+static func _move_words(box: StyleBoxFlat, down: float) -> void:
+	box.content_margin_top += down
+	box.content_margin_bottom -= down
+
+
+# A shadow of `size` in `colour` under `box`, dropped `drop` pixels below it. With no size there is none.
+static func _give_shadow(box: StyleBoxFlat, colour: Color, size: int, drop: float) -> void:
+	box.shadow_color = colour
+	box.shadow_size = size
+	box.shadow_offset = Vector2(0.0, drop)
 
 
 # style_button for a button that may be disabled: it then sits quiet on the style's deep surface, still readable.

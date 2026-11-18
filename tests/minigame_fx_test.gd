@@ -479,3 +479,93 @@ func test_a_slow_turner_turns_slower_than_the_usual_tumble() -> void:
 		var thrown: CPUParticles2D = _burst_in(host)
 		assert_bool(thrown.angular_velocity_max < MiniGameFx.TUMBLE_SPEED).is_true()
 		assert_bool(thrown.angular_velocity_max > 0.0).is_true()
+
+
+# ── The voices added later ───────────────────────────────────────────────────
+
+
+# A voice shapes a sound only where it says so; the six older voices say nothing, so they sound as they did.
+func test_only_the_newer_voices_shape_a_sound() -> void:
+	for set_id: String in ["app", "low", "bright", "square", "soft", "high"]:
+		assert_dict(UISound.shaping_of(set_id)).is_empty()
+	for set_id: String in ["music_box", "bells", "arcade", "wooden", "organ", "pluck"]:
+		var shaping: Dictionary = UISound.shaping_of(set_id)
+		assert_bool(shaping.is_empty()).is_false()
+		for part: String in shaping:
+			assert_bool(UISound.VOICE_SHAPING.has(part)).is_true()
+	assert_dict(UISound.shaping_of("kazoo")).is_empty()
+
+
+# A recipe made in a voice carries the voice's shaping as a fifth part, after the four it always had.
+func test_a_recipe_in_a_voice_carries_its_shaping() -> void:
+	var made: Array = UISound.recipe_in_set([[440.0], 0.4, 0.3, "sine"], "bells")
+	assert_int(made.size()).is_equal(5)
+	assert_dict(made[4]).is_equal(UISound.shaping_of("bells"))
+	assert_dict(UISound.recipe_in_set([[440.0], 0.4, 0.3, "sine"], "app")[4]).is_empty()
+
+
+func _loudest(stream: AudioStreamWAV, from_share: float, to_share: float) -> int:
+	var samples: int = stream.data.size() / 2
+	var loudest: int = 0
+	for index: int in range(int(samples * from_share), int(samples * to_share)):
+		loudest = maxi(loudest, absi(stream.data.decode_s16(index * 2)))
+	return loudest
+
+
+# A pluck has all but gone by its second half; an organ note is still sounding there.
+func test_a_voices_decay_decides_how_long_a_sound_rings() -> void:
+	var note: Array = [[440.0], 0.4, 0.5, "sine"]
+	var plucked: AudioStreamWAV = UISound._blip_from(UISound.recipe_in_set(note, "pluck"))
+	var held: AudioStreamWAV = UISound._blip_from(UISound.recipe_in_set(note, "organ"))
+	var plucked_tail: float = float(_loudest(plucked, 0.5, 1.0)) / _loudest(plucked, 0.0, 0.5)
+	var held_tail: float = float(_loudest(held, 0.5, 1.0)) / _loudest(held, 0.0, 0.5)
+	assert_bool(plucked_tail < 0.1).is_true()
+	assert_bool(held_tail > plucked_tail * 3.0).is_true()
+
+
+# An organ's soft start must not swallow a tick: a sound's attack is never more than a quarter of its length.
+func test_a_slow_voice_still_lets_a_tick_be_heard() -> void:
+	var tick: Array = UISound.recipe_in_set(UISound.GAME_BLIPS["dial_tick"], "organ")
+	var stream: AudioStreamWAV = UISound._blip_from(tick)
+	var wanted: float = float(tick[2]) * 32767.0
+	assert_bool(_loudest(stream, 0.0, 1.0) > wanted * 0.2).is_true()
+
+
+# Arcade holds a sound to a few levels of loudness, so its samples take only a handful of values.
+func test_arcade_holds_a_sound_to_a_few_levels() -> void:
+	var made: Array = UISound.recipe_in_set([[440.0], 0.2, 0.5, "sine"], "arcade")
+	var stream: AudioStreamWAV = UISound._blip_from(made)
+	var levels_seen: Dictionary = {}
+	for index: int in stream.data.size() / 2:
+		levels_seen[stream.data.decode_s16(index * 2)] = true
+	var steps: int = int(UISound.SOUND_SETS["arcade"]["steps"])
+	assert_bool(levels_seen.size() <= steps * 2 + 1).is_true()
+	assert_bool(levels_seen.size() > 2).is_true()
+
+
+# With no shaping, a sound is made exactly as it was before voices could shape one.
+func test_a_sound_with_no_shaping_is_made_as_it_always_was() -> void:
+	var written: Array = [[440.0, 660.0], 0.1, 0.4, "square"]
+	var plain: AudioStreamWAV = UISound._blip_from(written)
+	var in_the_apps_voice: AudioStreamWAV = UISound._blip_from(
+		UISound.recipe_in_set(written, "app")
+	)
+	assert_bool(plain.data == in_the_apps_voice.data).is_true()
+
+
+func test_the_presets_that_moved_have_their_new_voices() -> void:
+	var moved: Dictionary = {
+		JourneyStyle.PRESET_GIRLY: JourneyStyle.SOUNDS_MUSIC_BOX,
+		JourneyStyle.PRESET_PASTEL: JourneyStyle.SOUNDS_MUSIC_BOX,
+		JourneyStyle.PRESET_ROYAL: JourneyStyle.SOUNDS_BELLS,
+		JourneyStyle.PRESET_WINTER: JourneyStyle.SOUNDS_BELLS,
+		JourneyStyle.PRESET_CYBERPUNK: JourneyStyle.SOUNDS_ARCADE,
+		JourneyStyle.PRESET_VAPORWAVE: JourneyStyle.SOUNDS_ARCADE,
+		JourneyStyle.PRESET_TAVERN: JourneyStyle.SOUNDS_WOODEN,
+		JourneyStyle.PRESET_GOTHIC: JourneyStyle.SOUNDS_ORGAN,
+		JourneyStyle.PRESET_NOIR: JourneyStyle.SOUNDS_PLUCK,
+	}
+	for preset: String in moved:
+		assert_str(str(JourneyStyle.PRESET_PARTS[preset][JourneyStyle.PART_SOUNDS])).is_equal(
+			moved[preset]
+		)

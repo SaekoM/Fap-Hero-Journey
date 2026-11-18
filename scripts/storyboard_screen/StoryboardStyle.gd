@@ -115,6 +115,7 @@ static func style_corner_button(button: Button, colour: Color, style: JourneySty
 	button.add_theme_stylebox_override("hover", corner_button_box(edge, hovered, style))
 	button.add_theme_stylebox_override("pressed", corner_button_box(edge, colour, style))
 	button.add_theme_stylebox_override("focus", UITheme.focus_ring_style())
+	StylePanel.give_feel(button, colour, style)
 
 
 # One state of SKIP or MAP: a game's button box, made small enough for the corner of the screen.

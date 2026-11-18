@@ -127,6 +127,11 @@ const TRANSITION_OPENING_OWN_DB: float = -8.0
 #   length   multiplies how long a sound rings
 #   loudness multiplies its loudness
 #   voice    the wave a plain sine becomes ("" keeps it); square, saw and noise sounds keep their own
+# and, only where a voice has it (VOICE_SHAPING), how the sound is shaped as it is made:
+#   decay     how fast it dies away: higher is a pluck or a knock, lower rings on
+#   attack    seconds it takes to come up to full: longer is a soft start
+#   overtone  a second, quieter tone this many times the pitch above it, and overtone_level how loud that is
+#   steps     how many levels of loudness it is held to: few makes it crunch like an old console
 const SOUND_SET_APP: String = "app"
 
 # Which of a journey's own sounds stands in for each of the app's (JourneyStyle.SOUND_SLOTS). A sound not listed
@@ -167,7 +172,79 @@ const SOUND_SETS: Dictionary = {
 	"square": {"pitch": 2.0, "noise": 1.3, "length": 0.9, "loudness": 0.6, "voice": "square"},
 	"soft": {"pitch": 1.0, "noise": 0.5, "length": 0.9, "loudness": 0.75, "voice": ""},
 	"high": {"pitch": 2.0, "noise": 1.3, "length": 1.5, "loudness": 0.9, "voice": ""},
+	# High, quick to fade, with a ringing tone a twelfth above.
+	"music_box":
+	{
+		"pitch": 2.0,
+		"noise": 1.4,
+		"length": 1.1,
+		"loudness": 0.8,
+		"voice": "",
+		"decay": 6.0,
+		"overtone": 3.0,
+		"overtone_level": 0.3,
+	},
+	# Slow to fade, with the clang of a tone that is not quite in tune with it.
+	"bells":
+	{
+		"pitch": 1.0,
+		"noise": 1.2,
+		"length": 1.9,
+		"loudness": 0.75,
+		"voice": "",
+		"decay": 2.2,
+		"overtone": 2.76,
+		"overtone_level": 0.45,
+	},
+	# A square wave held to a few levels of loudness, like an old console.
+	"arcade":
+	{
+		"pitch": 1.0,
+		"noise": 0.9,
+		"length": 0.8,
+		"loudness": 0.55,
+		"voice": "square",
+		"decay": 2.5,
+		"steps": 5,
+	},
+	# A short, dull knock.
+	"wooden":
+	{
+		"pitch": 0.75,
+		"noise": 0.45,
+		"length": 0.5,
+		"loudness": 1.0,
+		"voice": "triangle",
+		"decay": 9.0,
+	},
+	# A soft start, held, with the octave stacked on top.
+	"organ":
+	{
+		"pitch": 1.0,
+		"noise": 0.7,
+		"length": 1.3,
+		"loudness": 0.6,
+		"voice": "",
+		"attack": 0.03,
+		"decay": 1.2,
+		"overtone": 2.0,
+		"overtone_level": 0.5,
+	},
+	# A sharp saw that dies at once.
+	"pluck":
+	{"pitch": 1.0, "noise": 1.1, "length": 0.7, "loudness": 0.6, "voice": "saw", "decay": 8.0},
 }
+# What a voice may say about how a sound is shaped, and what each is when it says nothing: the shape every sound
+# had before voices could change it.
+const VOICE_SHAPING: Dictionary = {
+	"decay": 3.5,
+	"attack": 0.003,
+	"overtone": 0.0,
+	"overtone_level": 0.0,
+	"steps": 0,
+}
+# A sound's attack is never more than this share of its length, so a slow voice can't swallow a tick whole.
+const LONGEST_ATTACK_SHARE: float = 0.25
 
 const GAME_SOUNDS: Array[String] = [
 	"item_use",
@@ -325,7 +402,19 @@ static func recipe_in_set(recipe: Array, set_id: String) -> Array:
 		float(recipe[1]) * float(voice["length"]),
 		float(recipe[2]) * float(voice["loudness"]),
 		wave,
+		shaping_of(set_id),
 	]
+
+
+# How the voice `set_id` shapes a sound as it is made: only what it sets differently from VOICE_SHAPING. Empty for
+# the app's own, for a voice that leaves the shape alone, and for one that doesn't exist.
+static func shaping_of(set_id: String) -> Dictionary:
+	var voice: Dictionary = SOUND_SETS.get(set_id, {})
+	var shaping: Dictionary = {}
+	for part: String in VOICE_SHAPING:
+		if voice.has(part):
+			shaping[part] = voice[part]
+	return shaping
 
 
 # Every mini-game sound in the voice `set_id`: kind -> stream.
@@ -347,7 +436,9 @@ func _keep_sound_set(set_id: String, streams: Dictionary) -> void:
 
 
 func _blip_from(recipe: Array) -> AudioStreamWAV:
-	return _make_blip(recipe[0], float(recipe[1]), float(recipe[2]), str(recipe[3]))
+	# A recipe as written has four parts; one made in a voice has the voice's shaping as a fifth.
+	var shaping: Dictionary = recipe[4] if recipe.size() > 4 else {}
+	return _make_blip(recipe[0], float(recipe[1]), float(recipe[2]), str(recipe[3]), shaping)
 
 
 # The stream for `kind` right now: the voice's if it has one ready, otherwise the app's own. `voice` is the voice
@@ -644,7 +735,10 @@ func _build_streams() -> void:
 # Renders `notes` (played in equal time slices) into a mono 16-bit AudioStreamWAV.
 # Phase is integrated continuously across note changes so segment boundaries don't
 # click; a 3 ms attack + exponential decay shapes the whole blip.
-func _make_blip(notes: Array, duration: float, amp: float, wave: String) -> AudioStreamWAV:
+# `shaping` is what a voice sets differently from VOICE_SHAPING; with none, a blip is made as it always was.
+func _make_blip(
+	notes: Array, duration: float, amp: float, wave: String, shaping: Dictionary = {}
+) -> AudioStreamWAV:
 	var n: int = int(duration * MIX_RATE)
 	var data: PackedByteArray = PackedByteArray()
 	data.resize(n * 2)
@@ -652,7 +746,16 @@ func _make_blip(notes: Array, duration: float, amp: float, wave: String) -> Audi
 	var phase: float = 0.0
 	var lp: float = 0.0  # one-pole lowpass state (used by the "noise" wave)
 	var seg: int = maxi(notes.size(), 1)
-	const ATTACK: float = 0.003
+	var attack: float = minf(
+		float(shaping.get("attack", VOICE_SHAPING["attack"])), duration * LONGEST_ATTACK_SHARE
+	)
+	var decay: float = float(shaping.get("decay", VOICE_SHAPING["decay"]))
+	var overtone: float = float(shaping.get("overtone", VOICE_SHAPING["overtone"]))
+	var overtone_level: float = float(
+		shaping.get("overtone_level", VOICE_SHAPING["overtone_level"])
+	)
+	var steps: int = int(shaping.get("steps", VOICE_SHAPING["steps"]))
+	var overtone_phase: float = 0.0
 	# Its own generator, because a sound set is rendered on a worker thread.
 	var noise: RandomNumberGenerator = RandomNumberGenerator.new()
 	noise.randomize()
@@ -674,17 +777,28 @@ func _make_blip(notes: Array, duration: float, amp: float, wave: String) -> Audi
 				var alpha: float = clampf(1.0 - exp(-TAU * freq / float(MIX_RATE)), 0.0, 1.0)
 				lp += alpha * (noise.randf_range(-1.0, 1.0) - lp)
 				s = lp
+			"triangle":
+				s = asin(sin(phase)) * 2.0 / PI
 			_:
 				s = sin(phase)
+		# A voice's overtone rings over any pitched sound. Noise has no pitch for it to sit above.
+		if overtone_level > 0.0 and wave != "noise":
+			overtone_phase += TAU * freq * overtone / float(MIX_RATE)
+			s = (s + overtone_level * sin(overtone_phase)) / (1.0 + overtone_level)
 
 		var tt: float = float(i) / float(MIX_RATE)
 		var env: float
-		if tt < ATTACK:
-			env = tt / ATTACK
+		if tt < attack:
+			env = tt / attack
 		else:
-			env = exp(-3.5 * (tt - ATTACK) / maxf(duration - ATTACK, 0.0001))
+			env = exp(-decay * (tt - attack) / maxf(duration - attack, 0.0001))
 
-		var v: int = int(round(clampf(s * env * amp, -1.0, 1.0) * 32767.0))
+		# Held to steps of the sound's own loudness, not of full scale, so a quiet sound crunches too where it
+		# would otherwise be rounded away to nothing.
+		var shaped: float = s * env
+		if steps > 0:
+			shaped = roundf(shaped * steps) / steps
+		var v: int = int(round(clampf(shaped * amp, -1.0, 1.0) * 32767.0))
 		data[i * 2] = v & 0xFF
 		data[i * 2 + 1] = (v >> 8) & 0xFF
 

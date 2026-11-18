@@ -1,8 +1,8 @@
 class_name JourneyStylePicker
 extends VBoxContainer
 
-# Picks a style (JourneyStyle): a preset, or CUSTOM with each of its six parts, beside a live sample of what it
-# gives. A custom style's palette may be four colours of the author's own. The same picker sets a journey's style
+# Picks a style (JourneyStyle): a preset, or CUSTOM with each of its seven parts, beside a live sample of what it
+# gives and a real button to try its button feel on. A custom style's palette may be four colours of the author's own. The same picker sets a journey's style
 # and a place's look.
 #
 # Where the thing being styled can go without a style of its own (a place takes the journey's, a rendition its
@@ -20,6 +20,7 @@ const PART_LABELS: Dictionary = {
 	JourneyStyle.PART_PARTICLES: "PARTICLES",
 	JourneyStyle.PART_SOUNDS: "SOUNDS",
 	JourneyStyle.PART_TRANSITION: "TRANSITION",
+	JourneyStyle.PART_BUTTONS: "BUTTON FEEL",
 }
 const PART_TIPS: Dictionary = {
 	JourneyStyle.PART_PALETTE: "The colours of the game's panel, its text and its buttons.",
@@ -28,9 +29,11 @@ const PART_TIPS: Dictionary = {
 	JourneyStyle.PART_FRAME: "The border of the game's panel and the corners of its buttons.",
 	JourneyStyle.PART_PARTICLES: "What a burst throws when something goes well.",
 	JourneyStyle.PART_SOUNDS:
-	"The voice of the game's built-in sounds. Recordings, like the lock's latch, stay as they are.",
+	"The voice of the game's built-in sounds and of the transition's. Click the sample to hear it. Recordings, like the lock's latch, stay as they are.",
 	JourneyStyle.PART_TRANSITION:
 	"How the screen closes and opens between two nodes: a fade, or one of the kinds that move across the screen, close on its centre or break it up. Every kind but Fade makes a sound in the style's SOUNDS voice. It always takes the same time.",
+	JourneyStyle.PART_BUTTONS:
+	"How a button answers the pointer. Tint: its fill takes a little of its colour. Glow: a halo. Lift: a raised key that stands on a ledge, rises, and is pushed flat when pressed. Underline: a heavy bar along its bottom. Invert: it fills with its colour. Heavy edge: its border thickens. Ghost: only its words show until the pointer finds it. Grow: it swells. Tab: a heavy bar down its left side. Soften: its corners round off. Every one fills in when pressed.",
 }
 # The four colours of a palette of the author's own, and what each one colours.
 const OWN_COLOUR_LABELS: Dictionary = {
@@ -57,6 +60,9 @@ const SWATCH_SIZE: float = 30.0
 const OWN_COLOUR_LABEL_WIDTH: float = 80.0
 const SAMPLE_HEIGHT: float = 104.0
 const SAMPLE_BURST_STRENGTH: float = 0.6
+# A real button in the style, to move the pointer over and press: the one thing a picture of a style can't show.
+const TRY_BUTTON_TEXT: String = "TRY THIS BUTTON"
+const TRY_PANEL_MARGIN: int = 10
 
 # How tall the sample is, at least. Set before setup().
 var sample_height: float = SAMPLE_HEIGHT
@@ -77,6 +83,8 @@ var _own_colour_swatches: Dictionary = {}  # role -> ColorPickerButton
 var _accent_warning: Label
 var _files_picker: StyleFilesPicker = null
 var _sample: Sample
+var _try_panel: PanelContainer
+var _try_button: Button
 
 
 # `stored` is the style as saved. `inherit_label` names the choice that stores none ("" = there isn't one), and
@@ -122,7 +130,7 @@ static func option_of(stored: Dictionary, has_inherit: bool) -> String:
 	return str(style["preset"])
 
 
-# What a choice stores. `parts` are the six parts a custom style starts from: those of what was showing.
+# What a choice stores. `parts` are the seven parts a custom style starts from: those of what was showing.
 static func style_for_option(option: String, has_inherit: bool, parts: Dictionary) -> Dictionary:
 	if option == OPTION_INHERIT:
 		return {}
@@ -177,6 +185,8 @@ func _build() -> void:
 		_files_picker.changed.connect(_on_files_changed)
 		add_child(_files_picker)
 
+	_build_try_button()
+
 	_sample = Sample.new()
 	_sample.custom_minimum_size = Vector2(0.0, sample_height)
 	_sample.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -185,6 +195,19 @@ func _build() -> void:
 	)
 	_sample.clicked.connect(_on_sample_clicked)
 	add_child(_sample)
+
+
+# A button to try, standing on a strip of the style's surface so it is seen on the ground it was made for.
+func _build_try_button() -> void:
+	_try_panel = PanelContainer.new()
+	_try_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(_try_panel)
+	_try_button = Button.new()
+	_try_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_try_button.tooltip_text = UITheme.wrap_tip(
+		"Move the pointer over this button and press it, to feel how this style's buttons answer."
+	)
+	_try_panel.add_child(_try_button)
 
 
 # The four colour pickers of a palette of the author's own, shown only while that palette is chosen.
@@ -294,6 +317,17 @@ func refresh_sample() -> void:
 	_sample.queue_redraw()
 	# So the voice is ready by the time the sample is clicked.
 	UISound.use_game_sound_set(_sample.style.sounds)
+	_show_try_button(_sample.style)
+
+
+# Dresses the button to try, and the strip it stands on, in `style`.
+func _show_try_button(style: JourneyStyle) -> void:
+	var ground: StyleBoxFlat = StylePanel.stylebox(style)
+	ground.set_content_margin_all(TRY_PANEL_MARGIN)
+	_try_panel.add_theme_stylebox_override("panel", ground)
+	# Its words are set each time, since styling a button changes how they are written.
+	_try_button.text = TRY_BUTTON_TEXT
+	StylePanel.style_button(_try_button, style.accent, style)
 
 
 func _on_preset_selected(index: int) -> void:

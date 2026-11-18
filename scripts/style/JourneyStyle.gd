@@ -1,9 +1,9 @@
 class_name JourneyStyle
 extends RefCounted
 
-# How a journey looks and sounds: six independent parts (PARTS: palette, material, panel frame, particles, sound set
-# and transition).
-# A journey picks one style, a rendition may have its own, and a place may have a look of its own. A preset names all six
+# How a journey looks and sounds: seven independent parts (PARTS: palette, material, panel frame, particles, sound
+# set, transition and button feel).
+# A journey picks one style, a rendition may have its own, and a place may have a look of its own. A preset names all seven
 # parts; CUSTOM lets the author pick each, and its palette may be four colours of the author's own.
 # MINIGAMES_DESIGN.md → "Journey style".
 #
@@ -90,9 +90,53 @@ const PART_FRAME: String = "frame"
 const PART_PARTICLES: String = "particles"
 const PART_SOUNDS: String = "sounds"
 const PART_TRANSITION: String = "transition"
+const PART_BUTTONS: String = "buttons"
 const PARTS: Array[String] = [
-	PART_PALETTE, PART_MATERIAL, PART_FRAME, PART_PARTICLES, PART_SOUNDS, PART_TRANSITION
+	PART_PALETTE,
+	PART_MATERIAL,
+	PART_FRAME,
+	PART_PARTICLES,
+	PART_SOUNDS,
+	PART_TRANSITION,
+	PART_BUTTONS,
 ]
+
+# How a button answers the pointer: what changes while the pointer is over it and while it is pressed
+# (StylePanel.give_feel). Tint is the app's own, and what every style had before this was a part.
+const BUTTONS_TINT: String = "tint"
+const BUTTONS_GLOW: String = "glow"
+const BUTTONS_LIFT: String = "lift"
+const BUTTONS_UNDERLINE: String = "underline"
+const BUTTONS_INVERT: String = "invert"
+const BUTTONS_HEAVY: String = "heavy"
+const BUTTONS_GHOST: String = "ghost"
+const BUTTONS_GROW: String = "grow"
+const BUTTONS_TAB: String = "tab"
+const BUTTONS_SOFTEN: String = "soften"
+const BUTTON_FEELS: Array[String] = [
+	BUTTONS_TINT,
+	BUTTONS_GLOW,
+	BUTTONS_LIFT,
+	BUTTONS_UNDERLINE,
+	BUTTONS_INVERT,
+	BUTTONS_HEAVY,
+	BUTTONS_GHOST,
+	BUTTONS_GROW,
+	BUTTONS_TAB,
+	BUTTONS_SOFTEN,
+]
+const BUTTON_FEEL_NAMES: Dictionary = {
+	BUTTONS_TINT: "Tint",
+	BUTTONS_GLOW: "Glow",
+	BUTTONS_LIFT: "Lift",
+	BUTTONS_UNDERLINE: "Underline",
+	BUTTONS_INVERT: "Invert",
+	BUTTONS_HEAVY: "Heavy edge",
+	BUTTONS_GHOST: "Ghost",
+	BUTTONS_GROW: "Grow",
+	BUTTONS_TAB: "Tab",
+	BUTTONS_SOFTEN: "Soften",
+}
 
 # How the cover between two nodes closes and opens (TransitionStyle). A fade is the app's own.
 const TRANSITION_FADE: String = "fade"
@@ -410,8 +454,25 @@ const SOUNDS_BRIGHT: String = "bright"
 const SOUNDS_SQUARE: String = "square"
 const SOUNDS_SOFT: String = "soft"
 const SOUNDS_HIGH: String = "high"
+const SOUNDS_MUSIC_BOX: String = "music_box"
+const SOUNDS_BELLS: String = "bells"
+const SOUNDS_ARCADE: String = "arcade"
+const SOUNDS_WOODEN: String = "wooden"
+const SOUNDS_ORGAN: String = "organ"
+const SOUNDS_PLUCK: String = "pluck"
 const SOUND_SETS: Array[String] = [
-	SOUNDS_APP, SOUNDS_LOW, SOUNDS_BRIGHT, SOUNDS_SQUARE, SOUNDS_SOFT, SOUNDS_HIGH
+	SOUNDS_APP,
+	SOUNDS_LOW,
+	SOUNDS_BRIGHT,
+	SOUNDS_SQUARE,
+	SOUNDS_SOFT,
+	SOUNDS_HIGH,
+	SOUNDS_MUSIC_BOX,
+	SOUNDS_BELLS,
+	SOUNDS_ARCADE,
+	SOUNDS_WOODEN,
+	SOUNDS_ORGAN,
+	SOUNDS_PLUCK,
 ]
 
 # What each part may be.
@@ -422,6 +483,7 @@ const PART_CHOICES: Dictionary = {
 	PART_PARTICLES: PARTICLE_KINDS,
 	PART_SOUNDS: SOUND_SETS,
 	PART_TRANSITION: TRANSITIONS,
+	PART_BUTTONS: BUTTON_FEELS,
 }
 
 # What each choice is called in the builder.
@@ -481,6 +543,12 @@ const SOUND_SET_NAMES: Dictionary = {
 	SOUNDS_SQUARE: "Square",
 	SOUNDS_SOFT: "Soft",
 	SOUNDS_HIGH: "High",
+	SOUNDS_MUSIC_BOX: "Music box",
+	SOUNDS_BELLS: "Bells",
+	SOUNDS_ARCADE: "Arcade",
+	SOUNDS_WOODEN: "Wooden",
+	SOUNDS_ORGAN: "Organ",
+	SOUNDS_PLUCK: "Pluck",
 }
 const PART_CHOICE_NAMES: Dictionary = {
 	PART_PALETTE: PALETTE_NAMES,
@@ -489,6 +557,7 @@ const PART_CHOICE_NAMES: Dictionary = {
 	PART_PARTICLES: PARTICLE_NAMES,
 	PART_SOUNDS: SOUND_SET_NAMES,
 	PART_TRANSITION: TRANSITION_NAMES,
+	PART_BUTTONS: BUTTON_FEEL_NAMES,
 }
 
 # The six parts each preset is made of. The app's own is how games looked before styles. Each preset's
@@ -502,6 +571,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_SPARKS,
 		PART_SOUNDS: SOUNDS_APP,
 		PART_TRANSITION: TRANSITION_FADE,
+		PART_BUTTONS: BUTTONS_TINT,
 	},
 	PRESET_STONE:
 	{
@@ -511,6 +581,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_SHARDS,
 		PART_SOUNDS: SOUNDS_LOW,
 		PART_TRANSITION: TRANSITION_FADE,
+		PART_BUTTONS: BUTTONS_LIFT,
 	},
 	PRESET_BRASS:
 	{
@@ -520,6 +591,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_SPARKS,
 		PART_SOUNDS: SOUNDS_BRIGHT,
 		PART_TRANSITION: TRANSITION_CLOCK,
+		PART_BUTTONS: BUTTONS_LIFT,
 	},
 	PRESET_NEON:
 	{
@@ -529,6 +601,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_MOTES,
 		PART_SOUNDS: SOUNDS_SQUARE,
 		PART_TRANSITION: TRANSITION_SCANLINES,
+		PART_BUTTONS: BUTTONS_GLOW,
 	},
 	PRESET_PAPER:
 	{
@@ -538,6 +611,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_PETALS,
 		PART_SOUNDS: SOUNDS_SOFT,
 		PART_TRANSITION: TRANSITION_PAGE_TURN,
+		PART_BUTTONS: BUTTONS_UNDERLINE,
 	},
 	PRESET_GLASS:
 	{
@@ -547,6 +621,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_BUBBLES,
 		PART_SOUNDS: SOUNDS_HIGH,
 		PART_TRANSITION: TRANSITION_SHATTER,
+		PART_BUTTONS: BUTTONS_GLOW,
 	},
 	PRESET_GOTHIC:
 	{
@@ -554,8 +629,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_BEVELLED,
 		PART_FRAME: FRAME_ORNATE,
 		PART_PARTICLES: PARTICLES_ASH,
-		PART_SOUNDS: SOUNDS_LOW,
+		PART_SOUNDS: SOUNDS_ORGAN,
 		PART_TRANSITION: TRANSITION_BURN,
+		PART_BUTTONS: BUTTONS_UNDERLINE,
 	},
 	PRESET_HORROR:
 	{
@@ -565,6 +641,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_DRIPS,
 		PART_SOUNDS: SOUNDS_LOW,
 		PART_TRANSITION: TRANSITION_DRIP,
+		PART_BUTTONS: BUTTONS_INVERT,
 	},
 	PRESET_GIRLY:
 	{
@@ -572,8 +649,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_GLOSSY,
 		PART_FRAME: FRAME_ROUNDED,
 		PART_PARTICLES: PARTICLES_HEARTS,
-		PART_SOUNDS: SOUNDS_HIGH,
+		PART_SOUNDS: SOUNDS_MUSIC_BOX,
 		PART_TRANSITION: TRANSITION_IRIS_HEART,
+		PART_BUTTONS: BUTTONS_LIFT,
 	},
 	PRESET_CYBERPUNK:
 	{
@@ -581,8 +659,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_GLOWING,
 		PART_FRAME: FRAME_BRACKETS,
 		PART_PARTICLES: PARTICLES_GLITCH,
-		PART_SOUNDS: SOUNDS_SQUARE,
+		PART_SOUNDS: SOUNDS_ARCADE,
 		PART_TRANSITION: TRANSITION_GLITCH,
+		PART_BUTTONS: BUTTONS_INVERT,
 	},
 	# The eight presets added on 2026-11-17. The owner chose which presets; what each is made of is my pick, so
 	# that between them they show every material, frame and kind of particle added that day.
@@ -592,8 +671,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_HATCHED,
 		PART_FRAME: FRAME_BANNER,
 		PART_PARTICLES: PARTICLES_SMOKE,
-		PART_SOUNDS: SOUNDS_LOW,
+		PART_SOUNDS: SOUNDS_PLUCK,
 		PART_TRANSITION: TRANSITION_BLINDS,
+		PART_BUTTONS: BUTTONS_INVERT,
 	},
 	PRESET_VAPORWAVE:
 	{
@@ -601,8 +681,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_HALFTONE,
 		PART_FRAME: FRAME_CHAMFERED,
 		PART_PARTICLES: PARTICLES_STARS,
-		PART_SOUNDS: SOUNDS_SQUARE,
+		PART_SOUNDS: SOUNDS_ARCADE,
 		PART_TRANSITION: TRANSITION_WIPE_DIAGONAL,
+		PART_BUTTONS: BUTTONS_GLOW,
 	},
 	PRESET_TAVERN:
 	{
@@ -610,8 +691,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_BRUSHED,
 		PART_FRAME: FRAME_STITCHED,
 		PART_PARTICLES: PARTICLES_FIREFLIES,
-		PART_SOUNDS: SOUNDS_LOW,
+		PART_SOUNDS: SOUNDS_WOODEN,
 		PART_TRANSITION: TRANSITION_BARN_DOOR,
+		PART_BUTTONS: BUTTONS_LIFT,
 	},
 	PRESET_CONSOLE:
 	{
@@ -621,6 +703,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_LIGHTNING,
 		PART_SOUNDS: SOUNDS_SQUARE,
 		PART_TRANSITION: TRANSITION_BLINDS_UPRIGHT,
+		PART_BUTTONS: BUTTONS_UNDERLINE,
 	},
 	PRESET_PASTEL:
 	{
@@ -628,8 +711,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_FROSTED,
 		PART_FRAME: FRAME_PILL,
 		PART_PARTICLES: PARTICLES_CONFETTI,
-		PART_SOUNDS: SOUNDS_SOFT,
+		PART_SOUNDS: SOUNDS_MUSIC_BOX,
 		PART_TRANSITION: TRANSITION_IRIS_DIAMOND,
+		PART_BUTTONS: BUTTONS_LIFT,
 	},
 	PRESET_ROYAL:
 	{
@@ -637,8 +721,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_BEVELLED,
 		PART_FRAME: FRAME_BEVELLED,
 		PART_PARTICLES: PARTICLES_FEATHERS,
-		PART_SOUNDS: SOUNDS_BRIGHT,
+		PART_SOUNDS: SOUNDS_BELLS,
 		PART_TRANSITION: TRANSITION_CURTAIN,
+		PART_BUTTONS: BUTTONS_GLOW,
 	},
 	PRESET_OCEAN:
 	{
@@ -648,6 +733,7 @@ const PRESET_PARTS: Dictionary = {
 		PART_PARTICLES: PARTICLES_RAIN,
 		PART_SOUNDS: SOUNDS_SOFT,
 		PART_TRANSITION: TRANSITION_WIPE_UP,
+		PART_BUTTONS: BUTTONS_GLOW,
 	},
 	PRESET_WINTER:
 	{
@@ -655,8 +741,9 @@ const PRESET_PARTS: Dictionary = {
 		PART_MATERIAL: MATERIAL_FROSTED,
 		PART_FRAME: FRAME_THIN,
 		PART_PARTICLES: PARTICLES_SNOW,
-		PART_SOUNDS: SOUNDS_HIGH,
+		PART_SOUNDS: SOUNDS_BELLS,
 		PART_TRANSITION: TRANSITION_DISSOLVE,
+		PART_BUTTONS: BUTTONS_UNDERLINE,
 	},
 }
 
@@ -674,6 +761,7 @@ var frame: String = FRAME_PLAIN
 var particles: String = PARTICLES_SPARKS
 var sounds: String = SOUNDS_APP
 var transition: String = TRANSITION_FADE
+var buttons: String = BUTTONS_TINT
 
 # Decorative colours by role. None of them says good or bad: those come from the colour mode.
 var surface: Color  # the game's panel
@@ -702,7 +790,7 @@ var own_sound_paths: Dictionary = {}  # slot -> path
 var own_sound_levels: Dictionary = {}  # slot -> percent, for the slots whose level isn't as recorded
 
 
-# A stored style made safe to use: {} when `raw` names no style, otherwise its preset, plus all six parts for a
+# A stored style made safe to use: {} when `raw` names no style, otherwise its preset, plus all seven parts for a
 # custom one, and its four colours when its palette is the author's own. An unknown preset is no style, and a
 # custom style's unknown part falls back to the app's own.
 static func normalize(raw: Variant) -> Dictionary:
@@ -864,7 +952,7 @@ static func part_choice_name(part: String, choice: String) -> String:
 	return str((PART_CHOICE_NAMES[part] as Dictionary).get(choice, choice))
 
 
-# The six parts a stored style comes to; the app's own for {}. With the author's own palette, their four colours
+# The seven parts a stored style comes to; the app's own for {}. With the author's own palette, their four colours
 # come too.
 static func parts_of(style: Dictionary) -> Dictionary:
 	var normal: Dictionary = normalize(style)
@@ -915,6 +1003,7 @@ static func resolve(
 	style.particles = parts[PART_PARTICLES]
 	style.sounds = parts[PART_SOUNDS]
 	style.transition = parts[PART_TRANSITION]
+	style.buttons = parts[PART_BUTTONS]
 	var colours: Dictionary = palette_colours(style.palette)
 	if style.palette == PALETTE_OWN:
 		colours = own_palette_colours(parts.get(COLOURS_KEY, {}))

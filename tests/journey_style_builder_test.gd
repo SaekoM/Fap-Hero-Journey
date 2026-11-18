@@ -260,3 +260,53 @@ func test_journey_info_says_what_the_style_is() -> void:
 		"The parent's style (Stone)"
 	)
 	assert_str(MiniGameEditor.style_summary_text(_stone(), true, {})).is_equal("Stone")
+
+
+# ── The button to try ────────────────────────────────────────────────────────
+
+
+func _try_box(picker: JourneyStylePicker, state: String) -> StyleBoxFlat:
+	return picker._try_button.get_theme_stylebox(state) as StyleBoxFlat
+
+
+# The picker holds one real button, so an author can feel how the style's buttons answer the pointer.
+func test_the_button_to_try_has_the_feel_of_the_style_showing() -> void:
+	# Gothic underlines; Stone lifts.
+	var picker: JourneyStylePicker = _picker({"preset": JourneyStyle.PRESET_GOTHIC})
+	assert_int(_try_box(picker, "hover").border_width_bottom).is_equal(
+		StylePanel.FEEL_UNDERLINE_WIDTH
+	)
+	picker._on_preset_selected(picker._options.find(JourneyStyle.PRESET_STONE))
+	assert_int(_try_box(picker, "normal").border_width_bottom).is_equal(
+		StylePanel.FEEL_LIFT_RESTING_LEDGE
+	)
+	assert_int(_try_box(picker, "hover").border_width_bottom).is_equal(
+		StylePanel.FEEL_LIFT_RAISED_LEDGE
+	)
+	assert_bool(_try_box(picker, "normal").shadow_size > 0).is_true()
+
+
+func test_the_button_to_try_follows_the_feel_picked_for_a_custom_style() -> void:
+	var picker: JourneyStylePicker = _picker(_stone())
+	picker._on_preset_selected(picker._options.find(JourneyStyle.PRESET_CUSTOM))
+	var invert: int = JourneyStyle.BUTTON_FEELS.find(JourneyStyle.BUTTONS_INVERT)
+	picker._on_part_selected(invert, JourneyStyle.PART_BUTTONS)
+	var style: JourneyStyle = JourneyStyle.resolve(
+		picker.effective_style(), {}, UITheme.colour_mode
+	)
+	assert_str(style.buttons).is_equal(JourneyStyle.BUTTONS_INVERT)
+	(
+		assert_bool(_try_box(picker, "hover").bg_color.is_equal_approx(Color(style.accent, 1.0)))
+		. is_true()
+	)
+
+
+# It stands on the style's own surface, and keeps its words however often it is restyled.
+func test_the_button_to_try_stands_on_the_styles_surface() -> void:
+	var picker: JourneyStylePicker = _picker(_stone())
+	var stone: JourneyStyle = JourneyStyle.resolve(_stone(), {}, UITheme.colour_mode)
+	var ground: StyleBoxFlat = picker._try_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	assert_bool(ground.bg_color.is_equal_approx(stone.surface)).is_true()
+	picker.refresh_sample()
+	picker.refresh_sample()
+	assert_str(picker._try_button.text).is_equal(JourneyStylePicker.TRY_BUTTON_TEXT)
