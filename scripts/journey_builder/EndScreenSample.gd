@@ -35,10 +35,10 @@ func _build(root: Control) -> void:
 	column.add_child(_centred(_label("JOURNEY COMPLETE", accent, TITLE_FONT_SIZE, true)))
 	column.add_child(_centred(_label("THE LONG ROAD", accent, NAME_FONT_SIZE, true)))
 	column.add_child(_divider())
-	column.add_child(_centred(_label("4,250", accent, SCORE_FONT_SIZE)))
+	column.add_child(_centred(_label("4,250", accent, SCORE_FONT_SIZE, true)))
 	# A new high score keeps its gold under every style.
 	column.add_child(
-		_centred(_label("★ NEW HIGH SCORE", _style.text_colour(UITheme.AMBER), ROW_FONT_SIZE))
+		_centred(_label("★ NEW HIGH SCORE", _style.text_colour(UITheme.AMBER), ROW_FONT_SIZE, true))
 	)
 	column.add_child(_divider())
 	for row: Array in ROWS:

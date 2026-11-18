@@ -76,8 +76,8 @@ func _make_header() -> Control:
 	if is_styled():
 		title_colour = ForkStyle.title_colour(_style)
 		subtitle_colour = _style.text_dim
-	words.add_child(_label(TITLE, title_colour, TITLE_FONT_SIZE))
-	words.add_child(_label(SUBTITLE, subtitle_colour, SUBTITLE_FONT_SIZE))
+	words.add_child(_heading(_label(TITLE, title_colour, TITLE_FONT_SIZE)))
+	words.add_child(_story_text(_label(SUBTITLE, subtitle_colour, SUBTITLE_FONT_SIZE)))
 	if not is_styled():
 		return words
 	var header: PanelContainer = PanelContainer.new()
@@ -118,7 +118,7 @@ func _make_card(index: int) -> Control:
 	var tag_colour: Color = UITheme.PURPLE_BRIGHT
 	if is_styled():
 		tag_colour = _style.text_colour(_style.second)
-	column.add_child(_label(CARD_NAMES[index], name_colour, NAME_FONT_SIZE))
+	column.add_child(_heading(_label(CARD_NAMES[index], name_colour, NAME_FONT_SIZE)))
 	column.add_child(_label("%d ROUNDS" % (index + 2), tag_colour, TAG_FONT_SIZE))
 	column.add_child(_make_choose_button())
 	return card
@@ -165,6 +165,20 @@ func _make_choose_button() -> Button:
 	button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UISound.mute_button(button)
 	return button
+
+
+# `label` in the style's typeface, as the screen's own titles and names are.
+func _heading(label: Label) -> Label:
+	StyleFiles.give_heading_font(label, _style)
+	return label
+
+
+# `label` in the style's typeface where its author chose it for story text too, as the screen's own descriptions
+# are. This shows the creator's choice, so the player's own switch for story text doesn't apply.
+func _story_text(label: Label) -> Label:
+	var for_the_player: bool = false
+	StyleFiles.give_story_font(label, _style, for_the_player)
+	return label
 
 
 func _label(text: String, colour: Color, font_size: int) -> Label:

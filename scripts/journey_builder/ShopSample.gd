@@ -71,7 +71,7 @@ func _rebuild() -> void:
 	panel.add_child(column)
 	column.add_child(_make_header())
 	var subtitle_colour: Color = _style.text_dim if is_styled() else UITheme.DARK_TEXT
-	column.add_child(_label(SUBTITLE, subtitle_colour, SUBTITLE_FONT_SIZE))
+	column.add_child(_story_text(_label(SUBTITLE, subtitle_colour, SUBTITLE_FONT_SIZE)))
 	var cards: HBoxContainer = HBoxContainer.new()
 	cards.add_theme_constant_override("separation", 10)
 	cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -86,7 +86,7 @@ func _make_header() -> Control:
 	var title_colour: Color = UITheme.MAGENTA
 	if is_styled():
 		title_colour = _style.text_colour(_style.accent)
-	var title: Label = _label(TITLE, title_colour, TITLE_FONT_SIZE)
+	var title: Label = _heading(_label(TITLE, title_colour, TITLE_FONT_SIZE))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var badge: PanelContainer = PanelContainer.new()
@@ -130,7 +130,7 @@ func _make_card(item: Dictionary) -> Control:
 		name_colour = _style.text
 		price_colour = _style.text_colour(_style.accent)
 	column.add_child(_label("[ %s ]" % item["category"], tag_colour, TAG_FONT_SIZE))
-	column.add_child(_label(str(item["name"]), name_colour, NAME_FONT_SIZE))
+	column.add_child(_heading(_label(str(item["name"]), name_colour, NAME_FONT_SIZE)))
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(spacer)
@@ -200,6 +200,20 @@ func _plain_outline_box(edge: Color, ground: Color) -> StyleBoxFlat:
 	box.content_margin_top = 4
 	box.content_margin_bottom = 4
 	return box
+
+
+# `label` in the style's typeface, as the screen's own titles and names are.
+func _heading(label: Label) -> Label:
+	StyleFiles.give_heading_font(label, _style)
+	return label
+
+
+# `label` in the style's typeface where its author chose it for story text too, as the screen's own descriptions
+# are. This shows the creator's choice, so the player's own switch for story text doesn't apply.
+func _story_text(label: Label) -> Label:
+	var for_the_player: bool = false
+	StyleFiles.give_story_font(label, _style, for_the_player)
+	return label
 
 
 func _label(text: String, colour: Color, font_size: int) -> Label:
