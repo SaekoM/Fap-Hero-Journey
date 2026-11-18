@@ -41,6 +41,15 @@ func hold(lo: int, hi: int, half_cycle_ms: int) -> void:
 		DeviceFiller.start(lo, hi, half_cycle_ms)
 
 
+# Tells a device that takes whole scripts (a WiFi Handy) what the stroke will do from now on, where the game knows:
+# `strokes` are [half_cycle_ms, lasts_ms] in order, and after the last of them the stroke is still. Told ahead, it
+# needs no telling at each change, so nothing trails. Until the next stroke_ahead, or the stroke ends, hold and
+# rest reach only the other devices, so the game still calls them at each change as it always has.
+func stroke_ahead(strokes: Array) -> void:
+	_requests += 1
+	DeviceFiller.stroke_ahead(strokes)
+
+
 # Running but still, at the bottom of the stroke: where notes are played from (play_notes, stroke_once).
 func rest() -> void:
 	hold(0, 0, REST_HALF_CYCLE_MS)
@@ -106,6 +115,24 @@ func follow_axes(positions: Dictionary) -> void:
 		var last_positions: Dictionary = _unsent_axis_positions
 		_unsent_axis_positions = {}
 		move_axes(last_positions, AXIS_STREAM_MOVE_MS)
+
+
+# Secondary axes that go with the stroke from now until the device is stopped or eased out. `path` gives their
+# positions at each of MiniGameAxes.STROKE_PLACES, as MiniGameAxes.stroke_scoop does. Asked for once, as the
+# stroke starts.
+func follow_stroke(path: Dictionary) -> void:
+	if not is_running():
+		return
+	var device_axes: Array = SettingsService.get_device_axes()
+	var usable_path: Dictionary = {}
+	for place: String in MiniGameAxes.STROKE_PLACES:
+		usable_path[place] = only_axes_in(path[place], device_axes)
+	DeviceFiller.follow_stroke(usable_path)
+
+
+# Leaves those axes where they are, so a one-off movement can use them.
+func stop_following_stroke() -> void:
+	DeviceFiller.stop_following_stroke()
 
 
 # A one-off movement, then `ending` (ease_out or stop) once it has played, unless something else has been asked of

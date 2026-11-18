@@ -10,6 +10,7 @@ const TWIST: String = "R0"
 const ROLL: String = "R1"
 const PITCH: String = "R2"
 const SWAY: String = "L2"
+const SURGE: String = "L1"
 
 const DIAL_TWIST_REACH: float = 50.0
 # The wheel's first turns are far quicker than a device should circle, so several of them make one circle.
@@ -30,6 +31,15 @@ const STACK_ROLL_RISKY_REACH: float = 35.0
 
 # Shell Game's sway and roll follow the marked card along the table: this far to either side at the table's ends.
 const CARD_FOLLOW_REACH: float = 38.0
+
+# The four places of a stroke that an axis going with it has a position for (MiniGameDevice.follow_stroke).
+const STROKE_BOTTOM: String = "bottom"
+const STROKE_RISING: String = "rising"  # halfway up
+const STROKE_TOP: String = "top"
+const STROKE_FALLING: String = "falling"  # halfway down
+const STROKE_PLACES: Array[String] = [STROKE_BOTTOM, STROKE_RISING, STROKE_TOP, STROKE_FALLING]
+# Red Light, Green Light's tilt and surge scoop with the stroke, this far either side of centre (the owner's number).
+const SCOOP_REACH: float = 35.0
 
 # Echo's twist flicks to one side on each beat, and to the other on the next.
 const BEAT_FLICK_REACH: float = 30.0
@@ -108,6 +118,19 @@ static func card_follow(along_table: float) -> Dictionary:
 		CARD_FOLLOW_REACH * (2.0 * clampf(along_table, 0.0, 1.0) - 1.0)
 	)
 	return {SWAY: sway, ROLL: 2.0 * CENTRE - sway}
+
+
+# Red Light, Green Light's scoop, as {place of the stroke: {axis: position}} (the owner's choice, 2026-11-18, after
+# trying the surge straight with the stroke both ways). The tilt goes with the stroke: low at its bottom, high at its
+# top. The surge goes round it: centred at both ends, furthest one way halfway down and furthest the other way
+# halfway up, so with the stroke it traces a loop.
+static func stroke_scoop() -> Dictionary:
+	return {
+		STROKE_BOTTOM: {PITCH: CENTRE - SCOOP_REACH, SURGE: CENTRE},
+		STROKE_RISING: {PITCH: CENTRE, SURGE: CENTRE - SCOOP_REACH},
+		STROKE_TOP: {PITCH: CENTRE + SCOOP_REACH, SURGE: CENTRE},
+		STROKE_FALLING: {PITCH: CENTRE, SURGE: CENTRE + SCOOP_REACH},
+	}
 
 
 # The twist flick for beat number `beat` of an Echo rhythm, counted from 0: out to one side and back to centre,

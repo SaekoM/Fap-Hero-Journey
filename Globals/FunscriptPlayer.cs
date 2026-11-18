@@ -246,6 +246,17 @@ public partial class FunscriptPlayer : Node
     private double _fillerVibTickMs = 0.0;
     private const double FillerVibTickIntervalMs = 50.0;
 
+    // Secondary axes a mini-game has asked to go with the filler's stroke (SetFillerFollower): where each is when
+    // the stroke is at its bottom, halfway up, at its top and halfway down, in the 0-100 space scripts use.
+    private readonly System.Collections.Generic.Dictionary<string, (double Bottom, double Rising, double Top, double Falling)>
+        _fillerFollowers =
+            new System.Collections.Generic.Dictionary<string, (double Bottom, double Rising, double Top, double Falling)>();
+    // The half stroke under way: how long it was sent to take, and whether its followers have been sent on from its
+    // middle to its end. Kept apart from _fillerHalfCycleMs, which a game may change mid-stroke (a red light), so
+    // the followers still finish with the stroke that was already sent.
+    private double _fillerStrokeUnderWayMs = 0.0;
+    private bool _fillerFollowersPastMiddle = false;
+
     // Ease-in state — blends output from neutral (50) toward the script position
     // at the start of each round, journey, or resume-from-pause. Timed in PLAYED time, not on the
     // playback clock: the first sync after a resume or a round start can snap that clock to the video,
@@ -1437,6 +1448,7 @@ public partial class FunscriptPlayer : Node
         _fillerElapsedMs = 0.0;
         _fillerGoingToLo = false; // first stroke goes to hi, then alternates
         _fillerVibTickMs = 0.0;
+        _fillerFollowers.Clear(); // a new stroke never inherits another's followers
         _fillerActive = true;
         ResolveOutput();
         SendRestimManualState();
@@ -1482,9 +1494,57 @@ public partial class FunscriptPlayer : Node
         _synthesisedDriving.Add(axis);  // so EaseToNeutral brings it home
     }
 
+    // Makes one secondary axis go with the filler's stroke for a mini-game, until the filler stops. It is given a
+    // place for the stroke's bottom, halfway up, its top and halfway down, and moves from each to the next in step
+    // with the stroke, so it can go straight with it or curve around it. Meant for a full stroke; call it as the
+    // stroke starts, and the axis joins the half stroke under way. Serial only, like MoveGameAxis.
+    public void SetFillerFollower(string axis, double atBottom, double halfwayUp, double atTop, double halfwayDown)
+    {
+        _fillerFollowers[axis] = (atBottom, halfwayUp, atTop, halfwayDown);
+        if (_fillerActive)
+            SendFillerFollowers();
+    }
+
+    // Leaves the following axes where they are, free for a movement of their own.
+    public void ClearFillerFollowers() => _fillerFollowers.Clear();
+
+    // The place a following axis is heading for: the middle of the half stroke under way, or its end once the
+    // middle has passed. Pure — public for the gdUnit suite, like AutoTwistStep.
+    public double FillerFollowerTarget(
+        bool strokeGoingDown, bool pastMiddle, double atBottom, double halfwayUp, double atTop, double halfwayDown)
+    {
+        if (pastMiddle)
+            return strokeGoingDown ? atBottom : atTop;
+        return strokeGoingDown ? halfwayDown : halfwayUp;
+    }
+
+    // Sends every following axis on to its next place, to arrive there when the stroke does.
+    private void SendFillerFollowers()
+    {
+        if (_fillerFollowers.Count == 0 || _playing)
+            return;
+        var serial = _serial;
+        if (serial == null || !serial.SerialConnected)
+            return;
+        double arriveAtMs = _fillerFollowersPastMiddle ? _fillerStrokeUnderWayMs : _fillerStrokeUnderWayMs / 2.0;
+        uint durationMs = (uint)Math.Max(1.0, arriveAtMs - _fillerElapsedMs);
+        foreach (var follower in _fillerFollowers)
+        {
+            string axis = follower.Key;
+            double scriptPos = FillerFollowerTarget(
+                _fillerGoingToLo, _fillerFollowersPastMiddle,
+                follower.Value.Bottom, follower.Value.Rising, follower.Value.Top, follower.Value.Falling);
+            (int axisMin, int axisMax) = GetAxisRange(axis);
+            double pos = SecondaryAxisOutput(scriptPos, axisMin, axisMax, 1.0);
+            serial.SendAxis(axis, durationMs, pos / 100.0);
+            _synthesisedDriving.Add(axis);  // so EaseToNeutral brings it home
+        }
+    }
+
     // Stop the filler and ease the device back to neutral.
     public void StopFiller()
     {
+        _fillerFollowers.Clear();
         if (!_fillerActive) return;
         _fillerActive = false;
         EaseToNeutral();
@@ -1741,8 +1801,17 @@ public partial class FunscriptPlayer : Node
             if (_fillerElapsedMs >= _fillerHalfCycleMs)
             {
                 _fillerElapsedMs -= _fillerHalfCycleMs;
+                // More than a whole half stroke behind (a stroke taken up again after a rest): begin this one
+                // afresh rather than turn round again on each of the next frames to catch up.
+                if (_fillerElapsedMs >= _fillerHalfCycleMs)
+                    _fillerElapsedMs = 0.0;
                 _fillerGoingToLo = !_fillerGoingToLo;
                 _SendFillerCommand();
+            }
+            else if (!_fillerFollowersPastMiddle && _fillerElapsedMs >= _fillerStrokeUnderWayMs / 2.0)
+            {
+                _fillerFollowersPastMiddle = true;
+                SendFillerFollowers();
             }
 
             // Vibrators can't interpolate — update mapped actuators frequently with a triangle wave.
@@ -2073,6 +2142,10 @@ public partial class FunscriptPlayer : Node
             if (bp != null && bp.BpConnected && _strokeDeviceIndex >= 0)
                 bp.SendLinear(_strokeDeviceIndex, dur, target / 100.0);
         }
+
+        _fillerStrokeUnderWayMs = dur;
+        _fillerFollowersPastMiddle = false;
+        SendFillerFollowers();
     }
 
     // Compute current triangle-wave intensity for a vibrator and send it.

@@ -237,6 +237,7 @@ func prewarm() -> void:
 	if _session_ready or _setup_inflight:  # state may have changed across the await
 		return
 	_setup_inflight = true
+	_filler_session_open = false
 	var setup: Dictionary = await _api_put("/hsp/setup", {})
 	_setup_inflight = false
 	_session_ready = not setup.is_empty()
@@ -266,6 +267,7 @@ func start(video_ms_source: Callable) -> bool:
 		if setup.is_empty():
 			return false
 	_playing = true
+	_filler_session_open = false
 	_last_feed_ms = -100000
 	_video_ms_source = video_ms_source  # kept for the deferred engage in feed()
 	var video_ms: int = int(video_ms_source.call())  # live, paired with _server_now() in _send_play
@@ -414,6 +416,7 @@ func pause() -> void:
 func stop() -> void:
 	_session_ready = false  # the session is gone — the next round prewarms a fresh one
 	_deferred_play = false  # drop any pending deferred engage
+	_filler_session_open = false
 	_override_active = false  # a stop cancels any active override
 	_saved_points = []
 	_saved_effects = []
@@ -432,10 +435,20 @@ func stop() -> void:
 # here as the smallest script that can say it: two points, played on loop by the device itself. No
 # feeding, so nothing has to keep ticking it, and it survives the app being busy.
 #
-# Changing the stroke means a new script: two round trips. A caller can ask for changes far faster than that,
-# so uploads run one at a time, no closer than FILLER_MIN_UPLOAD_GAP_MS, and only the newest request is sent.
+# A change reaches the device one round trip after it is asked for, so each is kept to a single request. The
+# session is set up once and then reused: a new script goes in one /hsp/play that flushes the old one (as a
+# round's seek does). A loop that only changes pace takes no script at all, just /hsp/playbackrate, so the stroke
+# carries on from where it is without a restart. What a game knows ahead it sends ahead (start_filler_timed,
+# start_filler_notes), and then nothing trails.
+#
+# A caller can ask for changes far faster than a round trip, so requests run one at a time, no closer than
+# FILLER_MIN_UPLOAD_GAP_MS, and only the newest is sent.
 
-const FILLER_MIN_UPLOAD_GAP_MS: int = 500
+const FILLER_MIN_UPLOAD_GAP_MS: int = 100
+# A loop's pace is changed in place only within these rates of the script the device holds; beyond them the
+# stroke is sent again as a script.
+const FILLER_SLOWEST_RATE: float = 0.25
+const FILLER_QUICKEST_RATE: float = 4.0
 const FILLER_EASE_HOME_MS: int = 700
 const FILLER_HOME_POSITION: int = 50
 
@@ -448,9 +461,16 @@ var _filler_gen: int = 0
 var _filler_next_script: Callable = Callable()
 var _filler_uploading: bool = false
 var _filler_last_upload_ms: int = -FILLER_MIN_UPLOAD_GAP_MS
-# The script the device is playing, as {points, loop, start_time}, and when its clock read zero.
+# The script the device is playing, as {points, loop, start_time}; a looping stroke also has {bottom, top, half}.
 var _filler_live: Dictionary = {}
-var _filler_live_since_ms: int = 0
+# The rate it is playing at, and what its clock read at a moment we know (`..._at_ms`, in ticks): its clock runs on
+# from there at that rate.
+var _filler_live_rate: float = 1.0
+var _filler_clock_base_ms: int = 0
+var _filler_clock_base_at_ms: int = 0
+# The filler has set up a session on the device that is still its own, so a new script needs no set-up first.
+# Anything else that uses the device (a round, the test stroke, a stop) ends it.
+var _filler_session_open: bool = false
 
 
 func is_filler_active() -> bool:
@@ -485,6 +505,16 @@ func start_filler_notes(points: Array) -> void:
 	_queue_filler_script(_notes_script.bind(points, Time.get_ticks_msec()))
 
 
+## A stroke whose changes are known ahead, as one script. `strokes` are [half_cycle_ms, lasts_ms] in order: full
+## strokes at that pace for that long, and after the last of them the device is still. It starts from wherever the
+## stroke is, and joins as far in as it was sent late, as a rhythm of notes does.
+func start_filler_timed(strokes: Array) -> void:
+	if not _can_fill():
+		return
+	_filler_active = true
+	_queue_filler_script(_timed_script.bind(strokes, Time.get_ticks_msec()))
+
+
 ## Ends the stroke by gliding from wherever it is to the middle. With no stroke playing yet there's nothing to
 ## glide from, so it stops instead.
 func ease_filler_home() -> void:
@@ -507,6 +537,7 @@ func stop_filler() -> void:
 	_filler_active = false
 	_filler_next_script = Callable()
 	_filler_live = {}
+	_filler_session_open = false
 	_session_ready = false  # that session is spent; the next round prewarms a fresh one
 	await _api_put("/hsp/stop", {})
 
@@ -538,23 +569,57 @@ func _upload_filler_scripts() -> void:
 
 func _upload_next_filler_script() -> void:
 	var gen: int = _filler_gen
-	var setup: Dictionary = await _api_put("/hsp/setup", {})
-	if gen != _filler_gen:
-		return  # stopped on the way; anything queued since is newer than that stop
-	if setup.is_empty():
-		_filler_next_script = Callable()  # dropped, not retried: the next change tries again
-		return
+	if not _filler_session_open:
+		var setup: Dictionary = await _api_put("/hsp/setup", {})
+		if gen != _filler_gen:
+			return  # stopped on the way; anything queued since is newer than that stop
+		if setup.is_empty():
+			_filler_next_script = Callable()  # dropped, not retried: the next change tries again
+			return
+		_filler_session_open = true
 	var script: Dictionary = _filler_next_script.call()
 	_filler_next_script = Callable()
+	if script.has("playback_rate"):
+		await _change_filler_pace(script, gen)
+		return
 	var sent_ms: int = Time.get_ticks_msec()
 	var res: Dictionary = await _send_filler_play(script)
 	if gen != _filler_gen:
 		# The stop went out before this play, so the device would be left looping.
 		await _api_put("/hsp/stop", {})
 		return
+	if res.is_empty():
+		_filler_session_open = false  # the next change sets a session up afresh
+		return
+	_filler_live = script
+	_filler_live_rate = 1.0
+	_filler_clock_base_ms = int(script["start_time"])
+	_filler_clock_base_at_ms = sent_ms
+	if not _filler_active:
+		_filler_session_open = false  # that was the glide home, the session's last script
+
+
+# Changes the pace of the loop the device is playing with one small request and no new script, so the stroke
+# carries on from where it is. `change` is what _looping_script gave for it. If the device won't take it, the
+# stroke is sent as a whole script instead.
+func _change_filler_pace(change: Dictionary, gen: int) -> void:
+	var rate: float = float(change["playback_rate"])
+	var clock_ms: int = _filler_clock_ms()
+	var sent_ms: int = Time.get_ticks_msec()
+	var res: Dictionary = await _api_put("/hsp/playbackrate", {"playback_rate": rate})
+	if gen != _filler_gen:
+		return  # stopped on the way, and a change of pace starts nothing again
 	if not res.is_empty():
-		_filler_live = script
-		_filler_live_since_ms = sent_ms - int(script["start_time"])
+		_filler_live_rate = rate
+		_filler_clock_base_ms = clock_ms
+		_filler_clock_base_at_ms = sent_ms
+		return
+	_filler_session_open = false
+	if _filler_active and not _filler_next_script.is_valid():
+		var send_whole: bool = true
+		_filler_next_script = _looping_script.bind(
+			int(change["bottom"]), int(change["top"]), int(change["half"]), send_whole
+		)
 
 
 func _send_filler_play(script: Dictionary) -> Dictionary:
@@ -571,7 +636,18 @@ func _send_filler_play(script: Dictionary) -> Dictionary:
 	return await _api_put("/hsp/play", play)
 
 
-func _looping_script(bottom: int, top: int, half: int) -> Dictionary:
+# The next looping stroke. Where the device already loops the same stroke at another pace, this is only a change of
+# rate, {playback_rate, bottom, top, half}; otherwise, or with `as_a_whole_script`, it is a script.
+func _looping_script(
+	bottom: int, top: int, half: int, as_a_whole_script: bool = false
+) -> Dictionary:
+	if not as_a_whole_script and _live_loop_differs_only_in_pace(bottom, top, half):
+		return {
+			"playback_rate": float(_filler_live["half"]) / half,
+			"bottom": bottom,
+			"top": top,
+			"half": half,
+		}
 	var start_time: int = 0
 	if not _filler_live.is_empty():
 		var points: Array = _filler_live["points"]
@@ -587,7 +663,21 @@ func _looping_script(bottom: int, top: int, half: int) -> Dictionary:
 		"points": HandyPoints.stroke_cycle(bottom, top, half),
 		"loop": true,
 		"start_time": start_time,
+		"bottom": bottom,
+		"top": top,
+		"half": half,
 	}
+
+
+# Whether the device is looping a stroke between `bottom` and `top` already, at a pace near enough to `half` for a
+# change of rate to reach it.
+func _live_loop_differs_only_in_pace(bottom: int, top: int, half: int) -> bool:
+	if top <= bottom or not _filler_live.has("half"):
+		return false
+	if int(_filler_live["bottom"]) != bottom or int(_filler_live["top"]) != top:
+		return false
+	var rate: float = float(_filler_live["half"]) / half
+	return rate >= FILLER_SLOWEST_RATE and rate <= FILLER_QUICKEST_RATE
 
 
 func _walk_script(fastest_ms: int, slowest_ms: int, slowdown_ms: int) -> Dictionary:
@@ -612,6 +702,20 @@ func _notes_script(points: Array, asked_ms: int) -> Dictionary:
 	}
 
 
+# A stroke told ahead at `asked_ms` (start_filler_timed), from wherever the device is. Like a rhythm, it is built
+# as it is sent and starts as far in as that is late.
+func _timed_script(strokes: Array, asked_ms: int) -> Dictionary:
+	var from_position: int = 0
+	if not _filler_live.is_empty():
+		from_position = HandyPoints.sample_pos(_filler_live["points"], _filler_clock_ms())
+	var points: Array = HandyPoints.timed_strokes(from_position, strokes)
+	return {
+		"points": points,
+		"loop": false,
+		"start_time": HandyPoints.catch_up_ms(points, Time.get_ticks_msec() - asked_ms),
+	}
+
+
 func _ease_home_script() -> Dictionary:
 	var from_position: int = FILLER_HOME_POSITION
 	if not _filler_live.is_empty():
@@ -626,9 +730,10 @@ func _ease_home_script() -> Dictionary:
 
 # Where the live script's clock should be by now. An estimate: the device has no way to report it.
 func _filler_clock_ms() -> int:
+	var since_base_ms: int = Time.get_ticks_msec() - _filler_clock_base_at_ms
 	return HandyPoints.script_time(
 		_filler_live["points"],
-		Time.get_ticks_msec() - _filler_live_since_ms,
+		_filler_clock_base_ms + roundi(since_base_ms * _filler_live_rate),
 		bool(_filler_live["loop"])
 	)
 
@@ -774,6 +879,7 @@ func resync_timing() -> void:
 func test_stroke() -> bool:
 	if not _connected or _playing:
 		return false
+	_filler_session_open = false
 	var setup: Dictionary = await _api_put("/hsp/setup", {})
 	if setup.is_empty():
 		return false

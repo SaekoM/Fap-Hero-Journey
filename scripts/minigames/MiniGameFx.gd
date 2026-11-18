@@ -340,6 +340,7 @@ const LANTERN_HALO_OUTER: float = 0.95
 const FEWEST_PARTICLES: int = 24
 const MOST_PARTICLES: int = 96
 const SCATTER_PARTICLES: int = 70
+const WISP_PARTICLES: int = 6
 const EXPLOSIVENESS: float = 0.9
 const TUMBLE_SPEED: float = 360.0  # degrees a second, either way
 const CLEAN_UP_AFTER_SECS: float = 0.3
@@ -363,6 +364,22 @@ static func burst(host: Control, at: Vector2, strength: float, style: JourneySty
 	var amount: int = roundi(lerpf(FEWEST_PARTICLES, MOST_PARTICLES, strength))
 	_emit(
 		host, at, particle_kind(style), amount, strength, colours[0], colours[1], burst_mix(style)
+	)
+
+
+# A few of the style's particles from `at`, for something that goes on (a marker being carried along) rather than
+# a moment: far fewer than the smallest burst, and thrown no further than it.
+static func wisp(host: Control, at: Vector2, style: JourneyStyle = null) -> void:
+	var colours: Array[Color] = burst_colours(style)
+	_emit(
+		host,
+		at,
+		particle_kind(style),
+		WISP_PARTICLES,
+		0.0,
+		colours[0],
+		colours[1],
+		burst_mix(style)
 	)
 
 

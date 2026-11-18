@@ -140,6 +140,37 @@ static func notes(times_ms: Array) -> Array:
 	return points
 
 
+# Full strokes whose pace changes at times known ahead, from `from_pos`, and then stillness. `strokes` are
+# [half_cycle_ms, lasts_ms] in order: at that pace (one stroke in one direction taking `half_cycle_ms`) for that
+# long. A stroke under way when the pace changes carries on at the new pace, and the one under way at the very end
+# stops where it has got to, on time.
+static func timed_strokes(from_pos: int, strokes: Array) -> Array:
+	var points: Array = [{"t": 0, "x": clampi(from_pos, 0, 100)}]
+	var time_ms: float = 0.0
+	var position: float = clampf(from_pos, 0.0, 100.0)
+	var rising: bool = position < 50.0
+	for stroke: Array in strokes:
+		var half_cycle_ms: float = maxf(1.0, float(stroke[0]))
+		var pace_ends_ms: float = time_ms + float(stroke[1])
+		while pace_ends_ms - time_ms >= 1.0:
+			var target: float = 100.0 if rising else 0.0
+			var to_the_end_ms: float = half_cycle_ms * absf(target - position) / 100.0
+			if to_the_end_ms < 1.0:
+				rising = not rising
+				continue
+			var move_ms: float = minf(to_the_end_ms, pace_ends_ms - time_ms)
+			position = move_toward(position, target, 100.0 * move_ms / half_cycle_ms)
+			time_ms += move_ms
+			var point: Dictionary = {"t": roundi(time_ms), "x": roundi(position)}
+			if int(points[-1]["t"]) == int(point["t"]):
+				points[-1] = point  # too short a move to have a time of its own
+			else:
+				points.append(point)
+			if move_ms >= to_the_end_ms:
+				rising = not rising
+	return points
+
+
 # How far into the script `points` a device should start when it is sent `late_ms` after it was asked for: that
 # far in, so it is level with the screen, and never past the script's end.
 static func catch_up_ms(points: Array, late_ms: int) -> int:

@@ -37,8 +37,8 @@
     **Drips**, **Hearts**, **Glitch**, **Snow**, **Rain**, **Confetti**, **Stars**, **Smoke**, **Feathers**,
     **Fireflies** and **Lightning**. Every kind has a shape and a way of moving of its own.
   - **Sounds** (12 voices for the built-in sounds): **The app's own**, **Low**, **Bright**, **Square**, **Soft**,
-    **High**, **Music box**, **Bells**, **Arcade**, **Wooden**, **Organ** and **Pluck**. A voice changes a
-    sound's pitch and how it starts, fades and rings, never what it means.
+	**High**, **Music box**, **Bells**, **Arcade**, **Wooden**, **Organ** and **Pluck**. A voice changes a
+	sound's pitch and how it starts, fades and rings, never what it means.
 - **Transitions between nodes are part of a style.** Under a style, the cover between two nodes takes the style's
   deep surface instead of black, and the **TRANSITION** part picks how it closes and opens. There are 24 kinds:
   **Fade**; **Wipe from the left**, **Wipe from the right**, **Wipe down**, **Wipe up**, **Diagonal wipe**,
@@ -104,7 +104,8 @@
   set the **TRACK**, the **TIME LIMIT**, how long greens and reds last, the **GRACE**, an optional **WARNING**
   light and whether the lights quicken near the finish, and can give two pictures of a **WATCHER**. The light is
   a shape and a word as well as a colour. Reaching the finish scores 100% less 10 for each catch; running out of
-  time scores half the share covered. On a device it strokes on green and is still on red. Needs FHJ 0.9.4.
+  time scores half the share covered. On a device it strokes on green and is still on red, and on a serial
+  multi-axis device the tilt and the surge scoop with the stroke. Needs FHJ 0.9.4.
 - **Slide Puzzle, a new game between rounds.** Your picture is cut into tiles with one gap and scrambled, and the
   player slides it back together with a click or the arrow keys. Every start can be solved. Creators pick the
   **PICTURE** (uploaded, or the journey's cover, a cast portrait or a setting's backdrop), a **BOARD** of 8, 11 or
@@ -148,6 +149,11 @@
 - **The fade between nodes no longer jumps ahead on a slow frame.** The cover between nodes and the clip's
   picture and sound now move together, a step at a time. A stutter as the next clip starts used to throw the
   cover part of the way open at once; it now only holds it back for a moment.
+- **A Handy on WiFi keeps up with mini-games and storyboards far better.** A change of stroke used to take two
+  requests one after the other, no more often than twice a second, and the stroke restarted each time. It is
+  now one request. A change of pace alone (Memory Pairs, Quiz, Shell Game, Safe-Cracker and the rest) sends no
+  new script at all, so the stroke carries on smoothly from where it is. Red Light, Green Light tells the Handy
+  each green's whole length as it begins, so it stops on the red and not a moment after it.
 - The finish button's letters sit on the same line as the other HUD buttons' in the app's own look too.
 - **A character who changes place on a storyboard line no longer shows their old picture in the new place.**
   They now leave the old place with their exit, then appear in the new one with the new expression and its

@@ -264,6 +264,106 @@ func test_the_device_strokes_on_green_and_is_still_on_red() -> void:
 	assert_int(device.held_half_cycles_ms[-1]).is_equal(MiniGameDevice.REST_HALF_CYCLE_MS)
 
 
+func test_the_tilt_and_the_surge_scoop_with_the_stroke() -> void:
+	var device: RecordingDevice = RecordingDevice.new()
+	_view(device, STEADY)
+	assert_int(device.stroke_followers.size()).is_equal(1)
+	assert_dict(device.stroke_followers[0]).is_equal(MiniGameAxes.stroke_scoop())
+
+
+# They are asked for once, as the stroke starts: a red leaves them to stop with the stroke, with nothing sent anew.
+func test_a_change_of_light_asks_nothing_new_of_the_tilt_and_the_surge() -> void:
+	var device: RecordingDevice = RecordingDevice.new()
+	var view: RedLightView = _view(device, STEADY)
+	view._process(2.05)
+	assert_str(view._game.light).is_equal(RedLightGame.RED)
+	assert_int(device.stroke_followers.size()).is_equal(1)
+	assert_bool(device.moved_axes.is_empty()).is_true()
+	assert_bool(device.streamed_axes.is_empty()).is_true()
+
+
+# An axis that goes with the stroke heads for the middle of each half stroke first, then for its end.
+func test_an_axis_that_goes_with_the_stroke_passes_through_each_place_in_turn() -> void:
+	var bottom: float = 1.0
+	var halfway_up: float = 2.0
+	var top: float = 3.0
+	var halfway_down: float = 4.0
+	var going_down: bool = true
+	var past_middle: bool = true
+	assert_float(_follower_target(not going_down, not past_middle)).is_equal(halfway_up)
+	assert_float(_follower_target(not going_down, past_middle)).is_equal(top)
+	assert_float(_follower_target(going_down, not past_middle)).is_equal(halfway_down)
+	assert_float(_follower_target(going_down, past_middle)).is_equal(bottom)
+
+
+# With the places numbered 1 to 4 from the bottom, up and round.
+func _follower_target(going_down: bool, past_middle: bool) -> float:
+	return FunscriptPlayer.FillerFollowerTarget(going_down, past_middle, 1.0, 2.0, 3.0, 4.0)
+
+
+# The finish's nod uses the tilt, so the tilt stops going with the stroke before it plays.
+func test_the_finish_frees_the_tilt_for_its_nod() -> void:
+	var device: RecordingDevice = RecordingDevice.new()
+	var view: RedLightView = _view(device, STEADY)
+	view._end_on_the_device(true)
+	assert_bool(device.calls.has("stop_following_stroke")).is_true()
+	assert_array(device.axis_moves[-1]).is_equal(MiniGameAxes.solved_flourish())
+
+
+func test_running_out_of_time_stops_the_device() -> void:
+	var device: RecordingDevice = RecordingDevice.new()
+	var view: RedLightView = _view(device, STEADY)
+	view._end_on_the_device(false)
+	assert_str(device.calls[-1]).is_equal("stop")
+
+
+func test_the_moving_marker_throws_only_a_wisp() -> void:
+	var view: RedLightView = _view(RecordingDevice.new(), STEADY)
+	var click: InputEventMouseButton = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	view.handle_pointer(click)
+	view._process(RedLightView.WISP_EVERY_MS / 1000.0)
+	var thrown: Array = []
+	for child: Node in view._stage.get_children():
+		if child is CPUParticles2D:
+			thrown.append(child)
+	assert_int(thrown.size()).is_equal(1)
+	assert_int((thrown[0] as CPUParticles2D).amount).is_equal(MiniGameFx.WISP_PARTICLES)
+
+
+# A green's length is settled as it comes on, so a device that takes whole scripts is told all of it then.
+func test_each_green_is_told_ahead_with_its_warning() -> void:
+	var device: RecordingDevice = RecordingDevice.new()
+	var knobs: Dictionary = STEADY.duplicate()
+	knobs["warning_ms"] = 500
+	var view: RedLightView = _view(device, knobs)
+	assert_array(device.strokes_told_ahead).is_equal(
+		[[[RedLightView.GREEN_HALF_CYCLE_MS, 1500], [RedLightView.AMBER_HALF_CYCLE_MS, 500]]]
+	)
+	# The warning and the red tell nothing more; the next green does.
+	view._process(2.05)
+	assert_str(view._game.light).is_equal(RedLightGame.RED)
+	assert_int(device.strokes_told_ahead.size()).is_equal(1)
+	view._process(1.5)
+	assert_str(view._game.light).is_equal(RedLightGame.GREEN)
+	assert_int(device.strokes_told_ahead.size()).is_equal(2)
+
+
+func test_a_green_with_no_warning_is_told_ahead_as_one_pace() -> void:
+	var device: RecordingDevice = RecordingDevice.new()
+	_view(device, STEADY)
+	assert_array(device.strokes_told_ahead).is_equal([[[RedLightView.GREEN_HALF_CYCLE_MS, 2000]]])
+
+
+func test_the_game_says_how_long_its_light_has_left() -> void:
+	var game: RedLightGame = _steady({"warning_ms": 400})
+	assert_float(game.light_left_ms()).is_equal_approx(2000.0, 0.01)
+	assert_float(game.warning_ms()).is_equal_approx(400.0, 0.01)
+	game.tick(500.0, false)
+	assert_float(game.light_left_ms()).is_equal_approx(1500.0, 0.01)
+
+
 func test_holding_is_a_key_or_the_mouse_button() -> void:
 	var view: RedLightView = _view(RecordingDevice.new(), STEADY)
 	var press: InputEventKey = InputEventKey.new()

@@ -21,8 +21,7 @@ signal connection_changed(connected: bool)
 
 const EXPERIMENTAL_SETTING: String = "fhj/experimental/autoblow"
 const DISCOVERY_HOST: String = "https://latency.autoblowapi.com"
-# What the round trip is timed on. It has to be a path the device's cluster serves: /connected is only on the
-# discovery host.
+
 const LATENCY_PROBE_PATH: String = "/state"
 const REQUEST_TIMEOUT_S: float = 10.0
 const UPLOAD_TIMEOUT_S: float = 60.0  # the API asks for at least 60 s on uploads

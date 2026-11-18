@@ -10,6 +10,8 @@ var rhythms_played: Array = []  # each the times a play_notes was given
 var strokes: Array = []  # each stroke_once asked for, as [height, rise_ms, fall_ms]
 var stroke_moves: Array = []  # each move_stroke asked for, as [position, duration_ms]
 var moved_axes: Array[Dictionary] = []  # each move_axes asked for
+var stroke_followers: Array = []  # the path each follow_stroke was given
+var strokes_told_ahead: Array = []  # what each stroke_ahead was given
 
 
 func stream_axes(positions: Dictionary) -> void:
@@ -22,6 +24,18 @@ func move_axes(positions: Dictionary, _duration_ms: int) -> void:
 
 func play_axis_moves(steps: Array) -> void:
 	axis_moves.append(steps)
+
+
+func stroke_ahead(strokes: Array) -> void:
+	strokes_told_ahead.append(strokes)
+
+
+func follow_stroke(path: Dictionary) -> void:
+	stroke_followers.append(path)
+
+
+func stop_following_stroke() -> void:
+	calls.append("stop_following_stroke")
 
 
 func hold(_lo: int, _hi: int, half_cycle_ms: int) -> void:

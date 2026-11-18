@@ -108,3 +108,36 @@ func test_a_movement_lasts_as_long_as_its_steps() -> void:
 	assert_int(MiniGameAxes.moves_ms(MiniGameAxes.WIN_NOD)).is_equal(
 		MiniGameAxes.NOD_DOWN_MS + MiniGameAxes.NOD_BACK_MS
 	)
+
+
+# Red Light, Green Light's scoop, in the owner's numbers: the tilt goes with the stroke, and the surge is centred at
+# both ends, 35 over the centre halfway down and 35 under it halfway up.
+func test_the_scoop_tilts_with_the_stroke_and_surges_round_it() -> void:
+	var scoop: Dictionary = MiniGameAxes.stroke_scoop()
+	assert_array(scoop.keys()).contains_exactly_in_any_order(MiniGameAxes.STROKE_PLACES)
+	for place: String in MiniGameAxes.STROKE_PLACES:
+		_in_range(scoop[place])
+	assert_float(_scoop_at(MiniGameAxes.STROKE_BOTTOM, MiniGameAxes.PITCH)).is_equal_approx(
+		15.0, 0.01
+	)
+	assert_float(_scoop_at(MiniGameAxes.STROKE_RISING, MiniGameAxes.PITCH)).is_equal_approx(
+		50.0, 0.01
+	)
+	assert_float(_scoop_at(MiniGameAxes.STROKE_TOP, MiniGameAxes.PITCH)).is_equal_approx(85.0, 0.01)
+	assert_float(_scoop_at(MiniGameAxes.STROKE_FALLING, MiniGameAxes.PITCH)).is_equal_approx(
+		50.0, 0.01
+	)
+	assert_float(_scoop_at(MiniGameAxes.STROKE_BOTTOM, MiniGameAxes.SURGE)).is_equal_approx(
+		50.0, 0.01
+	)
+	assert_float(_scoop_at(MiniGameAxes.STROKE_RISING, MiniGameAxes.SURGE)).is_equal_approx(
+		15.0, 0.01
+	)
+	assert_float(_scoop_at(MiniGameAxes.STROKE_TOP, MiniGameAxes.SURGE)).is_equal_approx(50.0, 0.01)
+	assert_float(_scoop_at(MiniGameAxes.STROKE_FALLING, MiniGameAxes.SURGE)).is_equal_approx(
+		85.0, 0.01
+	)
+
+
+func _scoop_at(place: String, axis: String) -> float:
+	return float(MiniGameAxes.stroke_scoop()[place][axis])

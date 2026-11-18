@@ -10,8 +10,11 @@ extends VBoxContainer
 #
 # Device (approved by the owner, 2026-11-16; MINIGAMES_DESIGN.md → "Red Light, Green Light"): a steady stroke while
 # the light is green and stillness on red, whatever the player is doing, so the device says what the light says;
-# it slows through an amber; a catch jolts sideways; the finish is a twist sweep and a nod. The other axes are
-# centred and still outside the jolt and the finish (a sway on green was not approved).
+# it slows through an amber; a catch jolts sideways; the finish is a twist sweep and a nod. On a serial multi-axis
+# device the tilt and the surge scoop with the stroke (the owner, 2026-11-18): the tilt low at the stroke's bottom
+# and high at its top, the surge out one way halfway down and the other way halfway up, and both coming to rest
+# with the stroke on red. The twist and the sideways axes
+# are centred and still outside the jolt and the finish (a sway on green was not approved).
 
 signal finished(score: int, headline: String)
 # This game's own clock decides when it ends, so it never waits on the player for auto-advance to count.
@@ -33,11 +36,11 @@ const FINISH_STING_PITCH: float = 1.2
 
 # The stroke: steady on green, slower through an amber, and still on red.
 const GREEN_HALF_CYCLE_MS: int = 600
-# While the marker moves it throws a few of the style's particles this often, and this strongly (0-1).
-const SPARK_EVERY_MS: float = 320.0
-const SPARK_STRENGTH: float = 0.12
-const CATCH_BURST_STRENGTH: float = 0.45
 const AMBER_HALF_CYCLE_MS: int = 1100
+# While the marker moves it throws a wisp of the style's particles this often (the owner found more "a little too
+# much", 2026-11-18).
+const WISP_EVERY_MS: float = 500.0
+const CATCH_BURST_STRENGTH: float = 0.45
 
 var _definition: Dictionary
 var _game: RedLightGame
@@ -50,7 +53,7 @@ var _done: bool = false
 var _key_held: bool = false
 var _pointer_held: bool = false
 var _final_tick_second: int = -1
-var _since_last_spark_ms: float = 0.0
+var _since_last_wisp_ms: float = 0.0
 
 var _stage: RedLightStage
 var _catches_label: Label
@@ -74,6 +77,8 @@ func setup(
 	add_theme_constant_override("separation", 10)
 	_build()
 	_show_light()
+	# The first light is always green, so the stroke has just started: the tilt and the surge join it here.
+	_device.follow_stroke(MiniGameAxes.stroke_scoop())
 	_refresh()
 	waiting_changed.emit(false)
 
@@ -138,7 +143,7 @@ func _process(delta: float) -> void:
 				_show_catch()
 			RedLightGame.EVENT_ENDED:
 				_end()
-	_throw_sparks_while_moving(delta * 1000.0)
+	_throw_wisps_while_moving(delta * 1000.0)
 	_refresh()
 
 
@@ -146,15 +151,15 @@ func is_holding() -> bool:
 	return _key_held or _pointer_held
 
 
-# The marker being carried along throws a little of the style's particles behind it, at a steady pace.
-func _throw_sparks_while_moving(delta_ms: float) -> void:
+# The marker being carried along throws a wisp of the style's particles behind it, at a steady pace.
+func _throw_wisps_while_moving(delta_ms: float) -> void:
 	if _done or not _game.is_moving(is_holding()):
-		_since_last_spark_ms = 0.0
+		_since_last_wisp_ms = 0.0
 		return
-	_since_last_spark_ms += delta_ms
-	if _since_last_spark_ms >= SPARK_EVERY_MS:
-		_since_last_spark_ms = 0.0
-		MiniGameFx.burst(_stage, _stage.marker_point(), SPARK_STRENGTH, _style)
+	_since_last_wisp_ms += delta_ms
+	if _since_last_wisp_ms >= WISP_EVERY_MS:
+		_since_last_wisp_ms = 0.0
+		MiniGameFx.wisp(_stage, _stage.marker_point(), _style)
 
 
 # E, Enter or Space held down is the hold. Returns whether it used the event.
@@ -179,6 +184,7 @@ func _show_light() -> void:
 	match _game.light:
 		RedLightGame.GREEN:
 			UISound.dial_tick(GREEN_TICK_PITCH)
+			_device.stroke_ahead(_strokes_of_this_green())
 			_device.hold(0, 100, GREEN_HALF_CYCLE_MS)
 		RedLightGame.AMBER:
 			UISound.dial_tick(AMBER_TICK_PITCH)
@@ -189,6 +195,17 @@ func _show_light() -> void:
 	if not _game.is_frozen():
 		_feedback.text = ""
 	_stage.queue_redraw()
+
+
+# What the stroke does through the green that has just come on, as MiniGameDevice.stroke_ahead takes it: the
+# green's pace until its warning, the warning's slower pace, and then the red's stillness. A WiFi Handy gets it
+# all now, so it stops on the red rather than a round trip after it.
+func _strokes_of_this_green() -> Array:
+	var warning_ms: float = minf(_game.warning_ms(), _game.light_left_ms())
+	var strokes: Array = [[GREEN_HALF_CYCLE_MS, roundi(_game.light_left_ms() - warning_ms)]]
+	if warning_ms > 0.0:
+		strokes.append([AMBER_HALF_CYCLE_MS, roundi(warning_ms)])
+	return strokes
 
 
 func _show_catch() -> void:
@@ -211,10 +228,9 @@ func _end() -> void:
 		UISound.win_sting(FINISH_STING_PITCH, _game.catches == 0)
 		MiniGameFx.burst(_stage, _stage.marker_point(), 1.0, _style)
 		MiniGameFx.show_banner(self, headline, FINISHED_HOLD_SECS)
-		_device.play_axis_moves_then(MiniGameAxes.solved_flourish(), _device.ease_out)
 	else:
 		UISound.bust_sting()
-		_device.stop()
+	_end_on_the_device(reached_finish)
 	if _character != null:
 		_character.show_moment("passed" if reached_finish else "failed")
 	_feedback.text = headline
@@ -224,6 +240,16 @@ func _end() -> void:
 	)
 	if is_inside_tree():
 		finished.emit(_game.score(), headline)
+
+
+# The device's ending: the finish's sweep and nod and a glide home, or a plain stop when the time ran out. The nod
+# uses the tilt, so the tilt and the surge stop going with the stroke first.
+func _end_on_the_device(reached_finish: bool) -> void:
+	if reached_finish:
+		_device.stop_following_stroke()
+		_device.play_axis_moves_then(MiniGameAxes.solved_flourish(), _device.ease_out)
+	else:
+		_device.stop()
 
 
 # ── Showing it ───────────────────────────────────────────────────────────────
@@ -389,7 +415,8 @@ class RedLightStage:
 			draw_arc(centre, spread, 0.0, TAU, 40, Color(colour, faint), GLOW_STEP, true)
 		match which:
 			RedLightGame.GREEN:
-				MiniGameDraw.disc(self, centre, LAMP_RADIUS, colour, style)
+				# A plain fill like the other two, not the style's material: an outlined material left it hollow.
+				draw_circle(centre, LAMP_RADIUS, colour)
 			RedLightGame.AMBER:
 				draw_colored_polygon(
 					_shape(centre, LAMP_RADIUS, TRIANGLE_POINTS, -PI / 2.0), colour

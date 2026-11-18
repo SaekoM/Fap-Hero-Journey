@@ -19,6 +19,8 @@ var _walk_tween: Tween = null
 var _axis_moves_tween: Tween = null
 # The serial and Buttplug half of a rhythm of notes in progress (play_notes), or of one stroke (stroke_once).
 var _notes_tween: Tween = null
+# A Handy has been told ahead what the stroke will do (stroke_ahead), so start and set_params leave it alone.
+var _handy_told_ahead: bool = false
 
 
 ## Starts the stroke on every connected device. `lo`/`hi` are 0-100 positions (either order),
@@ -32,7 +34,8 @@ func start(lo: int, hi: int, half_cycle_ms: int) -> void:
 	FunscriptPlayer.StartFiller(bottom, top, half)
 	# Fire-and-forget: the Handy path is HTTP, and a caller opening a storyboard shouldn't wait on a
 	# round trip to show it. A failure there is already reported by HandyService.
-	HandyService.start_filler(bottom, top, half)
+	if not _handy_told_ahead:
+		HandyService.start_filler(bottom, top, half)
 	AutoblowService.start_filler(bottom, top, half)
 
 
@@ -45,16 +48,26 @@ func set_params(lo: int, hi: int, half_cycle_ms: int) -> void:
 	var top: int = clampi(maxi(lo, hi), 0, 100)
 	FunscriptPlayer.SetFillerParams(bottom, top, half)
 	# The Handy is looping a script rather than taking commands, so a new aim IS a new script.
-	if HandyService.is_filler_active():
+	if HandyService.is_filler_active() and not _handy_told_ahead:
 		HandyService.start_filler(bottom, top, half)
 	if AutoblowService.is_filler_active():
 		AutoblowService.start_filler(bottom, top, half)
+
+
+## Tells a Handy on WiFi what the stroke will do from now on, as one script, where a game knows it ahead: `strokes`
+## are [half_cycle_ms, lasts_ms] in order, full strokes at that pace for that long, and then stillness. A change
+## it is told ahead never trails by a round trip. Until the next stroke_ahead, or the stroke ends or becomes a walk
+## or a rhythm, start and set_params reach only the other devices, which take each change as it comes.
+func stroke_ahead(strokes: Array) -> void:
+	_handy_told_ahead = true
+	HandyService.start_filler_timed(strokes)
 
 
 ## Small strokes walking up and down the range, slowing from `fastest_ms` to `slowest_ms` over `secs`. A Handy
 ## gets it as one script. Serial and Buttplug devices stroke on their own timer, so they are steered along the
 ## same script: their stroke range and pace follow it as it plays.
 func walk(fastest_ms: int, slowest_ms: int, secs: float) -> void:
+	_handy_told_ahead = false
 	_end_walk()
 	var slowdown_ms: int = roundi(secs * 1000.0)
 	var points: Array = HandyPoints.walking_strokes(0, fastest_ms, slowest_ms, slowdown_ms)
@@ -103,6 +116,7 @@ func stroke_once(height: int, rise_ms: int, fall_ms: int) -> void:
 ## and its top halfway through the wait before each (HandyPoints.notes). A Handy gets it as one script; serial and
 ## Buttplug strokers get each move as it falls due. A new stroke, or a new rhythm, replaces one still playing.
 func play_notes(times_ms: Array) -> void:
+	_handy_told_ahead = false
 	_end_notes()
 	var points: Array = HandyPoints.notes(times_ms)
 	if points.size() < 2:
@@ -121,6 +135,26 @@ func move_axes(positions: Dictionary, duration_ms: int) -> void:
 		FunscriptPlayer.MoveGameAxis(axis, float(positions[axis]), duration_ms)
 
 
+## Makes secondary axes go with the stroke until it stops. `path` gives {axis: position} for each of
+## MiniGameAxes.STROKE_PLACES (the stroke's bottom, halfway up, its top, halfway down), and each axis moves from one
+## place to the next in step with the stroke. Call it as the stroke starts. Serial only, like move_axes.
+func follow_stroke(path: Dictionary) -> void:
+	FunscriptPlayer.ClearFillerFollowers()
+	for axis: String in path[MiniGameAxes.STROKE_BOTTOM]:
+		FunscriptPlayer.SetFillerFollower(
+			axis,
+			float(path[MiniGameAxes.STROKE_BOTTOM][axis]),
+			float(path[MiniGameAxes.STROKE_RISING][axis]),
+			float(path[MiniGameAxes.STROKE_TOP][axis]),
+			float(path[MiniGameAxes.STROKE_FALLING][axis])
+		)
+
+
+## Leaves the axes that went with the stroke where they are, free for a movement of their own.
+func stop_following_stroke() -> void:
+	FunscriptPlayer.ClearFillerFollowers()
+
+
 ## Plays [{positions, ms}] steps in order, each moving the axes over its `ms`. A new one replaces one still playing.
 func play_axis_moves(steps: Array) -> void:
 	_end_axis_moves()
@@ -133,6 +167,7 @@ func play_axis_moves(steps: Array) -> void:
 
 ## Ends the stroke with every device gliding back to the middle.
 func ease_out() -> void:
+	_handy_told_ahead = false
 	_end_walk()
 	_end_notes()
 	_end_axis_moves()
@@ -144,6 +179,7 @@ func ease_out() -> void:
 ## Stops every device. Both halves are idempotent and neither is conditional on this having started
 ## the stroke — a stop is the one call that must never be skipped on a guess about what is running.
 func stop() -> void:
+	_handy_told_ahead = false
 	_end_walk()
 	_end_notes()
 	_end_axis_moves()

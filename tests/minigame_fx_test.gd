@@ -95,6 +95,15 @@ func test_a_bigger_moment_throws_more_and_further() -> void:
 	small.free()
 
 
+func test_a_wisp_is_far_fewer_than_the_smallest_burst() -> void:
+	var host: Control = auto_free(Control.new())
+	add_child(host)
+	MiniGameFx.wisp(host, Vector2.ZERO, _particles(JourneyStyle.PARTICLES_SHARDS))
+	var wisp: CPUParticles2D = _burst_in(host)
+	assert_int(wisp.amount).is_equal(MiniGameFx.WISP_PARTICLES)
+	assert_bool(wisp.amount * 2 < MiniGameFx.FEWEST_PARTICLES).is_true()
+
+
 # A round particle is a soft dot of DOT_PIXELS, so its scale is a share of that and it comes out the size asked for.
 func test_round_particles_come_out_the_size_asked_for() -> void:
 	var host: Control = auto_free(Control.new())

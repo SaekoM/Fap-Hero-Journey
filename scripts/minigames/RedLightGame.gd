@@ -168,7 +168,7 @@ func _step(step_ms: float, holding: bool, events: Array[String]) -> void:
 		_end(END_TIME_UP, events)
 		return
 	_light_left_ms -= step_ms
-	if light == GREEN and _warning_ms() > 0.0 and _light_left_ms <= _warning_ms():
+	if light == GREEN and warning_ms() > 0.0 and _light_left_ms <= warning_ms():
 		light = AMBER
 		events.append(EVENT_LIGHT)
 	if _light_left_ms <= 0.0:
@@ -203,7 +203,7 @@ func _begin_green(is_first: bool) -> void:
 	var lasts: float = _draw_ms("green_min_ms", "green_max_ms")
 	if is_first:
 		lasts = maxf(lasts, FIRST_GREEN_AT_LEAST_MS)
-	_light_left_ms = maxf(lasts, _warning_ms())
+	_light_left_ms = maxf(lasts, warning_ms())
 
 
 func _begin_red() -> void:
@@ -212,8 +212,14 @@ func _begin_red() -> void:
 	_light_left_ms = maxf(_draw_ms("red_min_ms", "red_max_ms"), _grace_ms + RED_MARGIN_MS)
 
 
-func _warning_ms() -> float:
+# How much of the end of each green is its warning; 0 with none.
+func warning_ms() -> float:
 	return float(_knobs["warning_ms"])
+
+
+# How long the light that is on has left. A light's length is settled as it comes on.
+func light_left_ms() -> float:
+	return _light_left_ms
 
 
 # How long the next light lasts: between the creator's least and most, and shorter once the player nears the
