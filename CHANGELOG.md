@@ -6,39 +6,74 @@
 
 - **Journey styles: a look and sound of your journey's own.** **JOURNEY INFO → JOURNEY STYLE → EDIT STYLE** sets it.
   Every screen inside a journey takes it: storyboards, forks, shops, checkpoints, the inventory, the round's own
-  display, the map, mini-games and the end screen. Under
-  a style the storyboard's bar floats in the style's frame, and SKIP and MAP become small panels of it; a fork's
-  title sits on a header panel, and its cards are cut to the frame with their words on the style's surface; the
-  shop's panel and item cards, the checkpoint's card and the inventory drawer are the style's too, and so are
-  controls arranged on a backdrop, unless you gave a slot colours of its own. During a round the HUD bar, its
-  buttons and progress, the effect chips, toasts, gain pops, the reveal, encounter and boss intro cards, the
-  beat bar's track and hit line, and the finish button take the style, with every meaning colour kept. The player's map sits in a panel of the
-  style, its nodes on cards of it, with each kind of node keeping its own colour. The end screen's panel, words, route and confetti are the
-  style's too: a style that throws hearts rains hearts. A style can also carry **files of your own**: a **typeface** (TTF or
-  OTF) for headings, a **panel picture** behind every panel, tiled or stretched and as faint as you set it, and
-  **your own sounds** in nine slots (click, hover, story line, confirm, back, win, lose, tick, transition). Tick **ALSO USE FOR
-  STORY TEXT** and the typeface carries storyboard lines, descriptions and a mini-game's own text too; a player can
-  keep story text in the app's font with **OPTIONS → GENERAL → ACCESSIBILITY → STORY TEXT IN JOURNEY FONTS**. A
-  journey's **detail page** in the journey list is drawn in its style too, so a player sees its look before they
-  play. They are saved,
-  loaded, packaged and checked with the journey like its other art. Ten presets ship: **The app's
-  own**, **Stone**, **Brass**, **Neon**, **Paper**, **Glass**, **Gothic**, **Horror**, **Girly** and **Cyberpunk**.
-  Each is a palette, a material, a panel frame, a kind of particle and a voice for the built-in sounds, and
-  **Custom** lets you mix the five, or pick **Your own colours**: a surface, an edge, an accent and a glow, with the
-  text kept readable on whatever you choose. New frames **Ornate** and **Rounded**, and new particles **Ash**,
-  **Drips**, **Hearts** and **Glitch**; every kind of particle now has a shape and a way of moving of its own
-  (splinters, stars, teardrops, rings that pop, flakes, long drops), except Sparks, the app's own burst. A **setting** can take a **LOOK** of its own for every screen in that place, and a rendition can set a style or keep
-  its parent's. A sample under the picker shows the style: click it for its burst and its sounds. Players can turn
-  every journey's style off with **OPTIONS → GENERAL → ACCESSIBILITY → JOURNEY STYLES**. Styles never change
-  what a colour or a sound means: good and bad colours stay the player's colour mode's, and a Safe-Cracker's click
-  still rises as the dial warms. A journey with no style looks and sounds exactly as before, and an older FHJ plays a
-  styled journey with the app's own look.
+  display, the map, mini-games and the end screen. A journey's **detail page** in the journey list is drawn in its
+  style too, so a player sees its look before they play. Styles never change what a colour or a sound means: good
+  and bad colours stay the player's colour mode's, and a Safe-Cracker's click still rises as the dial warms.
+  Players can turn every journey's style off with **OPTIONS → GENERAL → ACCESSIBILITY → JOURNEY STYLES**, and
+  mid-journey it takes effect at once. A journey with no style looks and sounds exactly as before, and an older
+  FHJ plays a styled journey with the app's own look.
+- **What each screen takes from a style.** The storyboard's bar floats in the style's frame, and SKIP and MAP
+  become small panels of it. A fork's title sits on a header panel, and its cards are cut to the frame with their
+  words on the style's surface. The shop's panel and item cards and the checkpoint's card are the style's, and so
+  are controls arranged on a backdrop, unless you gave a slot colours of its own. The inventory stays a drawer,
+  and its item cards take the frame and answer the pointer as the style's buttons do, each keeping the colour of
+  its class. During a round the HUD bar, its buttons and progress, the effect chips, toasts, gain pops, the
+  reveal, encounter and boss intro cards, the beat bar's track and hit line, and the finish button take the
+  style, with every meaning colour kept. The player's map sits in a panel of the style, its nodes on cards of
+  it, with each kind of node keeping its own colour. The end screen's panel, words, buttons, route and confetti
+  are the style's too: a style that throws hearts rains hearts.
+- **Eighteen presets, and seven parts to mix.** The presets are **The app's own**, **Stone**, **Brass**, **Neon**,
+  **Paper**, **Glass**, **Gothic**, **Horror**, **Girly**, **Cyberpunk**, **Noir**, **Vaporwave**, **Tavern**,
+  **Sci-fi console**, **Pastel**, **Royal**, **Ocean** and **Winter**. Each is a palette, a material, a panel
+  frame, a kind of particle, a voice for the built-in sounds, a transition and a button feel. **Custom** lets you
+  mix the seven, or pick **Your own colours**: a surface, an edge, an accent and a glow, with the text kept
+  readable on whatever you choose. A sample beside the picker shows the style: click it for its burst and its
+  sounds, and **TRY THIS BUTTON** is a real button in the style.
+  - **Materials** (12): **Flat**, **Rough**, **Bevelled**, **Glowing**, **Drawn**, **Glossy**, **Brushed**,
+    **Hatched**, **Halftone**, **Outline**, **Banded** and **Frosted**.
+  - **Panel frames** (13): **Plain**, **Notched**, **Double line**, **Corner brackets**, **Thin**, **Ornate**,
+    **Rounded**, **Bevelled**, **Stitched**, **Riveted**, **Chamfered**, **Banner** and **Pill**.
+  - **Particles** (18): **Sparks**, **Shards**, **Motes**, **Petals**, **Bubbles**, **Embers**, **Ash**,
+    **Drips**, **Hearts**, **Glitch**, **Snow**, **Rain**, **Confetti**, **Stars**, **Smoke**, **Feathers**,
+    **Fireflies** and **Lightning**. Every kind has a shape and a way of moving of its own.
+  - **Sounds** (12 voices for the built-in sounds): **The app's own**, **Low**, **Bright**, **Square**, **Soft**,
+    **High**, **Music box**, **Bells**, **Arcade**, **Wooden**, **Organ** and **Pluck**. A voice changes a
+    sound's pitch and how it starts, fades and rings, never what it means.
+- **Transitions between nodes are part of a style.** Under a style, the cover between two nodes takes the style's
+  deep surface instead of black, and the **TRANSITION** part picks how it closes and opens. There are 24 kinds:
+  **Fade**; **Wipe from the left**, **Wipe from the right**, **Wipe down**, **Wipe up**, **Diagonal wipe**,
+  **Curtain**, **Barn door**, **Blinds**, **Upright blinds**, **Clock sweep** and **Page turn**, which cross the
+  screen; **Iris**, **Diamond iris**, **Star iris** and **Heart iris**, which close on its centre; and
+  **Dissolve**, **Checkerboard**, **Ink bleed**, **Drip**, **Scanlines**, **Glitch blocks**, **Shatter** and
+  **Burn**, which break it up. Every kind but Fade makes a sound as the screen closes and a softer one as it
+  opens, in the style's voice, under the game-sounds switch and volume. Each preset has a kind: Stone fade, Brass
+  clock sweep, Neon scanlines, Paper page turn, Glass shatter, Gothic burn, Horror drip, Girly heart iris,
+  Cyberpunk glitch blocks, Noir blinds, Vaporwave diagonal wipe, Tavern barn door, Sci-fi console upright
+  blinds, Pastel diamond iris, Royal curtain, Ocean wipe up and Winter dissolve. **▶ PLAY THE TRANSITION** in the
+  style editor shows and sounds it. The timing is the same for every kind. Under every kind but Fade the clip's
+  picture stays lit, so the kind is the only effect on screen. A journey with no style fades through black, in
+  silence, exactly as before.
+- **Button feel is part of a style.** **BUTTON FEEL** picks how a button answers the pointer: **Tint** (the
+  app's own), **Glow**, **Lift**, **Underline**, **Invert**, **Heavy edge**, **Ghost**, **Grow**, **Tab** or
+  **Soften**. Each preset has one: Lift for Stone, Brass, Girly, Tavern and Pastel; Glow for Neon, Glass,
+  Vaporwave, Royal and Ocean; Underline for Paper, Gothic, Sci-fi console and Winter; Invert for Horror,
+  Cyberpunk and Noir. It reaches every styled button, the HUD bar's, a storyboard's SKIP and MAP and the
+  inventory's item cards included. A journey with no style keeps Tint.
+- **A style can carry files of your own.** A **typeface** (TTF or OTF) for headings: tick **ALSO USE FOR STORY
+  TEXT** and it carries storyboard lines, descriptions and a mini-game's own text too, and a player can keep
+  story text in the app's font with **OPTIONS → GENERAL → ACCESSIBILITY → STORY TEXT IN JOURNEY FONTS**. A
+  **panel picture** behind every panel, tiled or stretched and as faint as you set it. And **YOUR OWN SOUNDS** in
+  nine slots (click, hover, story line, confirm, back, win, lose, tick, transition), each with a level: 100%
+  plays it as recorded, lower is quieter, and it goes up to 200%. A recording in the transition slot is heard
+  under a Fade too. The files are saved, loaded, packaged and checked with the journey like its other art.
+- **A place can have a look, and a rendition a style.** A **setting** can take a **LOOK** of its own for every
+  screen in that place, and a rendition can set a style or keep its parent's.
 - **Shell Game, a new game between rounds.** One card is marked, every card turns face down, and they swap places.
   The player picks where the marked card ended up, once a round: click a card, or use **←** **→** and **E** or
   **Enter**. Creators set **ROUNDS**, **CARDS**, **SWAPS** and **SWAP TIME**, can have two pairs swap at once, and
   can use **GETS HARDER** to quicken the swaps towards the last round. The game is fair: the card is where the swaps
   carried it, and swapping cards pass on separate arcs in plain sight. The editor says how long the game takes and
-  how often a player who only guesses would still pass. It is drawn in the journey's game style, has its own
+  how often a player who only guesses would still pass. It is drawn in the journey's style, has its own
   **WORDS** and character moments, and the player's assist slows the swaps. On a device, each swap is a half stroke
   at the swap's pace, and on a serial multi-axis device sway and roll follow the marked card through the swaps, then
   centre for the pick. A journey that places one needs FHJ 0.9.4.
@@ -55,7 +90,7 @@
   matches, with a click or the arrow keys and **E** or **Enter**. Only an avoidable mistake costs score: a miss
   when the first card's partner had already been seen, or when both cards had. A blind guess that fails is free. Creators set **PAIRS**
   (up to 12), a **TIME LIMIT**, **SHOW ALL FIRST**, how long a **FAILED PAIR STAYS UP** and the **MISTAKES
-  ALLOWED**. The faces are twelve built-in shapes drawn in the journey's game style, so it needs no pictures. On a
+  ALLOWED**. The faces are twelve built-in shapes drawn in the journey's style, so it needs no pictures. On a
   device the stroke quickens as pairs are found, and a serial multi-axis device leans toward each card turned. A
   journey that places one needs FHJ 0.9.4.
 - **Quiz, a new game between rounds.** Write up to ten questions, each with two to four answers. A **scored**
@@ -70,45 +105,6 @@
   light and whether the lights quicken near the finish, and can give two pictures of a **WATCHER**. The light is
   a shape and a word as well as a colour. Reaching the finish scores 100% less 10 for each catch; running out of
   time scores half the share covered. On a device it strokes on green and is still on red. Needs FHJ 0.9.4.
-- **Transitions between nodes are part of a style.** Under a style, the cover between two nodes takes the style's
-  deep surface instead of black, and a new part, **TRANSITION**, picks how it closes and opens. There are 24 kinds:
-  **Fade**; the wipes (**from the left**, **from the right**, **down**, **up**, **diagonal**), **Curtain**, **Barn door**, **Blinds**, **Upright blinds**, **Clock sweep** and **Page turn**, which cross the screen; **Iris**, **Diamond iris**, **Star iris** and **Heart iris**, which close on its centre; and **Dissolve**, **Checkerboard**, **Ink bleed**, **Drip**, **Scanlines**, **Glitch blocks**, **Shatter** and **Burn**, which break it up. Each preset has one (Stone fade, Brass clock sweep, Neon
-  scanlines, Paper page turn, Glass shatter, Gothic burn, Horror drip, Girly heart iris, Cyberpunk glitch
-  blocks), and **▶ PLAY THE TRANSITION** in the style editor shows it. The timing
-  is the same for every kind, and a journey with no style fades through black exactly as before. Under a wipe, an
-  iris or a dissolve the clip's picture stays lit, so the kind is the only effect on screen, and the movement
-  eases in and out.
-- **Eight more presets, and more of everything they are made of.** New presets **Noir**, **Vaporwave**, **Tavern**,
-  **Sci-fi console**, **Pastel**, **Royal**, **Ocean** and **Winter**, each with a palette of its own that a
-  **Custom** style can use too. New materials **Brushed**, **Hatched**, **Halftone**, **Outline**, **Banded** and
-  **Frosted**; new panel frames **Bevelled**, **Stitched**, **Riveted**, **Chamfered**, **Banner** and **Pill**;
-  and new particles **Snow**, **Rain**, **Confetti**, **Stars**, **Smoke**, **Feathers**, **Fireflies** and
-  **Lightning**. The nine presets there were already are unchanged.
-- **Turning JOURNEY STYLES on or off mid-journey takes effect at once.** The bar, the journey's sounds, the beat
-  bar, the map and the transition used to keep the old look until the next node.
-- **Button feel, a seventh part of a style.** **BUTTON FEEL** picks how a button answers the pointer: **Tint** (as
-  before), **Glow**, **Lift**, **Underline** or **Invert**. Every preset has one (Lift for Stone, Brass, Girly,
-  Tavern and Pastel; Glow for Neon, Glass, Vaporwave, Royal and Ocean; Underline for Paper, Gothic, Sci-fi
-  console and Winter; Invert for Horror, Cyberpunk and Noir). It reaches every styled button, the HUD bar's and
-  a storyboard's SKIP and MAP included. A journey with no style keeps Tint. **TRY THIS BUTTON** in the style
-  picker is a real button in the style, to feel it before playing.
-- **Inventory item cards take the whole style.** Under a journey style a card now answers the pointer with the
-  style's button feel, shows the lines its frame draws (stitches, studs, corner pieces), and the drawer's close
-  button is the style's. An item's class keeps its colour. With no style the inventory is unchanged.
-- **Six more sound voices and five more button feels.** **SOUNDS** adds **Music box**, **Bells**, **Arcade**,
-  **Wooden**, **Organ** and **Pluck**; a voice can now change how a sound fades, starts and rings, not only its
-  pitch. Nine presets move to them: Girly and Pastel to Music box, Royal and Winter to Bells, Cyberpunk and
-  Vaporwave to Arcade, Tavern to Wooden, Gothic to Organ and Noir to Pluck. **BUTTON FEEL** adds **Heavy edge**,
-  **Ghost**, **Grow**, **Tab** and **Soften**; presets keep the feels they had.
-- **Transitions have a sound.** Every kind but Fade makes one as the screen closes and a softer one as it opens,
-  in the style's **SOUNDS** voice, under the game-sounds switch and volume. A ninth slot in **YOUR OWN SOUNDS**,
-  **TRANSITION**, replaces it with a recording of yours, which is also heard under a Fade. A journey with no style
-  is as silent between nodes as before.
-- **Your own sounds have a level.** Each recording in **YOUR OWN SOUNDS** has a number beside it: 100% plays it
-  as recorded, lower is quieter, and it goes up to 200%. **▶** plays it at that level.
-- **Transitions no longer jump ahead on a slow frame.** The cover between nodes and the clip's picture and sound
-  now move together, a step at a time. A stutter as the next clip starts used to throw the cover part of the way
-  open at once; it now only holds it back for a moment.
 - **Slide Puzzle, a new game between rounds.** Your picture is cut into tiles with one gap and scrambled, and the
   player slides it back together with a click or the arrow keys. Every start can be solved. Creators pick the
   **PICTURE** (uploaded, or the journey's cover, a cast portrait or a setting's backdrop), a **BOARD** of 8, 11 or
@@ -149,7 +145,9 @@
 
 ### ◆ Fixes
 
-- On the end screen, **SAVE THIS RUN** and the rules between a fork's rounds now take the journey's style.
+- **The fade between nodes no longer jumps ahead on a slow frame.** The cover between nodes and the clip's
+  picture and sound now move together, a step at a time. A stutter as the next clip starts used to throw the
+  cover part of the way open at once; it now only holds it back for a moment.
 - The finish button's letters sit on the same line as the other HUD buttons' in the app's own look too.
 - **A character who changes place on a storyboard line no longer shows their old picture in the new place.**
   They now leave the old place with their exit, then appear in the new one with the new expression and its

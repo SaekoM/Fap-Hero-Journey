@@ -21,7 +21,9 @@ signal connection_changed(connected: bool)
 
 const EXPERIMENTAL_SETTING: String = "fhj/experimental/autoblow"
 const DISCOVERY_HOST: String = "https://latency.autoblowapi.com"
-const CLUSTER_HOST: String = "https://%s.autoblowapi.com"
+# What the round trip is timed on. It has to be a path the device's cluster serves: /connected is only on the
+# discovery host.
+const LATENCY_PROBE_PATH: String = "/state"
 const REQUEST_TIMEOUT_S: float = 10.0
 const UPLOAD_TIMEOUT_S: float = 60.0  # the API asks for at least 60 s on uploads
 const RESYNC_AFTER_MS: int = 600000  # re-check the device (and its latency) after 10 minutes
@@ -32,7 +34,7 @@ const TEST_HALF_STROKE_MS: int = 350
 
 var _connected: bool = false
 var _device_type: String = ""
-var _cluster: String = ""
+var _cluster_host: String = ""  # as /connected names it, e.g. "eu-central-1.autoblowapi.com"
 var _one_way_ms: int = 0  # half the fastest round trip: how far ahead a start is aimed
 var _last_check_ms: int = -100000000
 
@@ -100,14 +102,24 @@ func connect_and_check() -> bool:
 			_device_type = str(data.get("deviceType", device_type))
 			if AutoblowScript.api_prefix(_device_type) == "":
 				_device_type = device_type  # an unexpected name: trust the path that answered
-			_cluster = str(data.get("cluster", ""))
-			found = _cluster != ""
+			_cluster_host = str(data.get("cluster", "")).strip_edges()
+			found = _cluster_host != ""
 			break
 	if found:
-		await _measure_latency()
+		# Discovery only says where the device is. It's connected once that cluster answers for it too.
+		var cluster_answered: bool = await _measure_latency()
+		if not cluster_answered:
+			print("AutoblowService: the device's cluster (%s) didn't answer" % _cluster_host)
+			found = false
+	if found:
 		await apply_delay()
 		_last_check_ms = Time.get_ticks_msec()
-		print("AutoblowService: %s on %s, ~%d ms one way" % [device_name(), _cluster, _one_way_ms])
+		print(
+			(
+				"AutoblowService: %s on %s, ~%d ms one way"
+				% [device_name(), _cluster_host, _one_way_ms]
+			)
+		)
 	_set_connected(found)
 	return found
 
@@ -130,21 +142,23 @@ func _set_connected(ok: bool) -> void:
 
 
 # Half the fastest of a few round trips to the device's cluster. The API has no server clock, so a start is aimed
-# this far ahead of the video to land level with it.
-func _measure_latency() -> void:
+# this far ahead of the video to land level with it. Returns whether the cluster answered at all.
+func _measure_latency() -> bool:
 	var fastest: int = 1 << 30
 	for _i: int in LATENCY_SAMPLES:
 		var sent: int = Time.get_ticks_msec()
-		var res: Dictionary = await _device_get("/connected")
+		var res: Dictionary = await _device_get(LATENCY_PROBE_PATH)
 		if res.get("ok", false):
 			fastest = mini(fastest, Time.get_ticks_msec() - sent)
-	_one_way_ms = fastest / 2 if fastest < (1 << 30) else 0
+	var answered: bool = fastest < (1 << 30)
+	_one_way_ms = fastest / 2 if answered else 0
+	return answered
 
 
 # Sends the player's Autoblow delay as the device's own sync offset. The setting's positive means "fire later"; the
 # API's positive means the device runs AHEAD, hence the sign flip. The device keeps it until it restarts.
 func apply_delay() -> void:
-	if _cluster == "":
+	if _cluster_host == "":
 		return
 	await _device_put(
 		"/sync-script/offset", {"offsetTimeMs": -SettingsService.get_autoblow_delay_ms()}
@@ -371,7 +385,11 @@ func test_stroke() -> bool:
 
 
 func _cluster_url(path: String) -> String:
-	return (CLUSTER_HOST % _cluster) + AutoblowScript.api_prefix(_device_type) + path
+	return (
+		AutoblowScript.cluster_base_url(_cluster_host)
+		+ AutoblowScript.api_prefix(_device_type)
+		+ path
+	)
 
 
 func _device_get(path: String) -> Dictionary:

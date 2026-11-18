@@ -72,6 +72,13 @@ static func multipart_file(
 	return {"content_type": "multipart/form-data; boundary=" + boundary, "body": body}
 
 
+# The base URL of the cluster a device is on, or "" when /connected named none. /connected gives the cluster as a
+# whole host ("eu-central-1.autoblowapi.com"), not just the region.
+static func cluster_base_url(cluster_host: String) -> String:
+	var host: String = cluster_host.strip_edges()
+	return "https://" + host if host != "" else ""
+
+
 # The API path prefix for a device type, or "" for one this build doesn't drive (the VacuPump, by decision).
 static func api_prefix(device_type: String) -> String:
 	return str(API_PREFIXES.get(device_type, ""))

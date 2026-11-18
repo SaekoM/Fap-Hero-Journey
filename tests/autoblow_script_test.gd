@@ -60,6 +60,15 @@ func test_each_device_answers_on_its_own_path() -> void:
 	assert_str(AutoblowScript.api_prefix("vacupump")).is_empty()  # not driven yet
 
 
+# /connected answers {"connected": true, "cluster": "eu-central-1.autoblowapi.com", "deviceType": "vacuglide"}: the
+# cluster is already the whole host.
+func test_the_cluster_is_used_as_the_whole_host() -> void:
+	assert_str(AutoblowScript.cluster_base_url("eu-central-1.autoblowapi.com")).is_equal(
+		"https://eu-central-1.autoblowapi.com"
+	)
+	assert_str(AutoblowScript.cluster_base_url("")).is_empty()
+
+
 func test_the_autoblow_is_its_own_stroke_backend() -> void:
 	assert_str(DeviceRouting.stroke_backend(DeviceRouting.AUTOBLOW_TARGET)).is_equal(
 		DeviceRouting.AUTOBLOW_TARGET
