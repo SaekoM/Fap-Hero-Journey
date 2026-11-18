@@ -92,6 +92,9 @@
   console and Winter; Invert for Horror, Cyberpunk and Noir). It reaches every styled button, the HUD bar's and
   a storyboard's SKIP and MAP included. A journey with no style keeps Tint. **TRY THIS BUTTON** in the style
   picker is a real button in the style, to feel it before playing.
+- **Inventory item cards take the whole style.** Under a journey style a card now answers the pointer with the
+  style's button feel, shows the lines its frame draws (stitches, studs, corner pieces), and the drawer's close
+  button is the style's. An item's class keeps its colour. With no style the inventory is unchanged.
 - **Six more sound voices and five more button feels.** **SOUNDS** adds **Music box**, **Bells**, **Arcade**,
   **Wooden**, **Organ** and **Pluck**; a voice can now change how a sound fades, starts and rings, not only its
   pitch. Nine presets move to them: Girly and Pastel to Music box, Royal and Winter to Bells, Cyberpunk and

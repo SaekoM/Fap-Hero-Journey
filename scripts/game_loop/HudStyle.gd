@@ -96,14 +96,8 @@ static func style_bar_button(
 		return
 	StylePanel.style_disableable_button(button, colour, style)
 	button.add_theme_font_size_override("font_size", BAR_BUTTON_FONT_SIZE)
-	for state: String in ["normal", "hover", "pressed", "disabled"]:
-		var box: StyleBoxFlat = button.get_theme_stylebox(state) as StyleBoxFlat
-		# How far the style's button feel has moved this state's words up or down, kept under the bar's padding.
-		var moved_down: float = (box.content_margin_top - box.content_margin_bottom) / 2.0
-		box.content_margin_left = BAR_BUTTON_PAD_X
-		box.content_margin_right = BAR_BUTTON_PAD_X
-		box.content_margin_top = BAR_BUTTON_PAD_Y + moved_down
-		box.content_margin_bottom = BAR_BUTTON_PAD_Y - moved_down
+	# The bar's own smaller padding, laid over whatever the style's button feel moved.
+	StylePanel.give_button_padding(button, BAR_BUTTON_PAD_X, BAR_BUTTON_PAD_Y)
 
 
 # A card shown over the video, in the style's surface and frame, with the room `plain` (the app's own box for

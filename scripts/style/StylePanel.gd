@@ -378,6 +378,34 @@ static func give_feel(button: Button, colour: Color, style: JourneyStyle) -> voi
 	var pressed: StyleBoxFlat = button.get_theme_stylebox("pressed") as StyleBoxFlat
 	if resting == null or under_pointer == null or pressed == null:
 		return
+	give_feel_to_boxes(resting, under_pointer, pressed, colour, style)
+	# The feels that change a box's fill change the words on it to match.
+	match style.buttons:
+		JourneyStyle.BUTTONS_INVERT:
+			button.add_theme_color_override(
+				"font_hover_color", UITheme.text_on(under_pointer.bg_color)
+			)
+			button.add_theme_color_override("font_pressed_color", UITheme.text_on(pressed.bg_color))
+		JourneyStyle.BUTTONS_GHOST:
+			button.add_theme_color_override(
+				"font_color",
+				JourneyStyle.readable_on(
+					Color(colour.r, colour.g, colour.b, 1.0),
+					style.surface,
+					UITheme.MIN_TEXT_CONTRAST
+				)
+			)
+
+
+# The feel of `style` for anything that answers the pointer with three boxes in `colour`: a button's, or an
+# inventory item's card (InventoryStyle.row_boxes). The boxes only; whoever owns them sees to the words on them.
+static func give_feel_to_boxes(
+	resting: StyleBoxFlat,
+	under_pointer: StyleBoxFlat,
+	pressed: StyleBoxFlat,
+	colour: Color,
+	style: JourneyStyle
+) -> void:
 	var solid: Color = Color(colour.r, colour.g, colour.b, 1.0)
 	match style.buttons:
 		JourneyStyle.BUTTONS_GLOW:
@@ -402,8 +430,6 @@ static func give_feel(button: Button, colour: Color, style: JourneyStyle) -> voi
 			var pressed_fill: Color = solid.darkened(FEEL_INVERT_PRESSED_DARKEN)
 			under_pointer.bg_color = solid
 			pressed.bg_color = pressed_fill
-			button.add_theme_color_override("font_hover_color", UITheme.text_on(solid))
-			button.add_theme_color_override("font_pressed_color", UITheme.text_on(pressed_fill))
 		JourneyStyle.BUTTONS_HEAVY:
 			under_pointer.set_border_width_all(FEEL_HEAVY_EDGE_WIDTH)
 			pressed.set_border_width_all(FEEL_HEAVY_EDGE_WIDTH)
@@ -413,10 +439,6 @@ static func give_feel(button: Button, colour: Color, style: JourneyStyle) -> voi
 			resting.bg_color = Color(style.surface, 0.0)
 			resting.border_color = Color(resting.border_color, 0.0)
 			resting.shadow_size = 0
-			button.add_theme_color_override(
-				"font_color",
-				JourneyStyle.readable_on(solid, style.surface, UITheme.MIN_TEXT_CONTRAST)
-			)
 		JourneyStyle.BUTTONS_GROW:
 			under_pointer.set_expand_margin_all(FEEL_GROW_BY)
 		JourneyStyle.BUTTONS_TAB:
@@ -426,6 +448,20 @@ static func give_feel(button: Button, colour: Color, style: JourneyStyle) -> voi
 			for softened: StyleBoxFlat in [under_pointer, pressed]:
 				softened.set_corner_radius_all(FEEL_SOFTEN_RADIUS)
 				softened.corner_detail = FEEL_SOFTEN_CORNER_DETAIL
+
+
+# Gives every box of `button` `pad_x` and `pad_y` of room round its words, in place of the room its style gave
+# it. How far the style's button feel has moved each state's words up or down is kept under the new room.
+static func give_button_padding(button: Button, pad_x: int, pad_y: int) -> void:
+	for state: String in ButtonLetters.BOX_STATES:
+		if not button.has_theme_stylebox_override(state):
+			continue
+		var box: StyleBox = button.get_theme_stylebox(state)
+		var moved_down: float = (box.content_margin_top - box.content_margin_bottom) / 2.0
+		box.content_margin_left = pad_x
+		box.content_margin_right = pad_x
+		box.content_margin_top = pad_y + moved_down
+		box.content_margin_bottom = pad_y - moved_down
 
 
 # Moves what `box` holds `down` pixels (up, for a negative number) without changing how much room it takes.
