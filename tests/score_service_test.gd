@@ -121,3 +121,48 @@ func test_save_roundtrip() -> void:
 	ScoreService.AddStroke(90)  # +5
 	ScoreService.EndRound()
 	assert_int(ScoreService.TotalScore).is_equal(11)
+
+
+# A resumed run keeps each finished round as its own round, so the end screen's per-round list lines
+# up and a score-gated fork still reads the last round's score, not the run's total.
+func test_a_resumed_run_keeps_every_finished_round() -> void:
+	ScoreService.AddStroke(90)  # round 1: 5
+	ScoreService.EndRound()
+	ScoreService.AddBonusScore(100)  # a mini-game's award, outside any round
+	ScoreService.AddStroke(10)  # round 2: 1
+	ScoreService.AddStroke(50)  # round 2: +3
+	ScoreService.EndRound()
+	ScoreService.AddStroke(90)  # round 3, still playing when the save is made
+
+	# The save file is JSON, which hands every number back as a float.
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(ScoreService.CaptureSaveData()))
+	ScoreService.Reset()
+	ScoreService.LoadFromSave(saved)
+
+	var rounds: Array = ScoreService.GetRoundBreakdowns()
+	assert_int(rounds.size()).is_equal(2)
+	assert_int(int(rounds[0]["score"])).is_equal(5)
+	assert_int(int(rounds[0]["large"])).is_equal(1)
+	assert_int(int(rounds[1]["score"])).is_equal(4)
+	assert_int(int(rounds[1]["small"])).is_equal(1)
+	assert_int(int(rounds[1]["medium"])).is_equal(1)
+	assert_int(ScoreService.LastRoundScore).is_equal(4)
+	# The round in progress is replayed from its start, so its partial score is not restored.
+	assert_int(ScoreService.TotalScore).is_equal(109)
+	assert_int(ScoreService.TotalStrokes).is_equal(3)
+
+
+# A record with totals only (an older save, or a finished run carried into another journey) restores
+# the totals without inventing a round.
+func test_a_totals_only_record_restores_totals_and_no_round() -> void:
+	ScoreService.LoadFromSave({"score": 250, "strokes": 40})
+	assert_int(ScoreService.TotalScore).is_equal(250)
+	assert_int(ScoreService.TotalStrokes).is_equal(40)
+	assert_array(ScoreService.GetRoundBreakdowns()).is_empty()
+	assert_int(ScoreService.LastRoundScore).is_equal(0)
+	# Saving again keeps those totals.
+	var saved_again: Dictionary = ScoreService.CaptureSaveData()
+	ScoreService.Reset()
+	ScoreService.LoadFromSave(saved_again)
+	assert_int(ScoreService.TotalScore).is_equal(250)
+	assert_int(ScoreService.TotalStrokes).is_equal(40)

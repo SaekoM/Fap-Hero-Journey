@@ -30,6 +30,10 @@ extends Node
 #     "inventory":        Array      — owned items (active effects NOT saved)
 #     "round_names":      Array      — round-name log for the end screen
 #     "route_trail":      Array      — visited node ids for the end-screen recap
+#     "score_record":     Dictionary — ScoreService.CaptureSaveData: every finished round, for the
+#                                      end screen's per-round list (absent in older saves)
+#     "play_log":         Array      — GameState.CapturePlayLog: forks, rounds and mini-games played,
+#                                      for the end screen (absent in older saves)
 #   }
 #
 # C# callers reach this via the autoload node:

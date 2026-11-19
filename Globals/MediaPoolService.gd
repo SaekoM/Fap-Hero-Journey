@@ -267,10 +267,30 @@ func try_hardlink(src: String, dst: String) -> bool:
 	DirAccess.make_dir_recursive_absolute(dst_abs.get_base_dir())
 	var out: Array = []
 	if OS.get_name() == "Windows":
-		OS.execute("cmd", ["/c", "mklink", "/H", dst_abs, src_abs], out, true, false)
+		# A path with a character the command line gives a meaning to is left for the caller to copy.
+		if not (
+			JourneyUpdate.is_plain_for_the_command_line(src_abs)
+			and JourneyUpdate.is_plain_for_the_command_line(dst_abs)
+		):
+			return false
+		var link_command: Array = [
+			"/c",
+			"mklink",
+			"/H",
+			windows_path_for_the_link_command(dst_abs),
+			windows_path_for_the_link_command(src_abs)
+		]
+		OS.execute("cmd", link_command, out, true, false)
 	else:
 		OS.execute("ln", [src_abs, dst_abs], out, true, false)
 	return FileAccess.file_exists(dst_abs)
+
+
+# A path as Windows' mklink accepts it. Godot writes paths with forward slashes, and mklink reads a
+# forward slash as the start of an option ("Invalid switch"), so every link was refused and the
+# caller copied the file instead.
+func windows_path_for_the_link_command(absolute_path: String) -> String:
+	return absolute_path.replace("/", "\\")
 
 
 # ── Probing ──────────────────────────────────────────────────────────────────

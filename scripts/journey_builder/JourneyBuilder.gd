@@ -158,6 +158,14 @@ var _journey_flags: Array = []  # Array[Dictionary] — declared flags: name, la
 var _journey_finish_node: String = ""  # DEFAULT aftercare entry — played on "I came" by rounds with no aftercare link of their own (round/storyboard; optional)
 var _journey_finish_label: String = ""  # what the give-up button says; "" = JourneyData.DEFAULT_FINISH_LABEL
 var _journey_finish_hold_text: String = ""  # what its hold overlay says; "" = JourneyData.DEFAULT_FINISH_HOLD_TEXT
+# The journey this one continues and what it accepts from a finished run of it: {id, name, carry_over}
+# (JourneySequel). `id` is "" for a journey that continues nothing.
+var _journey_sequel_link: Dictionary = JourneySequel.no_link()
+# The journeys the CONTINUES FROM picker offers, read from disk the first time the picker is shown.
+var _sequel_candidates: Array = []
+var _sequel_candidates_read: bool = false
+# What the last press of the copy button did, shown once under it when the panel is rebuilt.
+var _sequel_copy_note: String = ""
 var _journey_items: Array = []  # author-defined journey-scoped items (runtime snake-case dicts)
 var _journey_characters: Array = []  # storyboard cast (runtime dicts: id/name/portraits[]/placements[])
 var _journey_minigames: Array = []  # the mini-game library (MiniGameLibrary definitions)
@@ -3290,7 +3298,13 @@ func _open_version(target: Dictionary) -> void:
 	if family.is_empty():
 		_show_status("Couldn't read the base journey to switch versions.", true)
 		return
+	# The catalogue's EDIT button refuses a locked journey; this switch must too, or an unlocked
+	# rendition would be a way into its locked base, and a save here would write the base unlocked.
 	if target.is_empty():
+		if bool(family.get("locked", false)):
+			_reset_version_select_to_current()
+			_show_status("The base journey is locked by its creator, so it can't be opened.", true)
+			return
 		edit_journey = family
 		Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
 		return
@@ -3301,6 +3315,10 @@ func _open_version(target: Dictionary) -> void:
 			summary = r
 	if summary.is_empty():
 		_show_status("That rendition isn't on disk any more.", true)
+		return
+	if bool(summary.get("locked", false)):
+		_reset_version_select_to_current()
+		_show_status("That rendition is locked by its creator, so it can't be opened.", true)
 		return
 	var chain: Array = summary.get("chain_folders", [])
 	var ancestors: Array = chain.slice(0, maxi(0, chain.size() - 1))
@@ -3827,6 +3845,10 @@ func _load_graph(journey: Dictionary) -> void:
 		_journey_finish_node = ""
 	_journey_finish_label = str(parsed.get("finish_label", ""))
 	_journey_finish_hold_text = str(parsed.get("finish_hold_text", ""))
+	# Read from the catalogue entry itself: JourneyData.parse_journey passes on a fixed list of keys.
+	_journey_sequel_link = (
+		(journey.get("sequel_link", JourneySequel.no_link()) as Dictionary).duplicate(true)
+	)
 	if (parsed["cover_path"] as String) != "":
 		_cover_path = parsed["cover_path"]
 		_update_cover_preview()
@@ -5639,6 +5661,15 @@ func _do_merge_to_base(node_id: String) -> void:
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	if not nodes.has(node_id):
 		return
+	# Merging opens the parent in the editor and saves into it, which a locked parent does not allow.
+	var parent_to_merge_into: Dictionary = (
+		_rendition_parent_journey
+		if _rendition_parent_summary.is_empty()
+		else _rendition_parent_summary
+	)
+	if bool(parent_to_merge_into.get("locked", false)):
+		_show_status("The journey this would merge into is locked by its creator.", true)
+		return
 	# 1) The whole overlay branch moves to the base. Each node keeps ALL its edges as-is — edges to base
 	#    nodes and edges to other branch nodes are all valid base edges now, so nothing is stripped and fork
 	#    default/timeout indices stay correct.
@@ -5843,17 +5874,10 @@ func _rewrite_rendition_without_subtree(
 	if folder == "":
 		return false
 	var json_path: String = folder + "/journey.json"
-	if not FileAccess.file_exists(json_path):
+	# Through JourneySeal, like every read and write of a journey's file.
+	var data: Dictionary = JourneySeal.read_file(json_path)["data"]
+	if data.is_empty():
 		return false
-	var rf: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if rf == null:
-		return false
-	var parser: JSON = JSON.new()
-	var ok: int = parser.parse(rf.get_as_text())
-	rf.close()
-	if ok != OK or not (parser.data is Dictionary):
-		return false
-	var data: Dictionary = parser.data
 	var new_nodes: Array = []
 	for n: Variant in data.get("Nodes", []):
 		if n is Dictionary and branch.has(str((n as Dictionary).get("id", ""))):
@@ -5887,12 +5911,7 @@ func _rewrite_rendition_without_subtree(
 		)
 		data["Comments"] = remainder.get("comments", [])
 		data["Groups"] = remainder.get("groups", [])
-	var wf: FileAccess = FileAccess.open(json_path, FileAccess.WRITE)
-	if wf == null:
-		return false
-	wf.store_string(JSON.stringify(data, "\t"))
-	wf.close()
-	return true
+	return JourneySeal.write_file(json_path, data)
 
 
 # Second half of a merge-back, run only once the parent is durably on disk: cuts the merged branch
@@ -7213,6 +7232,8 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 		"Bgm": journey_bgm_out,
 		"BgmVolume": clampf(_journey_bgm_volume, 0.0, 1.0),
 	}
+	JourneySequel.write_link(result, _journey_sequel_link)
+	_continue_release_history(result, abs_dir, paths["final_abs_dir"])
 	# Identity + version stamps. _journey_id is empty for a new journey (minted here) and carries
 	# the loaded id for an existing one, so re-saving — or renaming — never changes it.
 	JourneyData.stamp_journey_identity(
@@ -7891,6 +7912,53 @@ func _clean_regular_out(edges: Array) -> Array:
 		if to != "":
 			return [{"to": to}]
 	return []
+
+
+# Writes the revision this save is into `meta`, and takes the journey's release records across into the
+# staging folder, which would otherwise lose them when it is swapped in. A journey keeps its revision
+# until it has been released; the save after a release moves to the next one (JourneyRelease).
+func _continue_release_history(meta: Dictionary, staging_abs: String, final_abs: String) -> void:
+	var continued_abs: String = _folder_this_save_continues(final_abs)
+	if continued_abs == "":
+		meta[JourneyRelease.REVISION_KEY] = JourneyRelease.FIRST_REVISION
+		return
+	var saved_revision: int = JourneyRelease.revision_in(
+		JourneyScanner._read_raw_json(continued_abs)
+	)
+	JourneyRelease.carry_records(continued_abs, staging_abs)
+	# A copy installed from a package stays an installed copy when it is edited here, but it is marked,
+	# so an update is not laid over the player's edits without a word. Its revision is the author's to
+	# count, so it is written back as it was, even when it had none.
+	var installed: Dictionary = JourneyUpdate.read_installed(continued_abs)
+	if not installed.is_empty():
+		JourneyUpdate.write_installed(staging_abs, JourneyUpdate.marked_edited(installed))
+		meta[JourneyRelease.REVISION_KEY] = saved_revision
+		return
+	meta[JourneyRelease.REVISION_KEY] = JourneyRelease.revision_for_next_save(
+		saved_revision, JourneyRelease.latest_released(continued_abs)
+	)
+
+
+# The folder of the journey this save is a newer state of, or "" when it is a new journey. The id on
+# disk has to be the one being saved: a copy saved under a new id starts its own history.
+#
+# The folder the journey was opened from is looked at first, then the folder this save will replace
+# (`final_abs`): after a rename-and-save the first is gone, and a second save in the same session has to
+# find the journey where the first save put it, or its release records would be lost.
+#
+# A journey from before ids has none in the builder and none on disk; it is still the journey it was
+# opened from, and it may have been exported (the export gives the PACKAGE an id, and writes a release
+# record here).
+func _folder_this_save_continues(final_abs: String) -> String:
+	if _original_journey_folder.strip_edges() != "":
+		var opened_abs: String = ProjectSettings.globalize_path(_original_journey_folder)
+		var opened_data: Dictionary = JourneyScanner._read_raw_json(opened_abs)
+		if not opened_data.is_empty() and str(opened_data.get("JourneyId", "")) == _journey_id:
+			return opened_abs
+	if _journey_id.strip_edges() == "":
+		return ""
+	var id_in_final: String = str(JourneyScanner._read_raw_json(final_abs).get("JourneyId", ""))
+	return final_abs if id_in_final == _journey_id else ""
 
 
 # Writes journey.json into the staging folder. Returns false (showing the

@@ -81,7 +81,9 @@ func test_manifest_round_trip() -> void:
 
 
 func test_manifest_rejects_newer_format() -> void:
-	var m := JourneyPackage.parse_manifest({"PackageFormat": JourneyPackage.PACKAGE_FORMAT + 1})
+	var m := JourneyPackage.parse_manifest(
+		{"PackageFormat": JourneyPackage.NEWEST_READABLE_FORMAT + 1}
+	)
 	assert_bool(m["ok"]).is_false()
 	assert_str(str(m["error"])).is_equal("newer_format")
 
@@ -229,6 +231,140 @@ func test_enumerate_rendition_overlay_assets() -> void:
 	assert_str(str(pack_of["content/fill__eeeeeeeeeeeeeeee.mp4"])).is_equal("free")
 
 
+# A split export packs only the files listed here, so a map backdrop that is not listed is left out of
+# both packs. A layer stores its file's bare name; the file is in media/.
+func test_map_backdrops_are_listed_as_the_authors_art() -> void:
+	var journey := {
+		"MapBackdrops":
+		[
+			{"Image": "map_1.png", "X": 0.0, "Y": 0.0, "Scale": 1.0, "Opacity": 0.6, "Rot": 0.0},
+			{"Image": "map_2.jpg"},
+			{"Image": ""},  # a layer with no picture has no file
+		]
+	}
+	var role_of: Dictionary = {}
+	var pack_of: Dictionary = {}
+	for a: Dictionary in JourneyPackage.enumerate_assets(journey):
+		role_of[a["rel"]] = a["role"]
+		pack_of[a["rel"]] = a["pack"]
+	assert_array(role_of.keys()).contains_exactly_in_any_order(
+		["media/map_1.png", "media/map_2.jpg"]
+	)
+	assert_str(str(role_of["media/map_1.png"])).is_equal(JourneyPackage.ROLE_IMAGE)
+	assert_str(str(pack_of["media/map_1.png"])).is_equal("paid")
+
+
+# A rendition's picture for a base item that has none is the rendition's own file.
+func test_a_renditions_item_pictures_are_listed() -> void:
+	var rendition := {
+		"Type": "rendition",
+		"ItemImages": [{"Item": "it_ammo", "Path": "content/ammo__%s.png" % FP_A}],
+	}
+	var assets := JourneyPackage.enumerate_assets(rendition)
+	assert_int(assets.size()).is_equal(1)
+	assert_str(str((assets[0] as Dictionary)["rel"])).is_equal("content/ammo__%s.png" % FP_A)
+	assert_str(str((assets[0] as Dictionary)["role"])).is_equal(JourneyPackage.ROLE_IMAGE)
+
+
+# Every file a saved journey refers to must be in the list, whatever key holds it: a split export ships
+# nothing else. The journey below has a file on every surface that can carry one; when a new surface is
+# added, add it here, and this fails until enumerate_assets lists it.
+func test_every_file_a_saved_journey_refers_to_is_listed() -> void:
+	var journey := _journey_with_a_file_everywhere()
+	var listed: Dictionary = {}
+	for a: Dictionary in JourneyPackage.enumerate_assets(journey):
+		listed[a["rel"]] = true
+	var referred_to: Array = []
+	_collect_file_references(journey, referred_to)
+	assert_int(referred_to.size()).is_greater(20)  # the search itself found the journey's files
+	for rel: String in referred_to:
+		assert_bool(listed.has(rel)).override_failure_message("not listed: " + rel).is_true()
+	assert_bool(listed.has("media/map_1.png")).is_true()  # stored as a bare name, so not found above
+
+
+# Every text value anywhere in the journey that is a path into its content/ or media/ folder.
+func _collect_file_references(value: Variant, found: Array) -> void:
+	if value is String:
+		var text: String = value
+		if (text.begins_with("content/") or text.begins_with("media/")) and not found.has(text):
+			found.append(text)
+	elif value is Array:
+		for element: Variant in value:
+			_collect_file_references(element, found)
+	elif value is Dictionary:
+		for key: Variant in value:
+			_collect_file_references((value as Dictionary)[key], found)
+
+
+func _journey_with_a_file_everywhere() -> Dictionary:
+	var journey := _demo_journey()
+	var nodes: Array = journey["Nodes"]
+	(
+		nodes
+		. append_array(
+			[
+				{
+					"id": "pool",
+					"type": "round",
+					"data":
+					{
+						"vib_scripts": {"V0": "content/vib__4444444444444444.funscript"},
+						"pool_entries":
+						[
+							{
+								"video_path": "content/pool__5555555555555555.mp4",
+								"funscript_path": "content/pool__6666666666666666.funscript",
+								"boss_image": "content/poolboss__7777777777777777.png",
+								"axis_scripts": {"R0": "content/pool__8888888888888888.funscript"},
+								"vib_scripts": {"V0": "content/pool__9999999999999999.funscript"},
+							}
+						],
+					},
+				},
+				{
+					"id": "fork_scene",
+					"type": "fork",
+					"data":
+					{"image": "media/fork_bg.png", "bgm": "content/forkbgm__abababababababab.ogg"},
+					"out": [],
+				},
+				{
+					"id": "shop_scene",
+					"type": "shop",
+					"data":
+					{"image": "media/shop_bg.png", "bgm": "content/shopbgm__cdcdcdcdcdcdcdcd.ogg"},
+				},
+				{
+					"id": "checkpoint_scene",
+					"type": "checkpoint",
+					"data":
+					{"image": "media/checkpoint_bg.png", "bgm": "content/cp__efefefefefefefef.ogg"},
+				},
+				{
+					"id": "minigame_scene",
+					"type": "minigame",
+					"data":
+					{"image": "media/minigame_bg.png", "bgm": "content/mg__0101010101010101.ogg"},
+				},
+			]
+		)
+	)
+	journey["MiniGames"] = [
+		MiniGameLibrary.normalize_definition(
+			{"id": "mg_pairs", "kind": MemoryPairsGame.KIND, "faces": ["media/game_mg_pairs_0.png"]}
+		)
+	]
+	journey["Settings"] = [
+		{
+			"Backgrounds": [{"Path": "content/place__2323232323232323.png"}],
+			"Bgm": "content/placebgm__4545454545454545.ogg",
+		}
+	]
+	journey["Bgm"] = ["content/score__6767676767676767.ogg"]
+	journey["MapBackdrops"] = [{"Image": "map_1.png"}]
+	return journey
+
+
 func test_cover_is_free() -> void:
 	var assets := JourneyPackage.enumerate_assets(_demo_journey(), "media/cover.png")
 	var found := assets.filter(func(a: Dictionary) -> bool: return a["rel"] == "media/cover.png")
@@ -287,6 +423,40 @@ func test_partition_and_paid_pack_clean() -> void:
 		if a["role"] == "scene":
 			a["pack"] = "paid"
 	assert_bool(JourneyPackage.paid_pack_is_clean(assets)).is_false()
+
+
+# ── Import order ─────────────────────────────────────────────────────────────
+
+
+func _chosen(path: String, manifest: Dictionary) -> Dictionary:
+	return {"path": path, "manifest": manifest}
+
+
+# Picked in the worst order: each file needs the ones that must come before it.
+func test_files_chosen_together_are_imported_in_the_order_they_depend_on() -> void:
+	var files: Array = [
+		_chosen("video.fhj", {"ok": true, "pack": "video", "revision": 1}),
+		_chosen("update_3.fhj", {"ok": true, "pack": "scripts", "update_from": 1, "revision": 3}),
+		_chosen("update_2.fhj", {"ok": true, "pack": "scripts", "update_from": 1, "revision": 2}),
+		_chosen("overlay.fhj", {"ok": true, "pack": "full", "type": "rendition"}),
+		_chosen("scripts.fhj", {"ok": true, "pack": "scripts", "revision": 1}),
+	]
+	assert_array(JourneyPackage.import_order(files)).is_equal(
+		["scripts.fhj", "overlay.fhj", "update_2.fhj", "update_3.fhj", "video.fhj"]
+	)
+
+
+# A zip has no manifest and an unreadable file has a failed one; both go first, in the order given.
+func test_files_with_no_manifest_go_first_and_keep_their_order() -> void:
+	var files: Array = [
+		_chosen("video.fhj", {"ok": true, "pack": "video"}),
+		_chosen("old.zip", {}),
+		_chosen("broken.fhj", {"ok": false, "error": "not_a_package"}),
+	]
+	assert_array(JourneyPackage.import_order(files)).is_equal(
+		["old.zip", "broken.fhj", "video.fhj"]
+	)
+	assert_array(JourneyPackage.import_order([])).is_empty()
 
 
 # ── Import dedupe ────────────────────────────────────────────────────────────

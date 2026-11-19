@@ -28,16 +28,18 @@ const COVER_EXTS: Array[String] = ["png", "jpg", "jpeg", "webp"]
 # Packs `journey_folder` (a user:// journey dir) into a single .fhj at `out_abs`. Writes journey.json
 # from the parsed dict (so a minted JourneyId lands in it) plus every file under content/ and media/.
 # Nothing is re-encoded. Returns {ok, error}.
-# `lock` stamps the soft edit-lock into the PACKAGED journey.json (the source folder is untouched, so
-# the author's own copy stays editable): the recipient can play it and build renditions on it, not
-# open it in the builder or re-export it. The same lock a split's paid half gets at install.
+# `lock` seals the PACKAGED journey data (JourneySeal; the source folder is untouched, so the author's
+# own copy stays editable): the recipient can play it, not open it in the builder, re-export it or
+# build on it. `lock_password`, when set, lets whoever knows it unlock their copy in the builder.
 static func export_journey(
 	journey_folder: String,
 	out_abs: String,
 	mode: String = "embedded",
 	on_progress: Callable = Callable(),
 	should_cancel: Callable = Callable(),
-	lock: bool = false
+	lock: bool = false,
+	release: Dictionary = {},
+	lock_password: String = ""
 ) -> Dictionary:
 	var folder_abs: String = ProjectSettings.globalize_path(journey_folder)
 	var journey_json_abs: String = folder_abs.path_join("journey.json")
@@ -52,19 +54,128 @@ static func export_journey(
 	# own id on its next builder save).
 	if str(journey_data.get("JourneyId", "")).strip_edges() == "":
 		journey_data["JourneyId"] = JourneyData.new_journey_id()
-	if lock:
-		journey_data["Locked"] = true
+	_stamp_release(journey_data, folder_abs, release)
 
 	var cover_rel: String = _find_cover_rel(folder_abs)
 	var assets: Array = JourneyPackage.enumerate_assets(journey_data, cover_rel)
 	var manifest: Dictionary = JourneyPackage.build_manifest(
 		journey_data, assets, cover_rel, mode, "full"
 	)
+	var password_record: Dictionary = _password_record_for(release, lock_password) if lock else {}
+	if lock:
+		_seal_for_package(journey_data, manifest, password_record)
 
 	var entries: Array = []
 	_collect_dir(folder_abs, "content", entries)
 	_collect_dir(folder_abs, "media", entries)
-	return await _write_pack(out_abs, manifest, journey_data, entries, on_progress, should_cancel)
+	var files: Array = await _list_files(entries)
+	manifest["Files"] = files
+	var written: Dictionary = await _write_pack(
+		out_abs, manifest, journey_data, entries, on_progress, should_cancel
+	)
+	if not bool(written["ok"]):
+		return written
+	return _record_release(
+		written,
+		folder_abs,
+		journey_data,
+		[{"pack": "full", "locked": lock, "password": password_record, "files": files}]
+	)
+
+
+# Turns a package into a locked one: the journey data is marked to be written sealed, and the manifest
+# says so and asks for a build that can read it. `password_record` is JourneySeal.password_record's, or
+# {} for a package nobody can unlock.
+static func _seal_for_package(
+	journey_data: Dictionary, manifest: Dictionary, password_record: Dictionary
+) -> void:
+	JourneySeal.mark_sealed(journey_data, password_record)
+	manifest["Sealed"] = true
+	manifest["PackageFormat"] = maxi(
+		int(manifest.get("PackageFormat", 0)), JourneyPackage.SEALED_PACKAGE_FORMAT
+	)
+	manifest["MinVersion"] = JourneySeal.min_version_for_sealed(str(manifest.get("MinVersion", "")))
+
+
+# ── Update export ────────────────────────────────────────────────────────────
+
+
+# Exports an UPDATE for a self-contained journey: the new journey.json and only the files a player on
+# any released revision from `update_from` up does not already have. The manifest lists every file of
+# the new revision, so the installer knows what to keep, rename, take from the package and remove.
+# Releases the current revision, exactly as a full export does. Returns {ok, error, revision, shipped}.
+static func export_update(
+	journey_folder: String,
+	out_abs: String,
+	update_from: int,
+	on_progress: Callable = Callable(),
+	should_cancel: Callable = Callable(),
+	release: Dictionary = {}
+) -> Dictionary:
+	var folder_abs: String = ProjectSettings.globalize_path(journey_folder)
+	var journey_data: Dictionary = _read_json(folder_abs.path_join("journey.json"))
+	if journey_data.is_empty():
+		return _err("journey.json is missing, empty or malformed.")
+	if JourneyRendition.is_rendition(journey_data):
+		return _err("A rendition has no revisions, so it can't be exported as an update.")
+	if str(journey_data.get("JourneyId", "")).strip_edges() == "":
+		return _err("This journey has no ID yet. Save it in the builder once, then export.")
+	_stamp_release(journey_data, folder_abs, release)
+	var revision: int = JourneyRelease.revision_in(journey_data)
+	var older_listings: Array = JourneyRelease.listings_between(
+		folder_abs, update_from, revision - 1, "full"
+	)
+	if update_from >= revision or older_listings.is_empty():
+		return _err("There is no earlier self-contained release of this journey to update from.")
+
+	var cover_rel: String = _find_cover_rel(folder_abs)
+	var manifest: Dictionary = JourneyPackage.build_manifest(
+		journey_data,
+		JourneyPackage.enumerate_assets(journey_data, cover_rel),
+		cover_rel,
+		"embedded",
+		"full"
+	)
+	var entries: Array = []
+	_collect_dir(folder_abs, "content", entries)
+	_collect_dir(folder_abs, "media", entries)
+	var files: Array = await _list_files(entries)
+	manifest["Files"] = files
+	manifest["UpdateFrom"] = update_from
+	manifest["PackageFormat"] = JourneyPackage.UPDATE_PACKAGE_FORMAT
+	# An update holds the whole journey's data, so it is locked when any release it updates was. That
+	# includes this revision itself when it was already released locked: an update that carried it in
+	# plain text would hand it, unlocked, to a player on an earlier free release.
+	var lock: Dictionary = JourneyRelease.lock_between(folder_abs, update_from, revision, "full")
+	if bool(lock["locked"]):
+		_seal_for_package(journey_data, manifest, lock["password"])
+
+	var names_to_ship: Array = []
+	for file: Dictionary in JourneyUpdate.files_to_ship(files, older_listings):
+		names_to_ship.append(str(file["Name"]))
+	var shipped_entries: Array = entries.filter(
+		func(entry: Dictionary) -> bool: return names_to_ship.has(str(entry["rel"]))
+	)
+	var written: Dictionary = await _write_pack(
+		out_abs, manifest, journey_data, shipped_entries, on_progress, should_cancel
+	)
+	if not bool(written["ok"]):
+		return written
+	written["shipped"] = shipped_entries.size()
+	written["locked"] = bool(lock["locked"])
+	return _record_release(
+		written,
+		folder_abs,
+		journey_data,
+		[
+			{
+				"pack": "full",
+				"locked": bool(lock["locked"]),
+				"password": lock["password"],
+				"files": files,
+			}
+		]
+	)
 
 
 # ── Split export (free video pack + paid scripts pack) ───────────────────────
@@ -73,13 +184,16 @@ static func export_journey(
 # Exports a journey as TWO packages: "<base> (scripts).fhj" (journey.json + the paid assets, video slots
 # left empty) and "<base> (video).fhj" (the free scene video + cover, no journey.json). `role_overrides`
 # (role → "free"/"paid") moves whole asset groups between the halves; scene footage and the cover are
-# always free regardless. Returns {ok, error, scripts, video}.
+# always free regardless. The scripts pack is always locked: its journey data is sealed, and
+# `lock_password`, when set, lets whoever knows it unlock their copy. Returns {ok, error, scripts, video}.
 static func export_split(
 	journey_folder: String,
 	base_out_abs: String,
 	role_overrides: Dictionary = {},
 	on_progress: Callable = Callable(),
-	should_cancel: Callable = Callable()
+	should_cancel: Callable = Callable(),
+	release: Dictionary = {},
+	lock_password: String = ""
 ) -> Dictionary:
 	var folder_abs: String = ProjectSettings.globalize_path(journey_folder)
 	var journey_json_abs: String = folder_abs.path_join("journey.json")
@@ -90,6 +204,7 @@ static func export_split(
 		return _err("journey.json is empty or malformed.")
 	if str(journey_data.get("JourneyId", "")).strip_edges() == "":
 		journey_data["JourneyId"] = JourneyData.new_journey_id()
+	_stamp_release(journey_data, folder_abs, release)
 
 	var cover_rel: String = _find_cover_rel(folder_abs)
 	var assets: Array = JourneyPackage.enumerate_assets(journey_data, cover_rel)
@@ -127,34 +242,397 @@ static func export_split(
 	var scripts_progress: Callable = func(f: float) -> void:
 		if on_progress.is_valid():
 			on_progress.call(f * 0.5)  # scripts pack drives the first half of the bar
+	var scripts_entries: Array = _entries_for(paid_assets, disk)
+	var video_entries: Array = _entries_for(free_assets, disk)
+	var scripts_files: Array = await _list_files(scripts_entries)
+	var video_files: Array = await _list_files(video_entries)
+	scripts_manifest["Files"] = scripts_files
+	scripts_manifest["VideoFiles"] = video_files
+	# The video pack's manifest is made first: it holds no journey data and is not locked.
+	var video_manifest: Dictionary = JourneyPackage.build_manifest(
+		journey_data, free_assets, cover_rel, "embedded", "video"
+	)
+	var password_record: Dictionary = _password_record_for(release, lock_password)
+	_seal_for_package(journey_data, scripts_manifest, password_record)
 	var r1: Dictionary = await _write_pack(
 		scripts_out,
 		scripts_manifest,
 		journey_data,
-		_entries_for(paid_assets, disk),
+		scripts_entries,
 		scripts_progress,
 		should_cancel
 	)
 	if not bool(r1["ok"]):
 		return r1
 
-	var video_manifest: Dictionary = JourneyPackage.build_manifest(
-		journey_data, free_assets, cover_rel, "embedded", "video"
-	)
+	video_manifest["Files"] = video_files
 	var video_progress: Callable = func(f: float) -> void:
 		if on_progress.is_valid():
 			on_progress.call(0.5 + f * 0.5)  # video pack drives the second half
 	var r2: Dictionary = await _write_pack(
-		video_out,
-		video_manifest,
-		{},
-		_entries_for(free_assets, disk),
-		video_progress,
-		should_cancel
+		video_out, video_manifest, {}, video_entries, video_progress, should_cancel
 	)
 	if not bool(r2["ok"]):
 		return r2
-	return {"ok": true, "error": "", "scripts": scripts_out, "video": video_out}
+	return _record_release(
+		{"ok": true, "error": "", "scripts": scripts_out, "video": video_out},
+		folder_abs,
+		journey_data,
+		[
+			# The scripts pack is always locked.
+			{
+				"pack": "scripts",
+				"locked": true,
+				"password": password_record,
+				"files": scripts_files,
+			},
+			{"pack": "video", "locked": false, "files": video_files},
+		]
+	)
+
+
+# ── Split update export ──────────────────────────────────────────────────────
+
+
+# Exports an UPDATE for a split journey as up to two files, mirroring the split:
+#   "<base> (scripts update).fhj"  the new journey.json and the changed files of the paid half
+#   "<base> (video update).fhj"    the changed scene videos and cover, only when there are any
+# A file is left out when every released revision from `update_from` up already has its bytes in the same
+# half. Scene video can no more go into the paid file than in a split export. The video update is an
+# ordinary video pack that holds fewer files; it is placed by content like any other.
+# Returns {ok, error, scripts, video ("" when no video changed), revision, shipped}.
+static func export_split_update(
+	journey_folder: String,
+	base_out_abs: String,
+	update_from: int,
+	role_overrides: Dictionary = {},
+	on_progress: Callable = Callable(),
+	should_cancel: Callable = Callable(),
+	release: Dictionary = {}
+) -> Dictionary:
+	var folder_abs: String = ProjectSettings.globalize_path(journey_folder)
+	var journey_data: Dictionary = _read_json(folder_abs.path_join("journey.json"))
+	if journey_data.is_empty():
+		return _err("journey.json is missing, empty or malformed.")
+	if JourneyRendition.is_rendition(journey_data):
+		return _err("A rendition has no revisions, so it can't be exported as an update.")
+	if str(journey_data.get("JourneyId", "")).strip_edges() == "":
+		return _err("This journey has no ID yet. Save it in the builder once, then export.")
+	_stamp_release(journey_data, folder_abs, release)
+	var revision: int = JourneyRelease.revision_in(journey_data)
+	var older_scripts: Array = JourneyRelease.listings_between(
+		folder_abs, update_from, revision - 1, "scripts"
+	)
+	var older_video: Array = JourneyRelease.listings_between(
+		folder_abs, update_from, revision - 1, "video"
+	)
+	if update_from >= revision or older_scripts.is_empty():
+		return _err("There is no earlier split release of this journey to update from.")
+
+	var halves: Dictionary = _split_halves(folder_abs, journey_data, role_overrides)
+	if not bool(halves["ok"]):
+		return halves
+	var scripts_entries: Array = halves["scripts_entries"]
+	var video_entries: Array = halves["video_entries"]
+	var scripts_files: Array = await _list_files(scripts_entries)
+	var video_files: Array = await _list_files(video_entries)
+
+	var base: String = base_out_abs
+	if base.to_lower().ends_with(".fhj"):
+		base = base.substr(0, base.length() - 4)
+	var scripts_out: String = base + " (scripts update).fhj"
+	var video_out: String = base + " (video update).fhj"
+
+	var scripts_manifest: Dictionary = JourneyPackage.build_manifest(
+		journey_data, halves["paid_assets"], "", "lean", "scripts"
+	)
+	scripts_manifest["Files"] = scripts_files
+	scripts_manifest["VideoFiles"] = video_files
+	scripts_manifest["UpdateFrom"] = update_from
+	scripts_manifest["PackageFormat"] = JourneyPackage.UPDATE_PACKAGE_FORMAT
+	# The video update's manifest is made before the journey data is marked sealed; it is not locked.
+	var video_manifest: Dictionary = JourneyPackage.build_manifest(
+		journey_data, halves["free_assets"], halves["cover_rel"], "embedded", "video"
+	)
+	# A scripts update is always locked, like the scripts pack, with the password that pack was given.
+	var password_record: Dictionary = (
+		JourneyRelease.lock_between(folder_abs, update_from, revision, "scripts")["password"]
+	)
+	_seal_for_package(journey_data, scripts_manifest, password_record)
+	var shipped_scripts: Array = _entries_named(
+		scripts_entries, JourneyUpdate.files_to_ship(scripts_files, older_scripts)
+	)
+	var scripts_progress: Callable = func(fraction: float) -> void:
+		if on_progress.is_valid():
+			on_progress.call(fraction * 0.5)
+	var scripts_written: Dictionary = await _write_pack(
+		scripts_out,
+		scripts_manifest,
+		journey_data,
+		shipped_scripts,
+		scripts_progress,
+		should_cancel
+	)
+	if not bool(scripts_written["ok"]):
+		return scripts_written
+
+	var changed_videos: Array = JourneyUpdate.files_to_ship(video_files, older_video)
+	var shipped_videos: Array = _entries_named(video_entries, changed_videos)
+	if shipped_videos.is_empty():
+		video_out = ""
+	else:
+		# A video pack lists what it holds, and this one holds only what changed.
+		video_manifest["Files"] = changed_videos
+		var video_progress: Callable = func(fraction: float) -> void:
+			if on_progress.is_valid():
+				on_progress.call(0.5 + fraction * 0.5)
+		var video_written: Dictionary = await _write_pack(
+			video_out, video_manifest, {}, shipped_videos, video_progress, should_cancel
+		)
+		if not bool(video_written["ok"]):
+			return video_written
+	if on_progress.is_valid():
+		on_progress.call(1.0)
+	return _record_release(
+		{
+			"ok": true,
+			"error": "",
+			"scripts": scripts_out,
+			"video": video_out,
+			"shipped": shipped_scripts.size() + shipped_videos.size(),
+		},
+		folder_abs,
+		journey_data,
+		[
+			{
+				"pack": "scripts",
+				"locked": true,
+				"password": password_record,
+				"files": scripts_files,
+			},
+			{"pack": "video", "locked": false, "files": video_files},
+		]
+	)
+
+
+# The two halves of a split of the journey in `folder_abs`: which assets and which files on disk go
+# into the paid scripts pack and which into the free video pack. `role_overrides` (role → "free"/"paid")
+# moves whole groups of assets; scene video and the cover are free whatever it says.
+# Returns {ok, error, cover_rel, paid_assets, free_assets, scripts_entries, video_entries}.
+static func _split_halves(
+	folder_abs: String, journey_data: Dictionary, role_overrides: Dictionary
+) -> Dictionary:
+	var cover_rel: String = _find_cover_rel(folder_abs)
+	var assets: Array = JourneyPackage.enumerate_assets(journey_data, cover_rel)
+	var overrides: Dictionary = {}
+	for asset: Dictionary in assets:
+		var role: String = str(asset["role"])
+		if role_overrides.has(role):
+			overrides[str(asset["rel"])] = str(role_overrides[role])
+	JourneyPackage.apply_overrides(assets, overrides)
+	if not JourneyPackage.paid_pack_is_clean(assets):
+		return _err("Internal error: scene video was routed into the paid pack.")
+
+	var on_disk: Dictionary = {}  # rel → {rel, abs, size}
+	var disk_entries: Array = []
+	_collect_dir(folder_abs, "content", disk_entries)
+	_collect_dir(folder_abs, "media", disk_entries)
+	for entry: Dictionary in disk_entries:
+		on_disk[str(entry["rel"])] = entry
+	var paid_assets: Array = assets.filter(
+		func(asset: Dictionary) -> bool: return asset["pack"] == "paid"
+	)
+	var free_assets: Array = assets.filter(
+		func(asset: Dictionary) -> bool: return asset["pack"] == "free"
+	)
+	return {
+		"ok": true,
+		"error": "",
+		"cover_rel": cover_rel,
+		"paid_assets": paid_assets,
+		"free_assets": free_assets,
+		"scripts_entries": _entries_for(paid_assets, on_disk),
+		"video_entries": _entries_for(free_assets, on_disk),
+	}
+
+
+# The disk entries ({rel, abs, size}) whose file is in `files` ([{Name, …}]).
+static func _entries_named(entries: Array, files: Array) -> Array:
+	var names: Array = []
+	for file: Dictionary in files:
+		names.append(str(file["Name"]))
+	return entries.filter(func(entry: Dictionary) -> bool: return names.has(str(entry["rel"])))
+
+
+# ── Release ────────────────────────────────────────────────────────────────
+
+
+# Stamps the revision this export releases, with the author's label and note, into the journey data that
+# goes into the package. The journey's own folder is left as it is: its record of the release is written
+# by _record_release once the package exists. A rendition has no revisions.
+#
+# `release` is what the author chose for it: {label, note, resets_progress, keep_notes,
+# password_record}. A release that does not ask for players' progress to be reset still carries the
+# newest reset an earlier release asked for.
+#
+# Every export also leaves the builder's notes (canvas comments, group frames) out of the packaged data
+# unless the author asked to keep them; the journey's own folder keeps them either way.
+static func _stamp_release(
+	journey_data: Dictionary, folder_abs: String, release: Dictionary
+) -> void:
+	if not bool(release.get("keep_notes", false)):
+		JourneyReleasePlan.leave_out_builder_notes(journey_data)
+	if JourneyRendition.is_rendition(journey_data):
+		return
+	var revision: int = JourneyRelease.revision_to_release(
+		JourneyRelease.revision_in(journey_data), JourneyRelease.latest_released(folder_abs)
+	)
+	var reset_revision: int = (
+		revision
+		if bool(release.get("resets_progress", false))
+		# Up to and including this revision: releasing it again must not take back a reset it was
+		# already released with.
+		else JourneyRelease.reset_revision_before(folder_abs, revision + 1)
+	)
+	JourneyRelease.stamp_release(
+		journey_data,
+		revision,
+		str(release.get("label", "")),
+		str(release.get("note", "")),
+		reset_revision
+	)
+
+
+# The password record a locked package is sealed with: the one the release remembers
+# (`release["password_record"]`, so every release of a journey unlocks with the same password without
+# its author retyping it), else one made from a password typed for this export; {} for no password.
+static func _password_record_for(release: Dictionary, typed_password: String) -> Dictionary:
+	var remembered: Variant = release.get("password_record", {})
+	if remembered is Dictionary and not (remembered as Dictionary).is_empty():
+		return remembered
+	return JourneySeal.password_record(typed_password)
+
+
+# ── Release survey ───────────────────────────────────────────────────────────
+
+
+# Reads what the release screen's preflight needs from a journey's folder, writing nothing:
+# {ok, error, journey_data, files: [{Name, Size, Hash}], assets: [{rel, role, pack}], journey_bytes}.
+# `files` is every file under content/ and media/; hashing them is what takes the time.
+static func survey_for_release(journey_folder: String) -> Dictionary:
+	var folder_abs: String = ProjectSettings.globalize_path(journey_folder)
+	var journey_data: Dictionary = _read_json(folder_abs.path_join("journey.json"))
+	if journey_data.is_empty():
+		return _err("journey.json is missing, empty or malformed.")
+	var entries: Array = []
+	_collect_dir(folder_abs, "content", entries)
+	_collect_dir(folder_abs, "media", entries)
+	var files: Array = await _list_files(entries)
+	# The journey data's size as it usually goes out, without the builder's notes. It is a small part
+	# of any file's size, so the difference when notes are kept or the data is sealed is not shown.
+	var as_packaged: Dictionary = journey_data.duplicate()
+	JourneyReleasePlan.leave_out_builder_notes(as_packaged)
+	return {
+		"ok": true,
+		"error": "",
+		"journey_data": journey_data,
+		"files": files,
+		"assets": JourneyPackage.enumerate_assets(journey_data, _find_cover_rel(folder_abs)),
+		"journey_bytes": JourneySeal.text_for_file(as_packaged).to_utf8_buffer().size(),
+	}
+
+
+# ── Master backup ────────────────────────────────────────────────────────────
+
+const MASTER_PACK: String = "master"
+
+
+# Writes the author's own safekeeping copy of a journey: one unlocked file with everything in its
+# folder, the builder's notes and the release records (and the remembered release choices) included.
+# Importing it gives a journey made on that computer, with its release history, not an installed copy.
+# It releases nothing: no revision is stamped and no record is written. Returns {ok, error}.
+static func export_master(
+	journey_folder: String,
+	out_abs: String,
+	on_progress: Callable = Callable(),
+	should_cancel: Callable = Callable()
+) -> Dictionary:
+	var folder_abs: String = ProjectSettings.globalize_path(journey_folder)
+	var journey_data: Dictionary = _read_json(folder_abs.path_join("journey.json"))
+	if journey_data.is_empty():
+		return _err("journey.json is missing, empty or malformed.")
+	if JourneyRendition.is_rendition(journey_data):
+		return _err("A rendition has no master backup of its own.")
+	if bool(journey_data.get("Locked", false)):
+		return _err("A locked journey can't be backed up as a master.")
+	if str(journey_data.get("JourneyId", "")).strip_edges() == "":
+		return _err("This journey has no ID yet. Save it in the builder once, then back it up.")
+
+	var cover_rel: String = _find_cover_rel(folder_abs)
+	var manifest: Dictionary = JourneyPackage.build_manifest(
+		journey_data,
+		JourneyPackage.enumerate_assets(journey_data, cover_rel),
+		cover_rel,
+		"embedded",
+		MASTER_PACK
+	)
+	# A format an FHJ from before master backups refuses, so that build never installs one as an
+	# ordinary copy with stray files in it.
+	manifest["PackageFormat"] = JourneyPackage.UPDATE_PACKAGE_FORMAT
+	var entries: Array = []
+	_collect_dir(folder_abs, "content", entries)
+	_collect_dir(folder_abs, "media", entries)
+	manifest["Files"] = await _list_files(entries)
+	_collect_dir(folder_abs, JourneyRelease.RECORDS_FOLDER, entries)
+	return await _write_pack(out_abs, manifest, journey_data, entries, on_progress, should_cancel)
+
+
+# Lists files as [{Name, Size, Hash}] from disk entries ({rel, abs, size}). The size and portable hash
+# are how a file is recognised across revisions: a pooled file's name changes on every save, so the name
+# cannot. The list goes into the package's manifest and into the release record.
+static func _list_files(entries: Array) -> Array:
+	var files: Array = []
+	for entry: Dictionary in entries:
+		(
+			files
+			. append(
+				{
+					"Name": str(entry["rel"]),
+					"Size": int(entry["size"]),
+					"Hash": JourneyPackage.portable_hash(str(entry["abs"])),
+				}
+			)
+		)
+		# Hashing reads up to 16 MB of each file, so let the window breathe between files.
+		await (Engine.get_main_loop() as SceneTree).process_frame
+	return files
+
+
+# Writes the release record into the journey's folder and adds {revision, release_recorded} to an
+# export's result. `packages` is [{pack, locked, files}], one per kind of pack written, with `files`
+# from _list_files.
+static func _record_release(
+	export_result: Dictionary, folder_abs: String, journey_data: Dictionary, packages: Array
+) -> Dictionary:
+	if JourneyRendition.is_rendition(journey_data):
+		return export_result
+	var listed_packages: Array = []
+	for package: Dictionary in packages:
+		var listed: Dictionary = {
+			"Pack": str(package["pack"]),
+			"Locked": bool(package["locked"]),
+			"Files": package["files"],
+		}
+		var password_record: Variant = package.get("password", {})
+		if password_record is Dictionary and not (password_record as Dictionary).is_empty():
+			listed["Password"] = password_record
+		listed_packages.append(listed)
+	var record: Dictionary = JourneyRelease.build_record(
+		journey_data, Time.get_datetime_string_from_system(true), listed_packages
+	)
+	export_result["revision"] = JourneyRelease.revision_in(journey_data)
+	export_result["release_recorded"] = JourneyRelease.write_record(folder_abs, record)
+	return export_result
 
 
 # ── Import ─────────────────────────────────────────────────────────────────
@@ -216,17 +694,230 @@ static func install(
 	if not bool(r["ok"]):
 		JourneyData.delete_dir_recursive(staging_abs)
 		return r
+	if _staged_seal_is_broken(staging_abs, idx["manifest"]):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return _err(BROKEN_SEAL_IN_PACKAGE)
 
 	# Finalize the staged journey.json before it goes live: import-as-copy restamps the JourneyId; a paid
-	# pack gets the soft edit-lock stamped in. One read/write for both.
+	# pack from before the sealed lock gets the old edit-lock flag. One read/write for both.
 	_finalize_journey_json(staging_abs.path_join("journey.json"), new_id, lock)
+	_write_installed_record(staging_abs, idx["manifest"])
+	# A master backup imported as a copy is a new journey with an id of its own. The release history
+	# in the backup is the original's: updates made from it would carry the new id, and no player's
+	# copy would accept them. So the copy starts with none.
+	if new_id != "" and _is_master_backup(idx["manifest"]):
+		JourneyData.delete_dir_recursive(staging_abs.path_join(JourneyRelease.RECORDS_FOLDER))
 
-	# Atomic-ish swap: clear the destination (overwrite / same folder) then rename staging into place.
+	# Swap the staging folder in. An installed journey it replaces is deleted only once the new one is
+	# in place, so a replace that cannot go through leaves the old journey as it was.
 	var final_abs: String = ProjectSettings.globalize_path(journeys_root + "/" + folder_name)
-	if DirAccess.dir_exists_absolute(final_abs):
-		JourneyData.delete_dir_recursive(final_abs)
-	DirAccess.rename_absolute(staging_abs, final_abs)
+	if not _swap_into_place(staging_abs, final_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return _err(
+			"The journey's folder could not be written or replaced (is one of its files open in another program?). Nothing was changed."
+		)
 	return {"ok": true, "error": "", "folder": journeys_root + "/" + folder_name}
+
+
+static func _is_master_backup(raw_manifest: Variant) -> bool:
+	return (
+		raw_manifest is Dictionary
+		and str((raw_manifest as Dictionary).get("Pack", "full")) == MASTER_PACK
+	)
+
+
+# Writes installed.json into a freshly installed journey folder: which revision it is, which pack it
+# came from, and the package's own list of its files. A rendition keeps none; it has no revisions.
+static func _write_installed_record(folder_abs: String, raw_manifest: Variant) -> void:
+	if not (raw_manifest is Dictionary):
+		return
+	var manifest: Dictionary = raw_manifest
+	if str(manifest.get("Type", "journey")) == "rendition":
+		return
+	# A master backup restores the author's own journey, which has no installed.json: that absence is
+	# what makes it a journey made here and not an installed copy.
+	if _is_master_backup(manifest):
+		return
+	JourneyUpdate.write_installed(
+		folder_abs, JourneyUpdate.build_installed(manifest, [str(manifest.get("Pack", "full"))])
+	)
+
+
+# ── Update install ───────────────────────────────────────────────────────────
+
+
+# Applies an update package to the installed journey in journeys_dir/<folder_name>. The caller has
+# already checked that it applies (JourneyUpdate.check_applies).
+#
+# The new revision is assembled in a hidden staging folder: a file the copy already has is linked in
+# from the installed folder (under its new name when the name changed), the rest come out of the package.
+# Only then is the staging folder swapped in, so an update that fails or is interrupted leaves the
+# installed revision as it was. The copy keeps its own JourneyId and its edit-lock.
+# Returns {ok, error, folder}.
+static func install_update(
+	fhj_abs: String,
+	folder_name: String,
+	on_progress: Callable = Callable(),
+	should_cancel: Callable = Callable()
+) -> Dictionary:
+	var idx: Dictionary = _read_index(fhj_abs)
+	if not bool(idx["ok"]):
+		return idx
+	if not (idx["manifest"] is Dictionary):
+		return _err("This file isn't an FHJ package (no manifest).")
+	var manifest: Dictionary = idx["manifest"]
+	var new_files: Array = manifest.get("Files", [])
+	# Every listed name becomes a path inside the journey's folder. One that could point outside it
+	# means the package is not one this app wrote.
+	# A scripts update also lists the scene videos its revision uses, which it does not hold.
+	var video_files: Array = manifest.get("VideoFiles", [])
+	var every_listed_file: Array = new_files + video_files
+	for listed: Variant in every_listed_file:
+		if (
+			not (listed is Dictionary)
+			or not JourneyUpdate.is_safe_name(str((listed as Dictionary).get("Name", "")))
+		):
+			return _err("This update's file list is damaged. Import the journey's full package.")
+	if not JourneyUpdate.repeated_names(every_listed_file).is_empty():
+		return _err("This update lists a file twice. Import the journey's full package.")
+
+	var journeys_root: String = SettingsService.get_journeys_dir()
+	var final_abs: String = ProjectSettings.globalize_path(journeys_root + "/" + folder_name)
+	var installed: Dictionary = JourneyUpdate.read_installed(final_abs)
+	var installed_journey: Dictionary = _read_json(final_abs.path_join("journey.json"))
+	if installed.is_empty() or installed_journey.is_empty():
+		return _err("The installed journey could not be read.")
+
+	var packaged_names: Array = []
+	var packaged_files: Array = []  # the index entries to extract: journey.json and the new files
+	for index_entry: Variant in idx["files"]:
+		if index_entry is Dictionary:
+			packaged_names.append(str((index_entry as Dictionary)["name"]))
+			packaged_files.append(index_entry)
+	if not packaged_names.has("journey.json"):
+		return _err("This update has no journey.json in it.")
+
+	var plan: Dictionary = JourneyUpdate.plan_install(
+		installed.get("Files", []), new_files, packaged_names
+	)
+	for reused: Dictionary in plan["reuse"]:
+		if not FileAccess.file_exists(final_abs.path_join(str(reused["from"]))):
+			(plan["missing"] as Array).append(str(reused["name"]))
+	if not (plan["missing"] as Array).is_empty():
+		return _err(
+			(
+				"This update needs %d file(s) that your copy doesn't have. Import the journey's full package instead."
+				% (plan["missing"] as Array).size()
+			)
+		)
+
+	# A split journey's scene videos are not in its scripts update. The ones the copy already has are
+	# carried over like any other file, under their new names; the rest wait for a video pack.
+	var carried_videos: Array = []
+	var video_plan: Dictionary = JourneyUpdate.plan_install(
+		installed.get("Files", []), video_files, []
+	)
+	for reused: Dictionary in video_plan["reuse"]:
+		if FileAccess.file_exists(final_abs.path_join(str(reused["from"]))):
+			(plan["reuse"] as Array).append(reused)
+			carried_videos.append(str(reused["name"]))
+
+	var bytes_to_write: int = JourneyUpdate.size_of(new_files, plan["extract"])
+	var space_left: int = _space_left_in(journeys_root)
+	if space_left >= 0 and space_left < bytes_to_write:
+		return _err(
+			(
+				"Not enough disk space for this update: it needs %s and %s is free."
+				% [String.humanize_size(bytes_to_write), String.humanize_size(space_left)]
+			)
+		)
+
+	var staging_abs: String = ProjectSettings.globalize_path(
+		journeys_root + "/.~import_" + folder_name
+	)
+	if DirAccess.dir_exists_absolute(staging_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+	DirAccess.make_dir_recursive_absolute(staging_abs)
+
+	var extracted: Dictionary = await _extract_files(
+		fhj_abs, packaged_files, staging_abs, on_progress, should_cancel
+	)
+	if not bool(extracted["ok"]):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return extracted
+	if _staged_seal_is_broken(staging_abs, manifest):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return _err(BROKEN_SEAL_IN_PACKAGE)
+
+	for reused: Dictionary in plan["reuse"]:
+		var from_abs: String = final_abs.path_join(str(reused["from"]))
+		var to_abs: String = staging_abs.path_join(str(reused["name"]))
+		DirAccess.make_dir_recursive_absolute(to_abs.get_base_dir())
+		# Never write onto a file that is already there: it could be a link made a moment ago, and a
+		# copy onto a link writes through it into the installed journey.
+		if FileAccess.file_exists(to_abs):
+			JourneyData.delete_dir_recursive(staging_abs)
+			return _err("This update names %s twice. Nothing was changed." % str(reused["name"]))
+		var linked: bool = (
+			JourneyUpdate.is_plain_for_the_command_line(from_abs)
+			and JourneyUpdate.is_plain_for_the_command_line(to_abs)
+			and MediaPoolService.try_hardlink(from_abs, to_abs)
+		)
+		if not linked and DirAccess.copy_absolute(from_abs, to_abs) != OK:
+			JourneyData.delete_dir_recursive(staging_abs)
+			return _err("Could not carry %s over (drive full?)." % str(reused["name"]))
+		await (Engine.get_main_loop() as SceneTree).process_frame
+
+	# The copy stays the copy it was: its own id (an import-as-copy has one of its own) and its lock.
+	_finalize_journey_json(
+		staging_abs.path_join("journey.json"),
+		str(installed_journey.get("JourneyId", "")),
+		bool(installed_journey.get("Locked", false)),
+		installed_journey
+	)
+	var new_installed: Dictionary = JourneyUpdate.build_installed(
+		manifest, installed.get("Packs", ["full"])
+	)
+	new_installed["Files"] = (new_files + JourneyUpdate.files_named(video_files, carried_videos))
+	JourneyUpdate.write_installed(staging_abs, new_installed)
+
+	if not _swap_into_place(staging_abs, final_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return _err(
+			"The installed journey could not be replaced (is one of its files open in another program?). Nothing was changed."
+		)
+	return {
+		"ok": true,
+		"error": "",
+		"folder": journeys_root + "/" + folder_name,
+		# Scene videos this revision uses that the copy did not have: they come with a video pack.
+		"videos_missing": video_files.size() - carried_videos.size(),
+	}
+
+
+# Puts a finished staging folder where a journey folder is (or is to be). The old folder is first moved
+# aside, and deleted only once the new one is in place, so a folder that cannot be moved or replaced is
+# left exactly as it was. Returns false when nothing was changed.
+static func _swap_into_place(staging_abs: String, final_abs: String) -> bool:
+	if not DirAccess.dir_exists_absolute(final_abs):
+		return DirAccess.rename_absolute(staging_abs, final_abs) == OK
+	# Dot-prefixed, like the staging folder, so the catalogue never lists it.
+	var aside_abs: String = final_abs.get_base_dir().path_join(".~old_" + final_abs.get_file())
+	if DirAccess.dir_exists_absolute(aside_abs):
+		JourneyData.delete_dir_recursive(aside_abs)
+	if DirAccess.rename_absolute(final_abs, aside_abs) != OK:
+		return false
+	if DirAccess.rename_absolute(staging_abs, final_abs) != OK:
+		DirAccess.rename_absolute(aside_abs, final_abs)
+		return false
+	JourneyData.delete_dir_recursive(aside_abs)
+	return true
+
+
+# The free bytes on the drive holding `folder` (a user:// or absolute path), or -1 when it can't be told.
+static func _space_left_in(folder: String) -> int:
+	var dir: DirAccess = DirAccess.open(folder)
+	return -1 if dir == null else int(dir.get_space_left())
 
 
 # ── Legacy ZIP import ────────────────────────────────────────────────────────
@@ -256,10 +947,11 @@ static func read_zip_journeys(zip_abs: String) -> Dictionary:
 	var journeys: Array = []
 	for root: String in roots:
 		var raw_json: PackedByteArray = reader.read_file(root + JourneyZip.JOURNEY_FILE)
-		var parser: JSON = JSON.new()
-		if parser.parse(raw_json.get_string_from_utf8()) != OK or not (parser.data is Dictionary):
+		var journey_data: Dictionary = (
+			JourneySeal.data_from_text(raw_json.get_string_from_utf8())["data"]
+		)
+		if journey_data.is_empty():
 			continue  # a journey.json we can't read is not a journey we can offer
-		var journey_data: Dictionary = parser.data
 		# These archives predate renditions, and an overlay without its base would install unplayable.
 		if JourneyRendition.is_rendition(journey_data):
 			continue
@@ -351,9 +1043,15 @@ static func install_from_zip(
 		if done % 8 == 0:
 			await (Engine.get_main_loop() as SceneTree).process_frame
 	reader.close()
+	if _staged_seal_is_broken(staging_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return _err(BROKEN_SEAL_IN_PACKAGE)
 
 	# An archive shared between two people can carry the same JourneyId twice; import-as-copy restamps it
 	# through the same path a package does. No lock: these predate paid packs.
+	# The journey.json stands in for a manifest here: it has the id and revision the record needs, read
+	# before a copy is given its new id.
+	_write_installed_record(staging_abs, _read_json(staging_abs.path_join("journey.json")))
 	_finalize_journey_json(staging_abs.path_join("journey.json"), new_id, false)
 
 	var final_abs: String = ProjectSettings.globalize_path(journeys_root + "/" + folder_name)
@@ -380,6 +1078,94 @@ static func merge_media(
 	if not DirAccess.dir_exists_absolute(target_abs):
 		return _err("The target journey folder is missing.")
 	return await _extract_files(fhj_abs, idx["files"], target_abs, on_progress, should_cancel)
+
+
+# Adds a VIDEO pack to an installed split journey, matching each video to the journey's own list of its
+# scene videos BY CONTENT. A pooled file's name changes with every save, so a video pack from another
+# revision holds the same videos under other names; each is written under the name the installed
+# revision uses. Videos the journey does not use are left in the pack.
+#
+# Falls back to merge_media (match by name) when either side has no file list: a pack or an install
+# from before revisions, or a rendition.
+# Returns {ok, error, by_content, placed, lacking}: `placed` videos written, `lacking` videos the
+# journey uses that are still not on disk.
+static func merge_video(
+	fhj_abs: String,
+	target_folder: String,
+	on_progress: Callable = Callable(),
+	should_cancel: Callable = Callable()
+) -> Dictionary:
+	var idx: Dictionary = _read_index(fhj_abs)
+	if not bool(idx["ok"]):
+		return idx
+	var target_abs: String = ProjectSettings.globalize_path(target_folder)
+	if not DirAccess.dir_exists_absolute(target_abs):
+		return _err("The target journey folder is missing.")
+	var installed: Dictionary = JourneyUpdate.read_installed(target_abs)
+	var wanted: Array = installed.get("VideoFiles", [])
+	var raw_manifest: Variant = idx["manifest"]
+	var pack_files: Array = (
+		(raw_manifest as Dictionary).get("Files", []) if raw_manifest is Dictionary else []
+	)
+	if wanted.is_empty() or pack_files.is_empty():
+		var by_name: Dictionary = await merge_media(
+			fhj_abs, target_folder, on_progress, should_cancel
+		)
+		by_name["by_content"] = false
+		return by_name
+
+	var present_names: Array = []
+	for file: Dictionary in wanted:
+		var name: String = str(file.get("Name", ""))
+		if not JourneyUpdate.is_safe_name(name):
+			return _err("The installed journey's list of its videos is damaged. Import it again.")
+		if (
+			FileAccess.file_exists(target_abs.path_join(name))
+			and _file_size(target_abs.path_join(name)) == int(file.get("Size", -1))
+		):
+			present_names.append(name)
+	var plan: Dictionary = JourneyUpdate.plan_video_fill(wanted, pack_files, present_names)
+
+	var index_entry_of: Dictionary = {}  # the pack's name for a file → its index entry
+	for index_entry: Variant in idx["files"]:
+		if index_entry is Dictionary:
+			index_entry_of[str((index_entry as Dictionary)["name"])] = index_entry
+	var to_extract: Array = []
+	var placed_names: Array = []
+	for placement: Dictionary in plan["place"]:
+		if not index_entry_of.has(str(placement["from"])):
+			(plan["lacking"] as Array).append(str(placement["name"]))
+			continue
+		var renamed_entry: Dictionary = (
+			(index_entry_of[str(placement["from"])] as Dictionary).duplicate()
+		)
+		renamed_entry["name"] = str(placement["name"])
+		to_extract.append(renamed_entry)
+		placed_names.append(str(placement["name"]))
+
+	var extracted: Dictionary = await _extract_files(
+		fhj_abs, to_extract, target_abs, on_progress, should_cancel
+	)
+	if not bool(extracted["ok"]):
+		return extracted
+	# The copy's record lists every video it now holds, so a later update knows it can carry them over.
+	var held_names: Array = present_names + placed_names
+	if not held_names.is_empty():
+		var packs: Array = installed.get("Packs", [])
+		if not packs.has("video"):
+			packs.append("video")
+		installed["Packs"] = packs
+		installed["Files"] = JourneyUpdate.files_with(
+			installed.get("Files", []), JourneyUpdate.files_named(wanted, held_names)
+		)
+		JourneyUpdate.write_installed(target_abs, installed)
+	return {
+		"ok": true,
+		"error": "",
+		"by_content": true,
+		"placed": placed_names.size(),
+		"lacking": (plan["lacking"] as Array).size(),
+	}
 
 
 # Streams each indexed file out of the pack into dest_abs/<name> (chunked, low memory). Shared by
@@ -432,8 +1218,15 @@ static func _extract_files(
 
 
 # Post-install touch-ups to an on-disk journey.json: `new_id` restamps the JourneyId (import-as-copy);
-# `lock` stamps the soft edit-lock (paid-pack import). Reads/writes once; a no-op when neither applies.
-static func _finalize_journey_json(journey_json_abs: String, new_id: String, lock: bool) -> void:
+# `lock` keeps the copy locked. Reads/writes once; a no-op when neither applies.
+#
+# A sealed journey is written back sealed. A plain one that is to be locked is sealed like `locked_like`
+# (the installed copy an update replaces) when that copy was sealed, with the same password; otherwise
+# it gets the old plain-text lock flag, which is what a scripts pack from before the sealed lock, and
+# an update to a copy locked that way, have always had.
+static func _finalize_journey_json(
+	journey_json_abs: String, new_id: String, lock: bool, locked_like: Dictionary = {}
+) -> void:
 	if new_id == "" and not lock:
 		return
 	var data: Dictionary = _read_json(journey_json_abs)
@@ -441,13 +1234,27 @@ static func _finalize_journey_json(journey_json_abs: String, new_id: String, loc
 		return
 	if new_id != "":
 		data["JourneyId"] = new_id
-	if lock:
-		data["Locked"] = true
-	var f: FileAccess = FileAccess.open(journey_json_abs, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(data, "\t"))
-		f.close()
+	if lock and not JourneySeal.is_sealed(data):
+		if JourneySeal.is_sealed(locked_like):
+			JourneySeal.mark_sealed(data, JourneySeal.password_record_of(locked_like))
+		else:
+			data["Locked"] = true
+	JourneySeal.write_file(journey_json_abs, data)
 
+
+# Whether the journey.json just taken out of a package is a sealed one that was altered or damaged, or
+# a plain one in a package whose manifest says it is locked (the sealed data was swapped for plain).
+static func _staged_seal_is_broken(staging_abs: String, raw_manifest: Variant = {}) -> bool:
+	var staged: Dictionary = JourneySeal.read_file(staging_abs.path_join("journey.json"))
+	if bool(staged["broken"]):
+		return true
+	var package_is_locked: bool = (
+		raw_manifest is Dictionary and bool((raw_manifest as Dictionary).get("Sealed", false))
+	)
+	return package_is_locked and not JourneySeal.is_sealed(staged["data"])
+
+
+const BROKEN_SEAL_IN_PACKAGE: String = "This package's locked journey data has been altered or damaged, so it was not installed. Download the package again."
 
 # ── Container I/O ────────────────────────────────────────────────────────────
 
@@ -465,7 +1272,10 @@ static func _write_pack(
 ) -> Dictionary:
 	var journey_bytes: PackedByteArray = PackedByteArray()
 	if not journey_data.is_empty():
-		journey_bytes = JSON.stringify(journey_data, "\t").to_utf8_buffer()
+		# Sealed when the data is marked sealed (a locked package), plain JSON otherwise.
+		journey_bytes = JourneySeal.text_for_file(journey_data).to_utf8_buffer()
+		if journey_bytes.is_empty():
+			return _err("The journey's data could not be written into the package.")
 
 	var total: int = journey_bytes.size()
 	for e: Dictionary in entries:
@@ -609,16 +1419,10 @@ static func _file_size(abs: String) -> int:
 	return s
 
 
+# Reads a journey.json, sealed or plain. {} when it is missing, malformed, or a sealed one that was
+# altered.
 static func _read_json(abs: String) -> Dictionary:
-	var f: FileAccess = FileAccess.open(abs, FileAccess.READ)
-	if f == null:
-		return {}
-	var parser: JSON = JSON.new()
-	var err: int = parser.parse(f.get_as_text())
-	f.close()
-	if err != OK or not (parser.data is Dictionary):
-		return {}
-	return parser.data
+	return JourneySeal.read_file(abs)["data"]
 
 
 static func _err(msg: String) -> Dictionary:

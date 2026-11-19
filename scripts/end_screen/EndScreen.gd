@@ -278,8 +278,13 @@ func _populate_score() -> void:
 			"round":
 				var depth: int = entry.get("depth", 0) as int
 				round_num += 1
-				var breakdown: Dictionary = breakdowns[bd_idx] if bd_idx < breakdowns.size() else {}
-				bd_idx += 1
+				# A skipped round banked no score, so it has no breakdown of its own; taking one here
+				# would give it the next round's numbers and shift every round after it.
+				var was_skipped: bool = bool(entry.get("skipped", false))
+				var breakdown: Dictionary = {}
+				if not was_skipped and bd_idx < breakdowns.size():
+					breakdown = breakdowns[bd_idx]
+					bd_idx += 1
 
 				var row: HBoxContainer = HBoxContainer.new()
 				row.add_theme_constant_override("separation", 20)
@@ -299,7 +304,6 @@ func _populate_score() -> void:
 					rname = "Round %d" % round_num
 				# A skipped round keeps its place in the route and says so, rather than being
 				# hidden — the run should stay honest about what was actually played.
-				var was_skipped: bool = bool(entry.get("skipped", false))
 				name_lbl.text = (
 					"R%d  %s%s"
 					% [round_num, rname.to_upper(), "   ⏭ SKIPPED" if was_skipped else ""]

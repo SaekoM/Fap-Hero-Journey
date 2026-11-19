@@ -90,13 +90,19 @@ public partial class ScoreService : Node
     // by score-based Conditional forks.
     public int LastRoundScore => _rounds.Count > 0 ? _rounds[^1].Score : 0;
     public int TotalStrokes => _rounds.Sum(r => r.SmallStrokes + r.MediumStrokes + r.LargeStrokes)
-                             + _current.SmallStrokes + _current.MediumStrokes + _current.LargeStrokes;
+                             + _current.SmallStrokes + _current.MediumStrokes + _current.LargeStrokes
+                             + _carriedStrokes;
+
+    // Strokes restored from a record that holds totals only (see LoadFromSave): counted in the total,
+    // belonging to no round.
+    private int _carriedStrokes = 0;
 
     public void Reset()
     {
         _rounds.Clear();
         _current = default;
         _bonusScore = 0;
+        _carriedStrokes = 0;
         _multiplier = 1.0;
         EmitSignal(SignalName.ScoreChanged, 0);
     }
@@ -131,37 +137,68 @@ public partial class ScoreService : Node
         EmitSignal(SignalName.ScoreChanged, TotalScore);
     }
 
-    // Save/resume bridge. Captures totals at the moment of save so the end
-    // screen can display the same cumulative numbers after a resumed run.
-    // Counts are persisted as a single synthetic "round" rather than the
-    // per-round bucket breakdown — saves don't need that granularity for
-    // the resume case and it keeps the schema small.
+    // Save/resume bridge. Captures the totals and every finished round, so a resumed run shows the same
+    // numbers and the same per-round list on the end screen. A round in progress is not kept as a round:
+    // the player replays it from its start on resume.
+    //
+    // Keys: score, strokes (the totals, which older code reads), rounds (GetRoundBreakdowns),
+    // bonus, carried_strokes.
     public Godot.Collections.Dictionary CaptureSaveData()
     {
         return new Godot.Collections.Dictionary
         {
             ["score"] = TotalScore,
             ["strokes"] = TotalStrokes,
+            ["rounds"] = GetRoundBreakdowns(),
+            ["bonus"] = _bonusScore,
+            ["carried_strokes"] = _carriedStrokes,
         };
     }
 
-    // Restores the cumulative totals captured by CaptureSaveData. Stuffs them
-    // into a single synthetic round so TotalScore / TotalStrokes still return
-    // the right numbers and the next StartRound() / EndRound() cycle continues
-    // adding on top normally.
+    // Restores what CaptureSaveData captured; the next StartRound() / EndRound() cycle adds on top.
+    //
+    // A record with no "rounds" (a save from before rounds were kept, or a finished run carried into
+    // another journey) holds totals only. Those are restored as totals, not as a made-up round: a
+    // made-up round would shift the end screen's per-round list by one and be read as the "last round
+    // score" by a score-gated fork.
     public void LoadFromSave(Godot.Collections.Dictionary saveData)
     {
         _rounds.Clear();
         _current = default;
-        _bonusScore = 0;  // the saved total already includes it
-        var restored = new RoundData
-        {
-            Score = saveData.ContainsKey("score") ? saveData["score"].AsInt32() : 0,
-            SmallStrokes = saveData.ContainsKey("strokes") ? saveData["strokes"].AsInt32() : 0,
-        };
-        _rounds.Add(restored);
         _multiplier = 1.0;
+        bool hasRounds = saveData.ContainsKey("rounds")
+            && saveData["rounds"].VariantType == Variant.Type.Array;
+        if (hasRounds)
+        {
+            foreach (var savedRound in saveData["rounds"].AsGodotArray())
+            {
+                if (savedRound.VariantType != Variant.Type.Dictionary)
+                    continue;
+                var round = savedRound.AsGodotDictionary();
+                _rounds.Add(new RoundData
+                {
+                    Score = _SavedCount(round, "score"),
+                    SmallStrokes = _SavedCount(round, "small"),
+                    MediumStrokes = _SavedCount(round, "medium"),
+                    LargeStrokes = _SavedCount(round, "large"),
+                    ActionCount = _SavedCount(round, "actions"),
+                });
+            }
+            _bonusScore = _SavedCount(saveData, "bonus");
+            _carriedStrokes = _SavedCount(saveData, "carried_strokes");
+        }
+        else
+        {
+            _bonusScore = _SavedCount(saveData, "score");
+            _carriedStrokes = _SavedCount(saveData, "strokes");
+        }
         EmitSignal(SignalName.ScoreChanged, TotalScore);
+    }
+
+    // A count from a save record: 0 when absent, never negative. A record read from JSON holds floats.
+    private static int _SavedCount(Godot.Collections.Dictionary record, string key)
+    {
+        return record.ContainsKey(key) ? Math.Max(0, record[key].AsInt32()) : 0;
     }
 
     public void SetRoundActions(int count) => _current.ActionCount = count;

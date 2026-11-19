@@ -15,6 +15,8 @@ const CARD_MIN_WIDTH: int = 280
 # Inset around the card grid so hover-scaled cards on the outer edge have room
 # to expand without being clipped by the scroll viewport.
 const HOVER_MARGIN: int = 12
+# _run_install's "this install replaces nothing": the journey is new to the catalogue.
+const NOT_A_REPLACE: int = -1
 const MODAL_MIN_WIDTH: int = 980
 const MODAL_MIN_HEIGHT: int = 600
 const MODAL_COVER_W: int = 280
@@ -91,6 +93,10 @@ var _resume_btn: Button = null
 # "RESUME PART 2" — appears only when a rendition is selected in VERSION and a Part-1 carryover exists for
 # an ending that rendition extends (feature #5). Rebuilt on every VERSION change.
 var _rend_resume_btn: Button = null
+# "▶ CONTINUE FROM …": shown on a sequel's page when the player has finished the journey it continues.
+var _continue_btn: Button = null
+# "⇄ CONVERT", beside PLAY while a rendition is picked in VERSION (_refresh_convert_button).
+var _convert_btn: Button = null
 # Delete-rendition button in the VERSION row; visible only when a rendition (not Base) is selected.
 var _rend_delete_btn: Button = null
 
@@ -108,6 +114,20 @@ var _import_btn: Button = null
 # card being the selected version. Hidden (plain cover shown) for a journey with none.
 var _carousel: RenditionCarousel = null
 var _selected_rendition: Dictionary = {}
+# The release details passed with a rendition's export. Always empty: a rendition has no revisions, and
+# a journey's release details come from the release screen.
+var _release_choices: Dictionary = {}
+# The release screen while it is open (_open_release_screen).
+var _release_screen: ReleaseScreen = null
+# The author's password for the locked export in progress (_ask_lock_password); "" for none.
+var _lock_password: String = ""
+# Folders already reported as having damaged locked data (_tell_of_broken_seals). Static, so it is once
+# per run of the app and not once per visit to this screen.
+static var _broken_seals_told: Array = []
+# The files of a multi-file import that are still to come, in the order they will be imported.
+var _import_queue: Array[String] = []
+# How many themed dialogs and progress bars are open (_make_modal_overlay).
+var _open_modal_count: int = 0
 
 # ＋ RENDITION button — a per-journey action (modal ActionRow) that opens the builder in overlay mode.
 var _rendition_btn: Button = null
@@ -703,15 +723,134 @@ func _on_edit_pressed() -> void:
 	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
 
 
-# The soft edit-lock stops the recipient of a locked export (or a paid split's scripts half) opening it
-# in the builder. It's a courtesy lock, not copy protection — journey.json is plaintext — so the
-# message says what happened without overpromising.
+# The lock stops the recipient of a locked export (or a paid split's scripts half) opening it in the
+# builder. A locked journey's data is sealed (JourneySeal), which deters editing; it is not copy
+# protection, so the message says what happened without overpromising. A copy whose author set a
+# password is offered the unlock.
 func _show_locked_message(kind: String) -> void:
+	var locked_copy: Dictionary = _selected_rendition if kind == "rendition" else _current_journey
+	if bool(locked_copy.get("unlockable", false)):
+		_ask_unlock_password(locked_copy, kind)
+		return
 	_show_message(
 		"Locked",
 		(
 			"This %s is locked — its creator locked it when they shared it. It can be played, but not opened in the builder, exported, or built on with a rendition."
 			% kind
+		)
+	)
+
+
+# Asks for the author's password of a locked copy. The right one turns the copy back into an ordinary
+# journey that can be edited and exported. `locked_copy` is the catalogue's entry for it (a journey or a
+# rendition); `kind` is the word the messages use for it.
+func _ask_unlock_password(locked_copy: Dictionary, kind: String) -> void:
+	var modal: Dictionary = _make_modal_overlay(520)
+	var overlay: Node = modal["overlay"]
+	var column: VBoxContainer = modal["body"]
+
+	var header: Label = Label.new()
+	_style_label(header, UITheme.PURPLE_BRIGHT, 18)
+	header.text = "🔒 LOCKED"
+	column.add_child(header)
+
+	var info: Label = Label.new()
+	_style_label(info, UITheme.WHITE_SOFT, 13)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.text = (
+		"This %s is locked: its creator locked it when they shared it. It can be played, but not opened in the builder, exported, or built on.\n\nIts creator set a password. With it, this copy can be unlocked and becomes an ordinary %s you can edit."
+		% [kind, kind]
+	)
+	column.add_child(info)
+
+	var password_field: LineEdit = LineEdit.new()
+	password_field.secret = true
+	password_field.placeholder_text = "Author's password"
+	column.add_child(password_field)
+
+	var refusal: Label = Label.new()
+	_style_label(refusal, UITheme.AMBER, 13)
+	refusal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	refusal.visible = false
+	column.add_child(refusal)
+
+	column.add_child(HSeparator.new())
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.add_theme_constant_override("separation", 10)
+	button_row.alignment = BoxContainer.ALIGNMENT_END
+	var cancel_button: Button = Button.new()
+	cancel_button.text = "CANCEL"
+	_style_button(cancel_button, UITheme.PURPLE_MID)
+	cancel_button.pressed.connect(overlay.queue_free)
+	button_row.add_child(cancel_button)
+	var unlock_button: Button = Button.new()
+	unlock_button.text = "UNLOCK"
+	_style_button(unlock_button, UITheme.CYAN)
+	button_row.add_child(unlock_button)
+	column.add_child(button_row)
+
+	var try_to_unlock: Callable = func() -> void:
+		var journey_file: String = (
+			ProjectSettings
+			. globalize_path(str(locked_copy.get("folder", "")))
+			. path_join("journey.json")
+		)
+		var outcome: String = JourneySeal.unlock_file(journey_file, password_field.text)
+		if outcome == JourneySeal.UNLOCKED:
+			overlay.queue_free()
+			_on_copy_unlocked(locked_copy, kind)
+			return
+		refusal.text = _unlock_refusal(outcome)
+		refusal.visible = true
+		password_field.select_all()
+	unlock_button.pressed.connect(try_to_unlock)
+	password_field.text_submitted.connect(func(_text: String) -> void: try_to_unlock.call())
+	password_field.grab_focus()
+
+
+func _unlock_refusal(outcome: String) -> String:
+	match outcome:
+		JourneySeal.REFUSED_WRONG_PASSWORD:
+			return "That is not the password."
+		JourneySeal.REFUSED_NOT_WRITTEN:
+			return "The password is right, but the journey's file could not be written. Nothing was changed."
+		_:
+			return "This copy can't be unlocked."
+
+
+# The copy on disk is now an ordinary journey; the catalogue's entry for it is brought in line, so EDIT
+# and EXPORT work at once without a rescan.
+func _on_copy_unlocked(unlocked_copy: Dictionary, kind: String) -> void:
+	unlocked_copy["locked"] = false
+	unlocked_copy["unlockable"] = false
+	_refresh_edit_lock()
+	_show_message(
+		"Unlocked",
+		(
+			"This copy is unlocked. It is now an ordinary %s: you can open it in the builder and export it."
+			% kind
+		)
+	)
+
+
+# Journeys whose locked data was altered or damaged are left out of the catalogue. The player is told
+# once per folder, so a rescan after every import does not repeat it.
+func _tell_of_broken_seals() -> void:
+	var newly_found: PackedStringArray = PackedStringArray()
+	for folder_name: Variant in JourneyScanner.folders_with_a_broken_seal:
+		if not _broken_seals_told.has(folder_name):
+			_broken_seals_told.append(folder_name)
+			newly_found.append(str(folder_name))
+	if newly_found.is_empty():
+		return
+	_show_message(
+		"Locked Journey Damaged",
+		(
+			"The locked data of %s has been altered or damaged, so it can't be loaded:\n\n%s\n\nImport the journey again from its package. The damaged copy stays in your journeys folder, under the name above, until you delete it there."
+			% [
+				"this journey" if newly_found.size() == 1 else "these journeys",
+				"\n".join(newly_found),
+			]
 		)
 	)
 
@@ -759,6 +898,8 @@ func _confirm_delete() -> void:
 	# journey with the same folder name.
 	JourneySaveService.delete_save(_current_journey.get("folder_name", ""))
 	ScoreboardService.clear(_current_journey.get("folder_name", ""))
+	# The record of the player's last finished run, which a sequel continues from, goes with the journey.
+	JourneySaveService.delete_carryover(str(_current_journey.get("journey_id", "")))
 	_journeys.erase(_current_journey)
 	_current_journey = {}
 	_close_modal()
@@ -845,7 +986,313 @@ func _on_export_pressed() -> void:
 	if _selection_locked():
 		_show_locked_message("rendition" if not _selected_rendition.is_empty() else "journey")
 		return
-	# Both a base journey and a rendition (selected in the VERSION dropdown) can split into a free video
+	# A rendition has no revisions, so it goes straight to the format.
+	if not _selected_rendition.is_empty():
+		_release_choices = {}
+		_ask_export_format()
+		return
+	_read_standing_from_disk(_current_journey)
+	var installed_record: Dictionary = _current_journey.get("installed", {})
+	if (
+		str(_current_journey.get("origin", "")) == JourneyUpdate.ORIGIN_INSTALLED
+		and bool(installed_record.get("Edited", false))
+	):
+		_ask_whose_edited_copy_this_is()
+	else:
+		_open_release_screen()
+
+
+# An installed copy that was edited in the builder is about to be exported. It cannot go out under the
+# revision it was installed as, because its content is no longer that revision's. The author of the
+# journey continues its revisions; anyone else exports a new journey of their own.
+func _ask_whose_edited_copy_this_is() -> void:
+	_themed_modal(
+		"Whose Journey Is This?",
+		(
+			'"%s" was installed from a package and then edited in the builder.\n\n•  An update to the original — you are its author. It keeps its identity and moves to its next revision, so players who have it can update.\n•  My own journey — a new journey based on it, with an identity of its own, starting at revision 1.\n\nEither way FHJ treats it as a journey made on this computer from now on.'
+			% str(_current_journey.get("title", ""))
+		),
+		[
+			{
+				"text": "AN UPDATE TO THE ORIGINAL",
+				"accent": UITheme.PURPLE_BRIGHT,
+				"on_press": _claim_edited_copy.bind(true)
+			},
+			{
+				"text": "MY OWN JOURNEY",
+				"accent": UITheme.CYAN,
+				"on_press": _claim_edited_copy.bind(false)
+			},
+			{"text": "CANCEL", "accent": UITheme.PURPLE_MID},
+		]
+	)
+
+
+func _claim_edited_copy(as_the_original: bool) -> void:
+	var folder_abs: String = ProjectSettings.globalize_path(str(_current_journey.get("folder", "")))
+	var claimed: bool = (
+		JourneyUpdate.claim_as_the_original(folder_abs)
+		if as_the_original
+		else JourneyUpdate.claim_as_a_new_journey(folder_abs, JourneyData.new_journey_id())
+	)
+	if not claimed:
+		_show_message("Export Failed", "The journey's journey.json could not be read or written.")
+		return
+	_read_standing_from_disk(_current_journey)
+	_modal_author.text = _author_and_revision_line(_current_journey)
+	_open_release_screen()
+
+
+# ── Release ──────────────────────────────────────────────────────────────────
+# A journey is released from one screen (ReleaseScreen): the revision's label and note, the format, the
+# lock, what a split sells, the update file, and the preflight. The screen gathers; the functions here
+# write the files. A rendition has no revisions and keeps the step-by-step dialogs further down.
+
+
+# Opens the release screen for the open journey. The journey's files are read and hashed first, for the
+# preflight; that is what the progress bar is for.
+func _open_release_screen() -> void:
+	var folder: String = str(_current_journey.get("folder", ""))
+	var progress: Dictionary = _show_progress_overlay("Checking the journey's files…")
+	(progress["bar"] as ProgressBar).indeterminate = true
+	var survey: Dictionary = await JourneyPackager.survey_for_release(folder)
+	(progress["overlay"] as Node).queue_free()
+	if not bool(survey.get("ok", false)):
+		_show_message("Export Failed", str(survey.get("error", "Unknown error.")))
+		return
+	_release_screen = ReleaseScreen.new()
+	add_child(_release_screen)
+	_release_screen.open(
+		_export_default_name().get_basename(),
+		ProjectSettings.globalize_path(folder),
+		_current_journey.get("release", {}),
+		survey
+	)
+	_release_screen.password_wanted.connect(_ask_lock_password.bind(_give_release_its_password))
+	_release_screen.master_backup_wanted.connect(_pick_master_backup_location)
+	_release_screen.release_confirmed.connect(_pick_release_folder)
+
+
+# The password the author just typed goes to the release screen as its record; the text is not kept.
+func _give_release_its_password() -> void:
+	if is_instance_valid(_release_screen):
+		_release_screen.set_password_record(JourneySeal.password_record(_lock_password))
+	_lock_password = ""
+
+
+# The revision the open journey's next release writes.
+func _revision_to_release() -> int:
+	var release: Dictionary = _current_journey.get("release", {})
+	return maxi(int(release.get("revision", 0)), JourneyRelease.FIRST_REVISION)
+
+
+func _pick_release_folder(release: Dictionary, choices: Dictionary) -> void:
+	var dialog: FileDialog = FileDialog.new()
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.title = "Choose the folder for this release's files"
+	SettingsService.remember_browse_dir(dialog)
+	dialog.dir_selected.connect(
+		func(out_dir: String) -> void:
+			dialog.queue_free()
+			_confirm_release_into(out_dir, release, choices)
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered_ratio(0.6)
+
+
+# A release writes files under fixed names, so releasing a revision twice into one folder would replace
+# the first files. That is asked about before anything is written.
+func _confirm_release_into(out_dir: String, release: Dictionary, choices: Dictionary) -> void:
+	var already_there: PackedStringArray = PackedStringArray()
+	if is_instance_valid(_release_screen):
+		for file_name: String in _release_screen.planned_file_names():
+			if FileAccess.file_exists(out_dir.path_join(file_name)):
+				already_there.append(file_name)
+	if already_there.is_empty():
+		_run_release(out_dir, release, choices)
+		return
+	_themed_modal(
+		"Replace Existing Files?",
+		(
+			"This folder already has %d of the files this release writes:\n\n%s\n\nReplace them?"
+			% [already_there.size(), "\n".join(already_there)]
+		),
+		[
+			{
+				"text": "REPLACE",
+				"accent": UITheme.PURPLE_BRIGHT,
+				"on_press": _run_release.bind(out_dir, release, choices)
+			},
+			{"text": "CANCEL", "accent": UITheme.PURPLE_MID},
+		]
+	)
+
+
+# Writes every file of the release into `out_dir`: the full package (or the two packs of a split), then
+# the update file(s) when the author chose a revision to update from. The choices are remembered for the
+# journey's next release.
+func _run_release(out_dir: String, release: Dictionary, choices: Dictionary) -> void:
+	var folder: String = str(_current_journey.get("folder", ""))
+	var folder_abs: String = ProjectSettings.globalize_path(folder)
+	var journey_name: String = _export_default_name().get_basename()
+	var revision: int = _revision_to_release()
+	if is_instance_valid(_release_screen):
+		_release_screen.queue_free()
+	JourneyReleasePlan.write_choices(folder_abs, choices)
+
+	var is_split: bool = JourneyReleasePlan.pack_of(choices) == "scripts"
+	var update_from: int = JourneyReleasePlan.update_from(
+		choices,
+		JourneyRelease.revisions_released_as(
+			folder_abs, JourneyReleasePlan.pack_of(choices), revision
+		)
+	)
+	var progress: Dictionary = _show_progress_overlay("Releasing revision %d…" % revision)
+	var bar: ProgressBar = progress["bar"]
+	# The full files fill the first half of the bar when an update follows them.
+	var share_of_full_files: float = 0.5 if update_from > 0 else 1.0
+	var full_progress: Callable = func(fraction: float) -> void:
+		bar.value = fraction * share_of_full_files * 100.0
+	var update_progress: Callable = func(fraction: float) -> void:
+		bar.value = (share_of_full_files + fraction * (1.0 - share_of_full_files)) * 100.0
+
+	var written: PackedStringArray = PackedStringArray()
+	var full_result: Dictionary
+	if is_split:
+		full_result = await JourneyPackager.export_split(
+			folder,
+			out_dir.path_join(JourneyReleasePlan.split_base_name(journey_name, revision)),
+			choices["PaidRoles"],
+			full_progress,
+			Callable(),
+			release
+		)
+		written.append(str(full_result.get("scripts", "")).get_file())
+		written.append(str(full_result.get("video", "")).get_file())
+	else:
+		var full_name: String = JourneyReleasePlan.file_name(
+			journey_name, JourneyReleasePlan.KIND_FULL, revision
+		)
+		full_result = await JourneyPackager.export_journey(
+			folder,
+			out_dir.path_join(full_name),
+			"embedded",
+			full_progress,
+			Callable(),
+			bool(choices["Lock"]),
+			release
+		)
+		written.append(full_name)
+	if not bool(full_result.get("ok", false)):
+		(progress["overlay"] as Node).queue_free()
+		_show_message("Release Failed", str(full_result.get("error", "Unknown error.")))
+		return
+
+	var update_result: Dictionary = {"ok": true}
+	# The update takes its lock and password from the record the full files just wrote. Without that
+	# record a locked release could get an unlocked update, so no update is written.
+	if update_from > 0 and not bool(full_result.get("release_recorded", false)):
+		update_result = {
+			"ok": false,
+			"error": "the release record could not be written to the journey's folder.",
+		}
+	elif update_from > 0 and is_split:
+		update_result = await JourneyPackager.export_split_update(
+			folder,
+			out_dir.path_join(
+				JourneyReleasePlan.split_base_name(journey_name, revision, update_from)
+			),
+			update_from,
+			choices["PaidRoles"],
+			update_progress,
+			Callable(),
+			release
+		)
+		for update_file: String in ["scripts", "video"]:
+			if str(update_result.get(update_file, "")) != "":
+				written.append(str(update_result[update_file]).get_file())
+	elif update_from > 0:
+		var update_name: String = JourneyReleasePlan.file_name(
+			journey_name, JourneyReleasePlan.KIND_UPDATE, revision, update_from
+		)
+		update_result = await JourneyPackager.export_update(
+			folder,
+			out_dir.path_join(update_name),
+			update_from,
+			update_progress,
+			Callable(),
+			release
+		)
+		if bool(update_result.get("ok", false)):
+			written.append(update_name)
+	(progress["overlay"] as Node).queue_free()
+
+	var update_trouble: String = ""
+	if not bool(update_result.get("ok", false)):
+		update_trouble = (
+			"\n\n⚠ The update file could not be written: %s\nThe full files above were written."
+			% str(update_result.get("error", "Unknown error."))
+		)
+	_show_message(
+		"Revision %d Released" % revision,
+		(
+			"Written to %s:\n\n%s%s%s"
+			% [out_dir, "\n".join(written), update_trouble, _release_summary(full_result)]
+		)
+	)
+	_refresh_release_of_current_journey()
+
+
+# ── Master backup ────────────────────────────────────────────────────────────
+
+
+func _pick_master_backup_location() -> void:
+	var dialog: FileDialog = FileDialog.new()
+	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.title = "Export Master Backup"
+	dialog.add_filter("*.fhj", "FHJ Journey Package")
+	dialog.current_file = (
+		"%s r%d (master backup).fhj"
+		% [_export_default_name().get_basename(), _revision_to_release()]
+	)
+	SettingsService.remember_browse_dir(dialog)
+	dialog.file_selected.connect(
+		func(path: String) -> void:
+			dialog.queue_free()
+			_run_master_backup(path)
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered_ratio(0.6)
+
+
+func _run_master_backup(out_path: String) -> void:
+	if not out_path.to_lower().ends_with(".fhj"):
+		out_path += ".fhj"
+	var progress: Dictionary = _show_progress_overlay("Writing the master backup…")
+	var bar: ProgressBar = progress["bar"]
+	var result: Dictionary = await JourneyPackager.export_master(
+		_export_folder(), out_path, func(fraction: float) -> void: bar.value = fraction * 100.0
+	)
+	(progress["overlay"] as Node).queue_free()
+	if bool(result.get("ok", false)):
+		_show_message(
+			"Master Backup Written",
+			(
+				"Saved to:\n%s\n\nThis file is your own editable journey, unlocked, with your builder notes and release history. Keep it private: don't give it to players. Nothing was released."
+				% out_path
+			)
+		)
+	else:
+		_show_message("Backup Failed", str(result.get("error", "Unknown error.")))
+
+
+# The export dialogs from here on are a RENDITION's: a journey is released from the release screen.
+func _ask_export_format() -> void:
+	# A rendition (selected in the VERSION dropdown) can split into a free video
 	# pack + a paid scripts pack — but only when there's actually scene video to give away. A scripts-only
 	# overlay (e.g. a multi-axis rendition) has none, so a split would just emit an empty video pack: offer
 	# self-contained only, with a note. `_export_folder`/`_export_default_name` target whichever is selected.
@@ -902,14 +1349,15 @@ func _export_default_name() -> String:
 
 
 # Lock is an author's choice per export, not a property of the journey: the local copy stays editable
-# whatever is chosen, and only the .fhj carries the stamp. Asked here rather than as a toggle on the
+# whatever is chosen, and only the .fhj is locked. Asked here rather than as a toggle on the
 # format modal so the consequence is spelled out at the moment it matters.
 func _ask_selfcontained_lock() -> void:
+	_lock_password = ""
 	var what: String = "rendition" if not _selected_rendition.is_empty() else "journey"
 	_themed_modal(
 		"Lock for Editing?",
 		(
-			"Whoever installs a locked %s can play it, but can't open it in the builder, export it again, or build a rendition on it.\n\nYour own copy stays editable either way."
+			"Whoever installs a locked %s can play it, but can't open it in the builder, export it again, or build on it. Its structure is stored sealed, not as text that can be edited. Scripts and video stay ordinary files.\n\nYour own copy stays editable either way. A locked package needs FHJ 0.9.4 or newer."
 			% what
 		),
 		[
@@ -921,11 +1369,70 @@ func _ask_selfcontained_lock() -> void:
 			{
 				"text": "🔒 EXPORT LOCKED",
 				"accent": UITheme.CYAN,
-				"on_press": _pick_selfcontained_location.bind(true)
+				"on_press": _ask_lock_password.bind(_pick_selfcontained_location.bind(true))
 			},
 			{"text": "CANCEL", "accent": UITheme.PURPLE_MID},
 		]
 	)
+
+
+# Asks for the optional author's password of a locked export, keeps it in _lock_password, then calls
+# `then`. With a password, whoever knows it can unlock their copy in the builder; without one nobody can.
+func _ask_lock_password(then: Callable) -> void:
+	_lock_password = ""
+	var modal: Dictionary = _make_modal_overlay(520)
+	var overlay: Node = modal["overlay"]
+	var column: VBoxContainer = modal["body"]
+
+	var header: Label = Label.new()
+	_style_label(header, UITheme.PURPLE_BRIGHT, 18)
+	header.text = "🔒 AUTHOR'S PASSWORD (OPTIONAL)"
+	column.add_child(header)
+
+	var info: Label = Label.new()
+	_style_label(info, UITheme.WHITE_SOFT, 13)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.text = "With a password, anyone who knows it can unlock their copy: they press the locked EDIT button and type it, and the copy becomes an ordinary journey.\n\nLeave both boxes empty and nobody can unlock a copy. Your own copy stays editable either way. The password of a file can't be changed or recovered once it is exported."
+	column.add_child(info)
+
+	var password_field: LineEdit = LineEdit.new()
+	password_field.secret = true
+	password_field.placeholder_text = "Password (optional)"
+	column.add_child(password_field)
+	var repeat_field: LineEdit = LineEdit.new()
+	repeat_field.secret = true
+	repeat_field.placeholder_text = "The same password again"
+	column.add_child(repeat_field)
+
+	var refusal: Label = Label.new()
+	_style_label(refusal, UITheme.AMBER, 13)
+	refusal.text = "The two boxes don't match."
+	refusal.visible = false
+	column.add_child(refusal)
+
+	column.add_child(HSeparator.new())
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.add_theme_constant_override("separation", 10)
+	button_row.alignment = BoxContainer.ALIGNMENT_END
+	var cancel_button: Button = Button.new()
+	cancel_button.text = "CANCEL"
+	_style_button(cancel_button, UITheme.PURPLE_MID)
+	cancel_button.pressed.connect(overlay.queue_free)
+	button_row.add_child(cancel_button)
+	var continue_button: Button = Button.new()
+	continue_button.text = "CONTINUE ▸"
+	_style_button(continue_button, UITheme.CYAN)
+	continue_button.pressed.connect(
+		func() -> void:
+			if password_field.text != repeat_field.text:
+				refusal.visible = true
+				return
+			_lock_password = password_field.text
+			overlay.queue_free()
+			then.call()
+	)
+	button_row.add_child(continue_button)
+	column.add_child(button_row)
 
 
 func _pick_selfcontained_location(lock: bool) -> void:
@@ -959,14 +1466,25 @@ func _run_export(out_path: String, lock: bool = false) -> void:
 		"embedded",
 		func(frac: float) -> void: bar.value = frac * 100.0,
 		Callable(),
-		lock
+		lock,
+		_release_choices,
+		_lock_password if lock else ""
 	)
 	(progress["overlay"] as Node).queue_free()
 	if bool(result.get("ok", false)):
+		var lock_note: String = ""
+		if lock:
+			lock_note = (
+				"\n\nLocked for editing, with a password to unlock it."
+				if _lock_password != ""
+				else "\n\nLocked for editing. No password was set, so no copy can be unlocked."
+			)
+		_lock_password = ""
 		_show_message(
 			"Journey Exported",
-			"Saved to:\n%s%s" % [out_path, "\n\nLocked for editing." if lock else ""]
+			"Saved to:\n%s%s%s" % [out_path, lock_note, _release_summary(result)]
 		)
+		_refresh_release_of_current_journey()
 	else:
 		_show_message("Export Failed", str(result.get("error", "Unknown error.")))
 
@@ -1032,7 +1550,8 @@ func _open_split_router() -> void:
 				var opt: OptionButton = opt_by_role[role]
 				role_overrides[role] = "free" if opt.selected == 1 else "paid"
 			overlay.queue_free()
-			_pick_split_location(role_overrides)
+			# The scripts pack is always locked, so its password is asked for here.
+			_ask_lock_password(_pick_split_location.bind(role_overrides))
 	)
 	btn_row.add_child(go_btn)
 	col.add_child(btn_row)
@@ -1062,22 +1581,105 @@ func _run_split_export(base_path: String, role_overrides: Dictionary) -> void:
 	var progress: Dictionary = _show_progress_overlay("Exporting split packs…")
 	var bar: ProgressBar = progress["bar"]
 	var result: Dictionary = await JourneyPackager.export_split(
-		folder, base_path, role_overrides, func(frac: float) -> void: bar.value = frac * 100.0
+		folder,
+		base_path,
+		role_overrides,
+		func(frac: float) -> void: bar.value = frac * 100.0,
+		Callable(),
+		_release_choices,
+		_lock_password
 	)
 	(progress["overlay"] as Node).queue_free()
 	if bool(result.get("ok", false)):
+		var lock_note: String = (
+			"\n\nThe scripts pack is locked, with a password to unlock it."
+			if _lock_password != ""
+			else "\n\nThe scripts pack is locked. No password was set, so no copy can be unlocked."
+		)
+		_lock_password = ""
 		_show_message(
 			"Split Exported",
 			(
-				"Created two files:\n%s\n%s"
+				"Created two files:\n%s\n%s%s%s"
 				% [
 					str(result.get("scripts", "")).get_file(),
 					str(result.get("video", "")).get_file(),
+					lock_note,
+					_release_summary(result),
 				]
 			)
 		)
+		_refresh_release_of_current_journey()
 	else:
 		_show_message("Export Failed", str(result.get("error", "Unknown error.")))
+
+
+# What an export's result says about the release it made, for the "exported" message. Blank for a
+# rendition, which has no revisions.
+func _release_summary(export_result: Dictionary) -> String:
+	var revision: int = int(export_result.get("revision", JourneyRelease.NO_REVISION))
+	if revision <= JourneyRelease.NO_REVISION:
+		return ""
+	if not bool(export_result.get("release_recorded", false)):
+		return (
+			"\n\nReleased as revision %d, but its release record could not be written to the journey's folder."
+			% revision
+		)
+	return (
+		"\n\nReleased as revision %d. Your next save in the builder starts revision %d."
+		% [revision, revision + 1]
+	)
+
+
+# After an export the open journey has a new release record; read its state again so the detail page
+# and the next export show it.
+func _refresh_release_of_current_journey() -> void:
+	if _current_journey.is_empty() or not _selected_rendition.is_empty():
+		return
+	_read_standing_from_disk(_current_journey)
+	_modal_author.text = _author_and_revision_line(_current_journey)
+
+
+# The catalogue's journey with this id, with its standing read fresh from disk, or {} when there is
+# none. What every import asks before it decides whether a journey may be replaced.
+func _installed_copy_of(journey_id: String) -> Dictionary:
+	var copy: Dictionary = JourneyPackage.find_id_collision(journey_id, _journeys)
+	if not copy.is_empty():
+		_read_standing_from_disk(copy)
+	return copy
+
+
+# Reads again, from the journey's folder, which revision a catalogue entry is and whose it is, and
+# writes them into the entry. The catalogue is scanned when the screen opens and after an install, but
+# an export in between changes both: a journey's first export is what makes it its author's own. Every
+# decision that could overwrite a journey reads this first, so it never acts on what was true earlier.
+func _read_standing_from_disk(journey: Dictionary) -> void:
+	var folder: String = str(journey.get("folder", ""))
+	if folder == "":
+		return
+	var journey_data: Dictionary = JourneyScanner._read_raw_json(folder)
+	if journey_data.is_empty():
+		return
+	journey["journey_id"] = str(journey_data.get("JourneyId", journey.get("journey_id", "")))
+	journey["release"] = JourneyRelease.state_of(folder, journey_data)
+	journey["origin"] = JourneyUpdate.origin_of(folder, journey_data)
+	journey["installed"] = JourneyUpdate.read_installed(folder)
+
+
+# The detail page's line under the title: the author, then which revision this copy is.
+func _author_and_revision_line(journey: Dictionary) -> String:
+	var line: String = tr("by ") + (journey.get("author", tr("Unknown")) as String)
+	var release: Dictionary = journey.get("release", {})
+	var revision_text: String = JourneyRelease.describe(
+		int(release.get("revision", JourneyRelease.NO_REVISION)), str(release.get("label", ""))
+	)
+	if revision_text == "":
+		return line
+	line += "  ·  " + revision_text
+	# Only the author's own copy has release records, so only it can be "not released yet".
+	if bool(release.get("has_releases", false)) and not bool(release.get("released", false)):
+		line += " (not released yet)"
+	return line
 
 
 # ── Themed modal overlays ────────────────────────────────────────────────────
@@ -1116,6 +1718,9 @@ func _make_modal_overlay(min_width: int = 480) -> Dictionary:
 	panel.add_child(body)
 
 	add_child(overlay)
+	# Counted so a multi-file import knows when one file's dialogs are done.
+	_open_modal_count += 1
+	overlay.tree_exited.connect(_on_modal_closed)
 	return {"overlay": overlay, "body": body}
 
 
@@ -1196,7 +1801,8 @@ func _build_import_button() -> void:
 
 func _on_import_pressed() -> void:
 	var dialog: FileDialog = FileDialog.new()
-	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	# Several files can be chosen at once: a split journey is two, and an update may come with them.
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILES
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
 	dialog.title = "Import Journey"
 	dialog.add_filter("*.fhj, *.zip", "Journey Package or Folder Zip")
@@ -1205,17 +1811,55 @@ func _on_import_pressed() -> void:
 	# still in circulation — the button that says IMPORT should take them.
 	dialog.add_filter("*.zip", "Journey Folder Zip (legacy)")
 	SettingsService.remember_browse_dir(dialog)
-	dialog.file_selected.connect(
-		func(path: String) -> void:
+	dialog.files_selected.connect(
+		func(paths: PackedStringArray) -> void:
 			dialog.queue_free()
-			if path.to_lower().ends_with(".zip"):
-				_open_journey_zip(path)
-			else:
-				_open_package(path)
+			_import_files(paths)
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	add_child(dialog)
 	dialog.popup_centered_ratio(0.6)
+
+
+# Imports the chosen files one after another, in the order they depend on each other
+# (JourneyPackage.import_order), whatever order they were picked in. Each file goes through the same
+# preview and questions as a file imported alone; the next starts when the last dialog of the one
+# before has closed.
+func _import_files(paths: PackedStringArray) -> void:
+	var files: Array = []
+	for path: String in paths:
+		var manifest: Dictionary = (
+			{} if path.to_lower().ends_with(".zip") else JourneyPackager.read_manifest(path)
+		)
+		files.append({"path": path, "manifest": manifest})
+	_import_queue.assign(JourneyPackage.import_order(files))
+	_import_next_in_queue()
+
+
+func _import_next_in_queue() -> void:
+	if _import_queue.is_empty():
+		return
+	var path: String = _import_queue.pop_front()
+	if path.to_lower().ends_with(".zip"):
+		_open_journey_zip(path)
+	else:
+		_open_package(path)
+	if not _import_queue.is_empty():
+		_import_next_when_dialogs_have_closed()
+
+
+# Waits until no import dialog or progress bar is open, then starts the next file. One dialog hands
+# over to the next within a frame, so "closed" means none open for two frames running.
+func _import_next_when_dialogs_have_closed() -> void:
+	var quiet_frames: int = 0
+	while quiet_frames < 2:
+		await get_tree().process_frame
+		quiet_frames = quiet_frames + 1 if _open_modal_count == 0 else 0
+	_import_next_in_queue()
+
+
+func _on_modal_closed() -> void:
+	_open_modal_count -= 1
 
 
 # A legacy journey zip: somebody's journey folder, zipped, from before .fhj packaging. Each journey.json
@@ -1317,9 +1961,7 @@ func _show_zip_import_preview(
 func _begin_zip_import(
 	zip_abs: String, journeys: Array, index: int, root: String, manifest: Dictionary
 ) -> void:
-	var collision: Dictionary = JourneyPackage.find_id_collision(
-		str(manifest.get("journey_id", "")), _journeys
-	)
+	var collision: Dictionary = _installed_copy_of(str(manifest.get("journey_id", "")))
 	if collision.is_empty():
 		_run_zip_install(
 			zip_abs,
@@ -1330,11 +1972,42 @@ func _begin_zip_import(
 			""
 		)
 		return
+	# The same protection a package import gives: a journey made on this computer is never replaced.
+	if str(collision.get("origin", "")) == JourneyUpdate.ORIGIN_MASTER:
+		_themed_modal(
+			"This Is Your Own Journey",
+			(
+				'"%s" was made on this computer, and an imported file never replaces your own copy of a journey.\n\nYou can add this one as a separate copy.'
+				% str(collision.get("title", ""))
+			),
+			[
+				{
+					"text": "KEEP BOTH",
+					"accent": UITheme.PURPLE_BRIGHT,
+					"on_press":
+					_run_zip_install.bind(
+						zip_abs,
+						journeys,
+						index,
+						root,
+						_unique_folder_name(str(manifest.get("name", "journey")) + " copy"),
+						JourneyData.new_journey_id()
+					)
+				},
+				{
+					"text": "CANCEL",
+					"accent": UITheme.PURPLE_MID,
+					"on_press": _zip_import_next.bind(zip_abs, journeys, index + 1)
+				},
+			]
+		)
+		return
+
 	_themed_modal(
 		"Already Installed",
 		(
-			'"%s" is already in your catalogue. Replace it, or add this one as a separate copy?'
-			% str(collision.get("title", ""))
+			'"%s" is already in your catalogue. Replace it, or add this one as a separate copy?%s'
+			% [str(collision.get("title", "")), _overwrite_caution(collision)]
 		),
 		[
 			{
@@ -1401,6 +2074,10 @@ func _open_package(fhj_abs: String) -> void:
 			why = "This package was made by a newer version of FHJ. Update to import it."
 		_show_message("Import Failed", why)
 		return
+	# An update holds only part of a journey, so it never goes down the install path.
+	if int(manifest.get("update_from", 0)) > 0:
+		_import_update(fhj_abs, manifest)
+		return
 	var pack: String = str(manifest.get("pack", "full"))
 	# A video pack (base OR rendition) carries no journey.json and always recombines via media-merge, so
 	# route it by pack BEFORE the rendition-type check — a rendition's video pack is also type:rendition.
@@ -1440,8 +2117,13 @@ func _show_import_preview(fhj_abs: String, manifest: Dictionary) -> void:
 			"\n\n⚠ Made for FHJ v%s or newer (you're on v%s). It may not open or play correctly."
 			% [need, UpdateService.current_version()]
 		)
+	body += _revision_lines_for_import(manifest)
 	if str(manifest.get("pack", "full")) == "scripts":
 		body += "\n\nℹ Scripts-only pack — after importing, add its companion video pack to play with video."
+	if str(manifest.get("pack", "full")) == JourneyPackager.MASTER_PACK:
+		body += "\n\nℹ Master backup — it restores the author's own editable journey, with its builder notes and release history."
+	if bool(manifest.get("sealed", false)):
+		body += "\n\n🔒 Locked for editing by its creator."
 
 	_themed_modal(
 		"Import Journey",
@@ -1457,31 +2139,86 @@ func _show_import_preview(fhj_abs: String, manifest: Dictionary) -> void:
 	)
 
 
+# What the import preview says about a package's revision: which one it is, the author's line on what
+# changed, and how it stands against the copy already installed. Blank for a package made before
+# revisions existed.
+func _revision_lines_for_import(manifest: Dictionary) -> String:
+	var revision: int = int(manifest.get("revision", JourneyRelease.NO_REVISION))
+	var label: String = str(manifest.get("revision_label", ""))
+	var incoming: Dictionary = {"revision": revision, "label": label}
+	var revision_text: String = JourneyRelease.describe(revision, label)
+	if revision_text == "":
+		return ""
+	var lines: String = "\n\nThis package: %s" % revision_text
+	var note: String = str(manifest.get("revision_note", ""))
+	if note != "":
+		lines += "\nWhat changed: %s" % note
+	var installed_copy: Dictionary = _installed_copy_of(str(manifest.get("journey_id", "")))
+	var comparison: String = JourneyRelease.import_comparison(
+		installed_copy.get("release", {}), incoming
+	)
+	if comparison != "":
+		lines += "\n" + comparison
+	if (
+		not installed_copy.is_empty()
+		and JourneyRelease.author_reset_applies(
+			_revision_being_replaced(installed_copy),
+			int(manifest.get("reset_revision", JourneyRelease.NO_REVISION))
+		)
+	):
+		lines += "\n⚠ Overwriting your copy resets your saved run and high scores: the author asked for that with this revision."
+	return lines
+
+
 # Resolves a JourneyId collision (or installs straight away when the id is new). Overwrite replaces the
 # existing journey's folder (keeping the id); Import as copy installs to a fresh folder with a new id;
 # Skip cancels.
 func _begin_import(fhj_abs: String, manifest: Dictionary) -> void:
-	var collision: Dictionary = JourneyPackage.find_id_collision(
-		str(manifest.get("journey_id", "")), _journeys
-	)
+	var collision: Dictionary = _installed_copy_of(str(manifest.get("journey_id", "")))
 	# A paid (scripts-only) pack is what a buyer receives — install it edit-locked.
 	var lock: bool = str(manifest.get("pack", "full")) == "scripts"
 	if collision.is_empty():
 		_run_install(fhj_abs, _unique_folder_name(str(manifest.get("name", "journey"))), "", lock)
 		return
 
+	# A journey made on this computer is never replaced from a package: the package may be a locked or
+	# older release of it, and the author's folder is the only copy of their work.
+	if str(collision.get("origin", "")) == JourneyUpdate.ORIGIN_MASTER:
+		_themed_modal(
+			"This Is Your Own Journey",
+			(
+				'"%s" was made on this computer, and a package never replaces your own copy of a journey.\n\nYou can import the package as a separate copy.'
+				% str(collision.get("title", ""))
+			),
+			[
+				{
+					"text": "IMPORT AS COPY",
+					"accent": UITheme.CYAN,
+					"on_press": _import_journey_as_copy.bind(fhj_abs, manifest)
+				},
+				{"text": "SKIP", "accent": UITheme.PURPLE_MID},
+			]
+		)
+		return
+
 	_themed_modal(
 		"Already Installed",
 		(
-			'A journey with this ID is already installed ("%s").\n\nOverwrite it, or import as a separate copy?'
-			% str(collision.get("title", ""))
+			'A journey with this ID is already installed ("%s").\n\nOverwrite it, or import as a separate copy?%s'
+			% [str(collision.get("title", "")), _overwrite_caution(collision)]
 		),
 		[
 			{
 				"text": "OVERWRITE",
 				"accent": UITheme.PURPLE_BRIGHT,
 				"on_press":
-				_run_install.bind(fhj_abs, str(collision.get("folder_name", "")), "", lock)
+				_run_install.bind(
+					fhj_abs,
+					str(collision.get("folder_name", "")),
+					"",
+					lock,
+					_revision_being_replaced(collision)
+				)
 			},
 			{
 				"text": "IMPORT AS COPY",
@@ -1505,7 +2242,16 @@ func _import_journey_as_copy(fhj_abs: String, manifest: Dictionary) -> void:
 	)
 
 
-func _run_install(fhj_abs: String, folder_name: String, new_id: String, lock: bool = false) -> void:
+# `replaced_revision` is the revision of the installed copy this install replaces, or NOT_A_REPLACE for
+# a journey that is new to the catalogue (a first import, or a copy). It decides what becomes of the
+# player's saved run and high scores.
+func _run_install(
+	fhj_abs: String,
+	folder_name: String,
+	new_id: String,
+	lock: bool = false,
+	replaced_revision: int = NOT_A_REPLACE
+) -> void:
 	var progress: Dictionary = _show_progress_overlay("Importing journey…")
 	var bar: ProgressBar = progress["bar"]
 	var result: Dictionary = await JourneyPackager.install(
@@ -1518,15 +2264,151 @@ func _run_install(fhj_abs: String, folder_name: String, new_id: String, lock: bo
 	)
 	(progress["overlay"] as Node).queue_free()
 	if bool(result.get("ok", false)):
-		# A run-save / scoreboard from a prior journey in this folder (an overwrite) references content
-		# that's now gone, so invalidate them — same write-barrier the builder applies on re-save.
-		JourneySaveService.delete_save(folder_name)
-		ScoreboardService.clear(folder_name)
+		var progress_note: String = _settle_progress_after_install(folder_name, replaced_revision)
 		_scan_journeys()
 		_sort_and_populate()
-		_show_message("Journey Imported", "Added to your catalogue.")
+		_show_message("Journey Imported", "Added to your catalogue." + progress_note)
 	else:
 		_show_message("Import Failed", str(result.get("error", "Unknown error.")))
+
+
+# What the "Already Installed" question adds when overwriting could lose something of the player's own.
+func _overwrite_caution(installed_journey: Dictionary) -> String:
+	if str(installed_journey.get("origin", "")) == JourneyUpdate.ORIGIN_UNKNOWN:
+		return "\n\n⚠ If you made this journey yourself, overwriting replaces your own work with the package's."
+	if bool((installed_journey.get("installed", {}) as Dictionary).get("Edited", false)):
+		return "\n\n⚠ You edited this copy in the builder. Overwriting loses those edits."
+	return ""
+
+
+# ── Update packages ───────────────────────────────────────────────────────────
+
+
+# Imports an update: finds the installed copy it applies to, shows what it will do, and applies it.
+func _import_update(fhj_abs: String, manifest: Dictionary) -> void:
+	# Whose each copy is may have changed since the catalogue was scanned (an export in between).
+	var journey_id: String = str(manifest.get("journey_id", ""))
+	for entry: Variant in _journeys:
+		if not (entry is Dictionary):
+			continue
+		var journey: Dictionary = entry
+		var installed_record: Dictionary = journey.get("installed", {})
+		if (
+			str(journey.get("journey_id", "")) == journey_id
+			or str(installed_record.get("JourneyId", "")) == journey_id
+		):
+			_read_standing_from_disk(journey)
+	var found: Dictionary = JourneyUpdate.find_target(_journeys, manifest)
+	if not bool(found["ok"]):
+		_show_message(
+			"Update Not Applied", JourneyUpdate.refusal_message(str(found["refused"]), manifest)
+		)
+		return
+	var target: Dictionary = found["journey"]
+	var release: Dictionary = target.get("release", {})
+	var body: String = (
+		"%s\nby %s\n\nAn update for the copy you have.\nYou have %s. This is %s."
+		% [
+			str(target.get("title", manifest.get("name", "Untitled"))),
+			str(manifest.get("author", "Unknown")),
+			JourneyRelease.describe(int(release.get("revision", 0)), str(release.get("label", ""))),
+			JourneyRelease.describe(
+				int(manifest.get("revision", 0)), str(manifest.get("revision_label", ""))
+			),
+		]
+	)
+	var note: String = str(manifest.get("revision_note", ""))
+	if note != "":
+		body += "\nWhat changed: %s" % note
+	var need: String = str(manifest.get("min_version", ""))
+	if need != "" and not UpdateService.app_meets(need):
+		body += (
+			"\n\n⚠ Made for FHJ v%s or newer (you're on v%s). It may not open or play correctly."
+			% [need, UpdateService.current_version()]
+		)
+	if JourneyRelease.author_reset_applies(
+		_revision_being_replaced(target),
+		int(manifest.get("reset_revision", JourneyRelease.NO_REVISION))
+	):
+		body += "\n\n⚠ The author resets saved runs and high scores with this revision."
+	_themed_modal(
+		"Update Journey",
+		body,
+		[
+			{
+				"text": "UPDATE",
+				"accent": UITheme.PURPLE_BRIGHT,
+				"on_press": _run_update_install.bind(fhj_abs, target)
+			},
+			{"text": "CANCEL", "accent": UITheme.PURPLE_MID},
+		]
+	)
+
+
+func _run_update_install(fhj_abs: String, target: Dictionary) -> void:
+	var folder_name: String = str(target.get("folder_name", ""))
+	var replaced_revision: int = _revision_being_replaced(target)
+	var progress: Dictionary = _show_progress_overlay("Updating journey…")
+	var bar: ProgressBar = progress["bar"]
+	var result: Dictionary = await JourneyPackager.install_update(
+		fhj_abs, folder_name, func(frac: float) -> void: bar.value = frac * 100.0
+	)
+	(progress["overlay"] as Node).queue_free()
+	if not bool(result.get("ok", false)):
+		_show_message("Update Failed", str(result.get("error", "Unknown error.")))
+		return
+	var progress_note: String = _settle_progress_after_install(folder_name, replaced_revision)
+	_scan_journeys()
+	_sort_and_populate()
+	var videos_missing: int = int(result.get("videos_missing", 0))
+	var video_note: String = (
+		(
+			"\n\n%d scene video file(s) changed with this revision. Import its video update to get them."
+			% videos_missing
+		)
+		if videos_missing > 0
+		else ""
+	)
+	_show_message("Journey Updated", "The update was applied." + video_note + progress_note)
+
+
+# The revision of an installed journey that is about to be replaced.
+func _revision_being_replaced(installed_journey: Dictionary) -> int:
+	var release: Dictionary = installed_journey.get("release", {})
+	return int(release.get("revision", JourneyRelease.NO_REVISION))
+
+
+# Keeps or clears the saved run and high scores stored under `folder_name` now that a journey has been
+# installed there, and returns the line that tells the player (blank when there was nothing to tell).
+# A replace keeps what still fits the new revision (JourneyRelease.progress_after_replace). Anything else
+# clears the folder name's progress: it could only belong to a journey that is no longer there.
+func _settle_progress_after_install(folder_name: String, replaced_revision: int) -> String:
+	if replaced_revision == NOT_A_REPLACE:
+		JourneySaveService.delete_save(folder_name)
+		ScoreboardService.clear(folder_name)
+		return ""
+	var had_save: bool = JourneySaveService.has_save(folder_name)
+	var had_scores: bool = ScoreboardService.has_runs(folder_name)
+	var installed: Dictionary = JourneyScanner._read_raw_json(
+		SettingsService.get_journeys_dir() + "/" + folder_name
+	)
+	var saved_node: String = (
+		str(JourneySaveService.read_save(folder_name).get("current_node", "")) if had_save else ""
+	)
+	var outcome: Dictionary = JourneyRelease.progress_after_replace(
+		replaced_revision,
+		JourneyRelease.revision_in(installed),
+		JourneyRelease.reset_revision_in(installed),
+		saved_node,
+		JourneyRelease.node_ids_in(installed)
+	)
+	if not bool(outcome["keep_save"]):
+		JourneySaveService.delete_save(folder_name)
+	if not bool(outcome["keep_scores"]):
+		ScoreboardService.clear(folder_name)
+	if not had_save and not had_scores:
+		return ""  # the player had no progress in this journey, so there is nothing to report
+	return "\n\n" + JourneyRelease.progress_message(str(outcome["reason"]))
 
 
 # A journeys-folder name that doesn't collide with an existing folder (appends " 2", " 3", … before
@@ -1628,7 +2510,22 @@ func _find_installed_rendition(journey_id: String) -> Dictionary:
 # match — the video belongs to the original id. Overwrite instead of copy if you want the video there.)
 func _import_video_pack(fhj_abs: String, manifest: Dictionary) -> void:
 	var id: String = str(manifest.get("journey_id", ""))
-	var target: Dictionary = JourneyPackage.find_id_collision(id, _journeys)
+	# An installed split copy of the journey comes first, even one imported as a copy (which has an id
+	# of its own): it is what a video pack is for.
+	var target: Dictionary = _split_copy_waiting_for_video(id)
+	if target.is_empty():
+		target = _installed_copy_of(id)
+		# The author's own journey has its video already. A pack of another revision would only add
+		# files nothing refers to, and those would then travel in the next export.
+		if str(target.get("origin", "")) == JourneyUpdate.ORIGIN_MASTER:
+			_show_message(
+				"This Is Your Own Journey",
+				(
+					'"%s" was made on this computer and has its own video. A video pack is only added to a copy installed from a scripts pack.'
+					% str(target.get("title", ""))
+				)
+			)
+			return
 	if target.is_empty():
 		# A rendition's own video pack matches its installed OVERLAY (its id lives under a base's renditions,
 		# not in _journeys). Give it a "title" for the merge dialogs, which are written for base journeys.
@@ -1653,6 +2550,26 @@ func _import_video_pack(fhj_abs: String, manifest: Dictionary) -> void:
 		)
 		return
 	_confirm_video_merge(fhj_abs, target)
+
+
+# The catalogue's copy of journey `journey_id` that was installed from a scripts pack and so lists the
+# scene videos it needs, or {} when there is none. Found by the id its installed record remembers, which
+# is the package's own even for a copy.
+func _split_copy_waiting_for_video(journey_id: String) -> Dictionary:
+	if journey_id == "":
+		return {}
+	for entry: Variant in _journeys:
+		if not (entry is Dictionary):
+			continue
+		var journey: Dictionary = entry
+		var installed_record: Dictionary = journey.get("installed", {})
+		if (
+			str(journey.get("origin", "")) == JourneyUpdate.ORIGIN_INSTALLED
+			and str(installed_record.get("JourneyId", "")) == journey_id
+			and not (installed_record.get("VideoFiles", []) as Array).is_empty()
+		):
+			return journey
+	return {}
 
 
 # True when `journey`'s folder is missing any of `provides` (rel paths) on disk — i.e. it's waiting for
@@ -1686,19 +2603,42 @@ func _confirm_video_merge(fhj_abs: String, target: Dictionary) -> void:
 func _run_video_merge(fhj_abs: String, target: Dictionary) -> void:
 	var progress: Dictionary = _show_progress_overlay("Adding video…")
 	var bar: ProgressBar = progress["bar"]
-	var result: Dictionary = await JourneyPackager.merge_media(
+	var result: Dictionary = await JourneyPackager.merge_video(
 		fhj_abs, str(target.get("folder", "")), func(frac: float) -> void: bar.value = frac * 100.0
 	)
 	(progress["overlay"] as Node).queue_free()
-	if bool(result.get("ok", false)):
-		# Additive (video only), so structure is unchanged — no save/scoreboard invalidation needed.
-		_scan_journeys()
-		_sort_and_populate()
+	if not bool(result.get("ok", false)):
+		_show_message("Import Failed", str(result.get("error", "Unknown error.")))
+		return
+	# Additive (video only), so structure is unchanged — no save/scoreboard invalidation needed.
+	_scan_journeys()
+	_sort_and_populate()
+	var title: String = str(target.get("title", ""))
+	if not bool(result.get("by_content", false)):
+		_show_message("Video Added", 'The video for "%s" is now installed.' % title)
+		return
+	var placed: int = int(result.get("placed", 0))
+	var lacking: int = int(result.get("lacking", 0))
+	if placed == 0 and lacking == 0:
+		_show_message("Already Complete", '"%s" already has its video.' % title)
+	elif placed == 0:
 		_show_message(
-			"Video Added", 'The video for "%s" is now installed.' % str(target.get("title", ""))
+			"No Video Added",
+			(
+				'This video pack has none of the %d video file(s) "%s" is missing. It may be for an older revision; get the video pack or video update for the revision you have.'
+				% [lacking, title]
+			)
+		)
+	elif lacking > 0:
+		_show_message(
+			"Video Added",
+			(
+				'%d video file(s) were added to "%s". %d are still missing: this revision changed them, so import its video update too.'
+				% [placed, title, lacking]
+			)
 		)
 	else:
-		_show_message("Import Failed", str(result.get("error", "Unknown error.")))
+		_show_message("Video Added", 'The video for "%s" is now installed.' % title)
 
 
 # ---------------------------------------------------------------------------
@@ -1709,6 +2649,8 @@ func _run_video_merge(fhj_abs: String, target: Dictionary) -> void:
 # Scanning + journey.json parsing lives in JourneyScanner (RefCounted helper).
 func _scan_journeys() -> void:
 	_journeys = JourneyScanner.scan_all(SettingsService.get_journeys_dir())
+	# Deferred: the first scan runs before this screen is ready to show a message.
+	_tell_of_broken_seals.call_deferred()
 
 
 # ---------------------------------------------------------------------------
@@ -1906,7 +2848,7 @@ func _populate_modal(journey: Dictionary) -> void:
 	_selected_rendition = {}
 	_dress_page()
 	_modal_title.text = journey.get("title", "Unknown")
-	_modal_author.text = tr("by ") + (journey.get("author", tr("Unknown")) as String)
+	_modal_author.text = _author_and_revision_line(journey)
 
 	var diff: String = journey.get("difficulty", "Unknown")
 	_modal_diff.text = "◆  " + diff.to_upper()
@@ -1929,7 +2871,7 @@ func _populate_modal(journey: Dictionary) -> void:
 		_details_col.add_child(tag_row)
 		_details_col.move_child(tag_row, _modal_diff.get_index() + 1)
 
-	_set_modal_desc(str(journey.get("description", "")))
+	_set_modal_desc(str(journey.get("description", "")), journey)
 
 	_set_modal_cover(str(journey.get("cover_path", "")))
 
@@ -2090,6 +3032,17 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 		)
 	outcome_lbl.add_theme_font_size_override("font_size", 11)
 	row.add_child(outcome_lbl)
+
+	# A run that began with a score carried over from the earlier journey does not compare with one
+	# that began at nothing.
+	if bool(run.get("continued", false)):
+		var continued_lbl: Label = Label.new()
+		continued_lbl.text = "CONTINUED"
+		continued_lbl.add_theme_color_override(
+			"font_color", _page_look.quiet_words(UITheme.TEXT_HINT)
+		)
+		continued_lbl.add_theme_font_size_override("font_size", 11)
+		row.add_child(continued_lbl)
 
 	if bool(run.get("assisted", false)):
 		var assisted_lbl: Label = Label.new()
@@ -2315,9 +3268,33 @@ func _set_modal_cover(cover_path: String) -> void:
 
 # Sets the detail-modal description, hiding the label when empty. Shared by the initial populate and the
 # VERSION swap (a rendition shows its own description, falling back to the base's).
-func _set_modal_desc(desc: String) -> void:
-	_modal_desc.text = desc
-	_modal_desc.visible = desc != ""
+# `journey` is the catalogue entry the page shows; its links to an earlier part and to sequels are listed
+# under the description.
+func _set_modal_desc(desc: String, journey: Dictionary = _current_journey) -> void:
+	var links: String = _sequel_lines(journey)
+	var text: String = desc
+	if links != "":
+		text = links if desc == "" else desc + "\n\n" + links
+	_modal_desc.text = text
+	_modal_desc.visible = text != ""
+
+
+# What a journey's page says about the journeys it belongs with: the one it continues (installed or
+# not), and each installed journey that continues it. Blank for a journey with neither.
+func _sequel_lines(journey: Dictionary) -> String:
+	var lines: PackedStringArray = PackedStringArray()
+	var link: Dictionary = journey.get("sequel_link", {})
+	if JourneySequel.has_link(link):
+		var earlier: Dictionary = JourneySequel.earlier_part(link, _journeys)
+		if earlier.is_empty():
+			lines.append("Continues: %s (not installed)" % str(link.get("name", "")))
+		else:
+			lines.append("Continues: %s" % str(earlier.get("title", link.get("name", ""))))
+	for sequel: Dictionary in JourneySequel.sequels_of(
+		str(journey.get("journey_id", "")), _journeys
+	):
+		lines.append("Sequel: %s" % str(sequel.get("title", "")))
+	return "\n".join(lines)
 
 
 # The soft edit-lock state of whatever's selected — the rendition when one's picked in VERSION, else the
@@ -2514,23 +3491,31 @@ func _on_resume_pressed() -> void:
 	)
 	GameState.LoadFromSave(play_journey, save_data)
 	CoinService.SetBalance(int(save_data.get("coins", 0)))
-	(
-		ScoreService
-		. LoadFromSave(
-			{
-				"score": save_data.get("score", 0),
-				"strokes": save_data.get("total_actions", 0),
-			}
-		)
-	)
+	# A save from before finished rounds were kept holds the totals only.
+	var totals_only: Dictionary = {
+		"score": save_data.get("score", 0),
+		"strokes": save_data.get("total_actions", 0),
+	}
+	var score_record: Variant = save_data.get("score_record")
+	ScoreService.LoadFromSave(score_record if score_record is Dictionary else totals_only)
 	# Inventory restoration — owned items only. Active effects are not
 	# carried (deliberate; see InventoryService.LoadFromSave). Old saves
 	# missing the field load as empty, which is the right pre-feature default.
+	# The journey's own items are loaded first, or the custom ones would be dropped as unknown.
+	InventoryService.LoadJourneyItems(play_journey.get("items", []))
 	InventoryService.LoadFromSave(save_data.get("inventory", []) as Array)
-	# Restore the round-names log so the end-screen breakdown is complete.
+	# A run that began as a continuation stays one after a checkpoint, for the scoreboard.
+	if bool(save_data.get("continued", false)):
+		GameState.set_meta("_continued_run", true)
+	# Restore the log of what was played and its round names, so the end screen lists the whole run.
+	# The names are numbered along the log, so a save from before the log was kept restores neither:
+	# its end screen lists the rounds played after the resume, each under its own name.
 	var names: PackedStringArray = PackedStringArray()
-	for n in save_data.get("round_names", []) as Array:
-		names.append(str(n))
+	var saved_log: Variant = save_data.get("play_log")
+	if saved_log is Array:
+		GameState.RestorePlayLog(saved_log)
+		for n in save_data.get("round_names", []) as Array:
+			names.append(str(n))
 	GameState.set_meta("_round_names", names)
 	# Restore the route trail so the end-screen route recap spans the whole
 	# run, not just the resumed half (old saves load as an empty trail).
@@ -2677,6 +3662,8 @@ func _rendition_resume_entry() -> String:
 # changes (base ↔ a rendition), so the button only shows when a Part-1 carryover actually continues into
 # the selected rendition.
 func _refresh_rend_resume_button() -> void:
+	_refresh_continue_button()
+	_refresh_convert_button()
 	var can_resume: bool = _rendition_resume_entry() != ""
 	if can_resume:
 		if _rend_resume_btn == null:
@@ -2691,6 +3678,265 @@ func _refresh_rend_resume_button() -> void:
 	elif _rend_resume_btn != null:
 		_rend_resume_btn.queue_free()
 		_rend_resume_btn = null
+
+
+# ── Converting a rendition into an ordinary journey ──────────────────────────
+# Renditions are being retired. One picked in VERSION can be turned into a sequel or into a journey
+# merged with its base (RenditionConverter). The base is never changed, and the rendition stays until the
+# player removes it.
+
+
+# Adds or removes the CONVERT button to match the VERSION selection: it is there for a rendition.
+func _refresh_convert_button() -> void:
+	if _convert_btn != null:
+		_convert_btn.queue_free()
+		_convert_btn = null
+	if _selected_rendition.is_empty():
+		return
+	_convert_btn = Button.new()
+	_convert_btn.text = "⇄  CONVERT"
+	_convert_btn.tooltip_text = "Renditions are being retired. Turn this one into an ordinary journey: a sequel, or a journey merged with its base. The base is not changed."
+	_style_page_button(_convert_btn, UITheme.CYAN, _page_look.accent)
+	_convert_btn.pressed.connect(_on_convert_pressed)
+	(_play_btn.get_parent() as HBoxContainer).add_child(_convert_btn)
+	UISound.mute_button(_convert_btn)
+
+
+# What the selected rendition would become, from the files as they are: RenditionConverter.fit's
+# result, or {} when the base or the rendition cannot be read.
+func _fit_of_the_selected_rendition() -> Dictionary:
+	var base: Dictionary = JourneyScanner._read_raw_json(str(_current_journey.get("folder", "")))
+	var rendition: Dictionary = JourneyScanner._read_raw_json(
+		str(_selected_rendition.get("folder", ""))
+	)
+	if base.is_empty() or rendition.is_empty():
+		return {}
+	return RenditionConverter.fit(base, rendition, _selected_chain().size() > 1)
+
+
+func _on_convert_pressed() -> void:
+	if _selected_rendition.is_empty():
+		return
+	var fitted: Dictionary = _fit_of_the_selected_rendition()
+	if fitted.is_empty():
+		_show_message("Can't Convert", "The base journey or the rendition could not be read.")
+		return
+	_themed_modal(
+		"Convert Rendition",
+		(
+			'Renditions are being retired. "%s" can be turned into an ordinary journey that plays without them.\n\n%s\n\nThe base journey is not changed, and the rendition stays until you remove it.'
+			% [str(_selected_rendition.get("name", "")), RenditionConverter.describe(fitted)]
+		),
+		[
+			{
+				"text": "CONVERT",
+				"accent": UITheme.CYAN,
+				"on_press": _run_conversion.bind(str(fitted["fit"]))
+			},
+			{"text": "CANCEL", "accent": UITheme.PURPLE_MID},
+		]
+	)
+
+
+func _run_conversion(expected_fit: String) -> void:
+	var rendition: Dictionary = _selected_rendition
+	var rendition_name: String = str(rendition.get("name", "rendition"))
+	# A sequel is named after the rendition; a merged journey after both.
+	var new_name: String = rendition_name
+	var base_name: String = str(_current_journey.get("title", ""))
+	if expected_fit != RenditionConverter.FIT_SEQUEL and not rendition_name.begins_with(base_name):
+		new_name = "%s %s" % [base_name, rendition_name]
+	var new_folder_name: String = _unique_folder_name(new_name)
+	var progress: Dictionary = _show_progress_overlay("Converting…")
+	var bar: ProgressBar = progress["bar"]
+	var result: Dictionary = await RenditionConverter.convert(
+		str(_current_journey.get("folder", "")),
+		_selected_chain(),
+		new_folder_name,
+		func(fraction: float) -> void: bar.value = fraction * 100.0
+	)
+	(progress["overlay"] as Node).queue_free()
+	if not bool(result.get("ok", false)):
+		_show_message("Conversion Failed", str(result.get("error", "Unknown error.")))
+		return
+	# A merged journey is the same play as base and rendition together, so it keeps those scores. A
+	# sequel is a different run and starts its own board.
+	var kept_scores: bool = false
+	if str(result["fit"]) == RenditionConverter.FIT_MERGED:
+		kept_scores = ScoreboardService.copy_board(_rendition_run_key(rendition), new_folder_name)
+	_offer_to_remove_the_converted(rendition, result, kept_scores)
+
+
+# The key a rendition's composed runs keep their save and scoreboard under.
+func _rendition_run_key(rendition: Dictionary) -> String:
+	return JourneyData.sanitize_folder_name(
+		(
+			str(_current_journey.get("folder_name", ""))
+			+ "__rend_"
+			+ str(rendition.get("folder_name", ""))
+		)
+	)
+
+
+func _offer_to_remove_the_converted(
+	rendition: Dictionary, result: Dictionary, kept_scores: bool
+) -> void:
+	var made: String = (
+		'"%s" is now in your catalogue as %s.%s'
+		% [
+			str(result.get("name", "")),
+			(
+				"a sequel"
+				if str(result["fit"]) == RenditionConverter.FIT_SEQUEL
+				else "a merged journey"
+			),
+			" It keeps the rendition's high scores." if kept_scores else "",
+		]
+	)
+	var dependents: Array = JourneyScanner.renditions_built_on(
+		_current_journey.get("renditions", []), str(rendition.get("folder", ""))
+	)
+	if not dependents.is_empty():
+		_rescan_keeping_the_open_journey()
+		_show_message(
+			"Converted",
+			(
+				"%s\n\nThe rendition can't be removed yet: %s built on it and would stop working.\n%s\n\nConvert those first, then delete this one."
+				% [made, _rendition_count_text(dependents), _rendition_name_list(dependents)]
+			)
+		)
+		return
+	_themed_modal(
+		"Converted",
+		(
+			'%s\n\nRemove the rendition "%s" now? Its saved run is discarded. The new journey and the base are kept.'
+			% [made, str(rendition.get("name", ""))]
+		),
+		[
+			{
+				"text": "REMOVE THE RENDITION",
+				"accent": UITheme.MAGENTA,
+				"on_press": _remove_the_converted.bind(rendition)
+			},
+			{
+				"text": "KEEP IT FOR NOW",
+				"accent": UITheme.PURPLE_MID,
+				"on_press": _rescan_keeping_the_open_journey
+			},
+		]
+	)
+
+
+# Removes the rendition that was converted: that one, whatever VERSION shows by now.
+func _remove_the_converted(rendition: Dictionary) -> void:
+	_selected_rendition = rendition
+	_do_delete_rendition()
+
+
+# Reads the catalogue again (a journey was just added) and keeps the open journey's page as it is.
+func _rescan_keeping_the_open_journey() -> void:
+	var open_id: String = str(_current_journey.get("journey_id", ""))
+	# By folder: a rendition from before ids existed has a blank one.
+	var selected_folder: String = str(_selected_rendition.get("folder", ""))
+	_scan_journeys()
+	_sort_and_populate()
+	for journey: Dictionary in _journeys:
+		if str(journey.get("journey_id", "")) != open_id:
+			continue
+		_current_journey = journey
+		# The selection is an entry of the old scan; find the same rendition in the new one.
+		for rendition: Dictionary in journey.get("renditions", []):
+			if selected_folder != "" and str(rendition.get("folder", "")) == selected_folder:
+				_selected_rendition = rendition
+		break
+
+
+# ── Continuing a sequel from the earlier journey ──────────────────────────────
+
+
+# The player's last finished run of the journey the open one continues, or {} when the open journey is
+# not a sequel, a rendition is selected, or there is no such run.
+func _finished_run_to_continue_from() -> Dictionary:
+	if _current_journey.is_empty() or not _selected_rendition.is_empty():
+		return {}
+	var link: Dictionary = _current_journey.get("sequel_link", {})
+	if not JourneySequel.has_link(link):
+		return {}
+	return JourneySaveService.read_carryover(str(link["id"]))
+
+
+# Adds or removes "▶ CONTINUE FROM <earlier journey>" beside PLAY, to match the journey shown.
+func _refresh_continue_button() -> void:
+	if _continue_btn != null:
+		_continue_btn.queue_free()
+		_continue_btn = null
+	if _finished_run_to_continue_from().is_empty():
+		return
+	var link: Dictionary = _current_journey.get("sequel_link", {})
+	var earlier: Dictionary = JourneySequel.earlier_part(link, _journeys)
+	_continue_btn = Button.new()
+	_continue_btn.text = (
+		"▶  CONTINUE FROM %s" % str(earlier.get("title", link.get("name", ""))).to_upper()
+	)
+	_continue_btn.tooltip_text = "Start this journey with what you finished the earlier one with. Your run is marked CONTINUED on the scoreboard."
+	_style_page_button(_continue_btn, UITheme.CYAN, _page_look.accent)
+	_continue_btn.pressed.connect(_on_continue_pressed)
+	var action_row: HBoxContainer = _play_btn.get_parent()
+	action_row.add_child(_continue_btn)
+	action_row.move_child(_continue_btn, _play_btn.get_index())
+	UISound.mute_button(_continue_btn)
+
+
+# Starts the open sequel at its START with what its author chose to carry over from the player's last
+# finished run of the earlier journey (JourneySequel.carried_start). The finished run is not used up:
+# it can be continued from again, and a fresh PLAY ignores it.
+func _on_continue_pressed() -> void:
+	if not _bypass_version_gate and not _app_supports_current():
+		_warn_version_then(_on_continue_pressed)
+		return
+	_bypass_version_gate = false
+	# A continued run is a new run, so it replaces a saved one. Ask first, as PLAY does.
+	var folder_name: String = _current_journey.get("folder_name", "")
+	if JourneySaveService.has_save(folder_name):
+		var dialog: ConfirmationDialog = ConfirmationDialog.new()
+		dialog.title = "Start a New Run?"
+		dialog.dialog_text = (
+			tr(
+				'You have a saved run for "%s". Continuing from the earlier journey starts a new run and permanently deletes that save.\n\nUse the Resume button instead to go on where you left off.'
+			)
+			% str(_current_journey.get("title", "this journey"))
+		)
+		dialog.ok_button_text = "DELETE SAVE & CONTINUE"
+		dialog.cancel_button_text = "CANCEL"
+		dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
+		dialog.confirmed.connect(_start_continued_run)
+		dialog.canceled.connect(func() -> void: dialog.queue_free())
+		add_child(dialog)
+		dialog.popup_centered()
+		return
+	_start_continued_run()
+
+
+# Starts the sequel exactly as PLAY does, and hands GameLoop what to give the run before its first node
+# loads ("_carried_start"). A start, not a resume: the START node is entered as on any fresh run, and
+# the score, items and effects begin clean before the carried ones are added.
+func _start_continued_run() -> void:
+	var finished_run: Dictionary = _finished_run_to_continue_from()
+	JourneySaveService.delete_save(_current_journey.get("folder_name", ""))
+	var play_journey: Dictionary = JourneyScanner.parse_graph(
+		_current_journey.get("folder", ""), _current_journey.get("folder_name", "")
+	)
+	if not finished_run.is_empty():
+		GameState.set_meta(
+			"_carried_start",
+			JourneySequel.carried_start(
+				finished_run, _current_journey.get("sequel_link", {}), play_journey
+			)
+		)
+		GameState.set_meta("_continued_run", true)
+	GameState.StartJourney(play_journey)
+	UISound.start_journey()
+	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")
 
 
 # Feature #5: start the selected rendition seeded with the base's Part-1 carryover, jumping straight to the
@@ -2717,7 +3963,13 @@ func _on_rend_resume_pressed() -> void:
 	ScoreService.LoadFromSave(
 		{"score": carry.get("score", 0), "strokes": carry.get("total_actions", 0)}
 	)
+	# The composed journey's own items are loaded first, or the custom ones would be dropped as unknown.
+	InventoryService.LoadJourneyItems(play_journey.get("items", []))
 	InventoryService.LoadFromSave(carry.get("inventory", []) as Array)
+	# Part 2 lists its own rounds and route: without this the end screen would number its rounds along
+	# whatever names and trail the last run in this session left behind.
+	GameState.set_meta("_round_names", PackedStringArray())
+	GameState.set_meta("_route_trail", [])
 	GameState.set_meta("_resuming", true)  # handshake: GameLoop keeps the seeded state instead of Reset()
 	UISound.start_journey()
 	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")

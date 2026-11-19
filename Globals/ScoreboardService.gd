@@ -168,6 +168,20 @@ func clear(journey_folder_name: String) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
+# Gives the journey `to_folder_name` the whole board of `from_folder_name`: its runs, with their dates,
+# and the places discovered. Used when a journey is made out of another one's content and should keep the
+# scores earned on it. A board already at `to_folder_name` is replaced; nothing happens when there is
+# none to copy. Returns true when a board was copied.
+func copy_board(from_folder_name: String, to_folder_name: String) -> bool:
+	if to_folder_name.is_empty():
+		return false
+	var board: Dictionary = _read_file(from_folder_name)
+	if board.is_empty():
+		return false
+	_write_file(to_folder_name, board.duplicate(true))
+	return true
+
+
 # True when the journey has at least one recorded run.
 func has_runs(journey_folder_name: String) -> bool:
 	return not read_runs(journey_folder_name).is_empty()

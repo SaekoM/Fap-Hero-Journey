@@ -203,6 +203,51 @@ func test_try_hardlink_shares_data() -> void:
 		assert_bool(MediaPoolService.try_hardlink(src, dst)).is_false()
 
 
+# Windows' mklink reads a forward slash as the start of an option, so it must be handed backslashes.
+func test_the_link_command_gets_backslashes() -> void:
+	(
+		assert_str(MediaPoolService.windows_path_for_the_link_command("G:/journeys/a b/video.mp4"))
+		. is_equal("G:\\journeys\\a b\\video.mp4")
+	)
+
+
+# A link really is made where the platform can make one: the same folder is always the same volume.
+func test_try_hardlink_links_on_windows() -> void:
+	if OS.get_name() != "Windows":
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR + "/content"))
+	var src := TEST_DIR + "/content/m_linked_src.txt"
+	var f := FileAccess.open(src, FileAccess.WRITE)
+	f.store_string("pooled-bytes")
+	f.close()
+	var dst := TEST_DIR + "/content/m_linked_dst.txt"
+	# Left over only if an earlier run stopped half way: a link is never made over an existing file.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(dst))
+
+	assert_bool(MediaPoolService.try_hardlink(src, dst)).is_true()
+
+	# One file under two names: what is written through one name is read through the other.
+	var through_the_link := FileAccess.open(dst, FileAccess.READ_WRITE)
+	through_the_link.store_string("CHANGED")
+	through_the_link.close()
+	assert_str(FileAccess.get_file_as_string(src)).is_equal("CHANGEDbytes")
+
+
+# A path the command line would misread is refused, so the caller copies the file.
+func test_try_hardlink_refuses_a_path_the_command_line_would_misread() -> void:
+	if OS.get_name() != "Windows":
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR + "/content"))
+	var src := TEST_DIR + "/content/m_plain_src.txt"
+	var f := FileAccess.open(src, FileAccess.WRITE)
+	f.store_string("pooled-bytes")
+	f.close()
+	var dst := TEST_DIR + "/content/m_this&that.txt"
+
+	assert_bool(MediaPoolService.try_hardlink(src, dst)).is_false()
+	assert_bool(FileAccess.file_exists(dst)).is_false()
+
+
 # ── The transcode gate ───────────────────────────────────────────────────────
 #
 # transcode_reason is the pure half of classify_transcode: given what a probe found and what this build

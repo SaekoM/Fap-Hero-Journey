@@ -434,6 +434,14 @@ func _build_journey_info_panel() -> void:
 			"finish", "AFTERCARE", "🏁", show_journey_info_panel, _build_finish_section
 		)
 	)
+	# A rendition is laid over its base and continues nothing of its own.
+	if not _owner._rendition_mode:
+		side_vbox.add_child(_side_section_separator())
+		side_vbox.add_child(
+			_make_collapsible_group(
+				"sequel", "CONTINUES FROM", "⏭", show_journey_info_panel, _build_sequel_section
+			)
+		)
 	_perf_mark("toggles + auto-advance + aftercare")
 
 	# The journey's libraries, in the order an author fills them: the things it hands out, the music
@@ -984,6 +992,173 @@ const _ITEM_AXIS_NOTES: Dictionary = {
 # AFTERCARE — the "I came" button, which ends the run early from a round into an aftercare sequence
 # (off-graph) before the end screen. There is no on/off switch: a round offers the button when it links
 # its own aftercare (the rose handle on its right side) or when a DEFAULT aftercare is picked here.
+# CONTINUES FROM: makes this journey a sequel. The author picks the earlier journey from the ones
+# installed here, and ticks what a player's finished run of it brings along (JourneySequel).
+func _build_sequel_section(box: VBoxContainer) -> void:
+	var hint: Label = Label.new()
+	hint.text = (
+		"Make this journey a sequel. A player who finished the earlier journey can start this one with "
+		+ "what you tick below carried over. Anything left unticked starts at this journey's own values. "
+		+ "It still plays on its own, and from its START either way."
+	)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+	hint.add_theme_font_size_override("font_size", 11)
+	box.add_child(hint)
+
+	if not _owner._sequel_candidates_read:
+		_owner._sequel_candidates = JourneySequel.list_candidates(
+			SettingsService.get_journeys_dir()
+		)
+		_owner._sequel_candidates_read = true
+	var link: Dictionary = _owner._journey_sequel_link
+
+	box.add_child(
+		_side_field_label(
+			"EARLIER JOURNEY",
+			"A locked journey (🔒) can't be continued: its author asked for it not to be built on."
+		)
+	)
+	var picker: OptionButton = OptionButton.new()
+	picker.add_item("None — this journey stands alone")
+	var offered: Array = [JourneySequel.no_link()]  # by item index: the link each item stands for
+	for candidate: Dictionary in _owner._sequel_candidates:
+		var verdict: Dictionary = JourneySequel.can_continue_from(candidate, _owner._journey_id)
+		var refused: String = str(verdict["refused"])
+		if not bool(verdict["ok"]) and refused != JourneySequel.REFUSED_LOCKED:
+			continue  # itself, a rendition, or a journey with no id: never offered
+		var locked: bool = refused == JourneySequel.REFUSED_LOCKED
+		picker.add_item(("🔒 " if locked else "") + str(candidate["name"]))
+		picker.set_item_disabled(picker.item_count - 1, locked)
+		(
+			offered
+			. append(
+				{
+					"id": str(candidate["journey_id"]),
+					"name": str(candidate["name"]),
+					"carry_over": link.get("carry_over", []),
+				}
+			)
+		)
+	var selected: int = 0
+	for index: int in offered.size():
+		if JourneySequel.has_link(link) and str(offered[index]["id"]) == str(link["id"]):
+			selected = index
+	# The earlier journey is linked but not installed here: keep the link, and say so.
+	if JourneySequel.has_link(link) and selected == 0:
+		picker.add_item("%s (not installed)" % str(link.get("name", "")))
+		offered.append(link)
+		selected = offered.size() - 1
+	picker.selected = selected
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_option_button(picker)
+	picker.item_selected.connect(
+		func(index: int) -> void:
+			var chosen: Dictionary = (offered[index] as Dictionary).duplicate(true)
+			# The ticks are the author's as they stand now, not as they were when the panel was built.
+			# A journey linked for the first time starts with everything carried over.
+			var current: Dictionary = _owner._journey_sequel_link
+			if not JourneySequel.has_link(chosen):
+				chosen = JourneySequel.no_link()
+			elif JourneySequel.has_link(current):
+				chosen["carry_over"] = (current.get("carry_over", []) as Array).duplicate()
+			else:
+				chosen["carry_over"] = JourneySequel.CARRY_KINDS.duplicate()
+			_owner._journey_sequel_link = chosen
+			show_journey_info_panel()
+	)
+	box.add_child(picker)
+
+	if not JourneySequel.has_link(link):
+		return
+	_add_copy_from_earlier_button(box, link)
+	box.add_child(
+		_side_field_label("CARRIES OVER", "What a finished run of the earlier journey brings.")
+	)
+	var kind_labels: Dictionary = {
+		JourneySequel.CARRY_COINS: "COINS",
+		JourneySequel.CARRY_SCORE: "SCORE",
+		JourneySequel.CARRY_ITEMS: "ITEMS — the ones this journey also has",
+		JourneySequel.CARRY_FLAGS: "FLAGS — the ones this journey declares",
+		JourneySequel.CARRY_COUNTERS: "COUNTERS — the ones this journey declares",
+	}
+	for kind: String in JourneySequel.CARRY_KINDS:
+		var carried: CheckBox = CheckBox.new()
+		carried.text = str(kind_labels[kind])
+		carried.button_pressed = JourneySequel.carries(link, kind)
+		carried.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+		carried.toggled.connect(
+			func(on: bool) -> void:
+				_owner._journey_sequel_link = JourneySequel.with_kind(
+					_owner._journey_sequel_link, kind, on
+				)
+		)
+		box.add_child(carried)
+
+
+# The button that copies the earlier journey's flags, counters and custom items into this one. A flag or
+# counter is carried over only when this journey declares it, and a custom item only when this journey
+# has the very same item, so without the copy little of a finished run would arrive. Nothing this
+# journey already has is replaced.
+func _add_copy_from_earlier_button(box: VBoxContainer, link: Dictionary) -> void:
+	var earlier: Dictionary = {}
+	for candidate: Dictionary in _owner._sequel_candidates:
+		if str(candidate["journey_id"]) == str(link["id"]):
+			earlier = candidate
+	var copy_btn: Button = UITheme.make_icon_btn(
+		"⧉ COPY ITS FLAGS, COUNTERS, ITEMS", false, UITheme.CYAN
+	)
+	copy_btn.tooltip_text = "Adds the earlier journey's flags, counters and custom items (with their pictures) to this journey. What this journey already has is left as it is."
+	copy_btn.disabled = (
+		earlier.is_empty() or not bool(JourneySequel.can_continue_from(earlier, "")["ok"])
+	)
+	var result: Label = _side_field_label(
+		(
+			"The earlier journey isn't installed here, so there is nothing to copy."
+			if earlier.is_empty()
+			else ""
+		)
+	)
+	copy_btn.pressed.connect(
+		func() -> void:
+			var declared: Dictionary = JourneySequel.declarations_of(earlier)
+			var before: int = (
+				_owner._journey_flags.size()
+				+ _owner._journey_counters.size()
+				+ _owner._journey_items.size()
+			)
+			_owner._journey_flags = JourneyData.merge_by_id(
+				_owner._journey_flags, declared["flags"], "name"
+			)
+			_owner._journey_counters = JourneyData.merge_by_id(
+				_owner._journey_counters, declared["counters"], "name"
+			)
+			_owner._journey_items = JourneyData.merge_by_id(
+				_owner._journey_items, declared["items"]
+			)
+			var added: int = (
+				_owner._journey_flags.size()
+				+ _owner._journey_counters.size()
+				+ _owner._journey_items.size()
+				- before
+			)
+			_owner._sequel_copy_note = (
+				"Copied %d flag(s), counter(s) and item(s)." % added
+				if added > 0
+				else "Nothing to copy: this journey already has them all."
+			)
+			show_journey_info_panel()
+	)
+	box.add_child(copy_btn)
+	if _owner._sequel_copy_note != "":
+		result.text = _owner._sequel_copy_note
+		_owner._sequel_copy_note = ""
+	if result.text != "":
+		box.add_child(result)
+	else:
+		result.free()  # never shown, so it is not left behind outside the tree
+
+
 func _build_finish_section(box: VBoxContainer) -> void:
 	var hint: Label = Label.new()
 	hint.text = (

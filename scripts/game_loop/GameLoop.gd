@@ -302,6 +302,9 @@ const INTEREST_PCT: float = 0.25  # "Interest" boon pays this fraction of the co
 # Empty = no card (normal/boss rounds).
 var _reveal_effects: Array = []
 var _resumed_from_save: bool = false  # true until the first item loads after a resume
+# True for a run that began with state carried over from the journey this one continues. Kept in the
+# checkpoint save and written to the scoreboard: its score does not compare with a run from nothing.
+var _continued_run: bool = false
 const REVEAL_HOLD_SECS: float = 2.6
 # Pool-round "ENCOUNTER!" card hold — punchier than the effect reveal (a mystery
 # beat, not a modifier to read).
@@ -514,6 +517,14 @@ func _ready() -> void:
 	# A run resumed from a checkpoint save should skip that checkpoint's banner and go straight
 	# on — the player already chose to stop there once. Consumed by the first _load_current_item.
 	_resumed_from_save = is_resuming
+	# A sequel continued from the earlier journey: what the run is given before its first node loads,
+	# and the mark it carries on the scoreboard. Read once and cleared, like "_resuming".
+	var carried_start: Dictionary = GameState.get_meta("_carried_start", {})
+	if GameState.has_meta("_carried_start"):
+		GameState.remove_meta("_carried_start")
+	_continued_run = bool(GameState.get_meta("_continued_run", false))
+	if GameState.has_meta("_continued_run"):
+		GameState.remove_meta("_continued_run")
 	if is_resuming:
 		GameState.remove_meta("_resuming")
 	else:
@@ -527,6 +538,7 @@ func _ready() -> void:
 		# Route trail (node ids in visit order) — drives the end-screen route
 		# recap. Same meta pattern; restored from the save record on resume.
 		GameState.set_meta("_route_trail", [])
+		_give_the_run_its_carried_start(carried_start)
 	# Apply test-play seeds after the run-state reset above (so they survive it),
 	# before any node loads — a Conditional fork at the start node then sees them.
 	if _test_mode:
@@ -3975,7 +3987,32 @@ func _leave_for_the_end_screen() -> void:
 # items, flags, and counters. Skipped for a rendition run (that IS Part 2; its folder_name is namespaced
 # `…__rend_…`) and when the base has no id to key by. The payload mirrors _write_journey_save's run-state
 # snapshot plus `reached_node`, the ending finished on, which the resume path matches to a rendition anchor.
+# Gives a run that continues from the earlier journey what its author chose to carry over
+# (JourneySequel.carried_start): coins, score, flags, counters and items. Called after the run's state has
+# been reset and before its first node loads, so a fork at the start already sees them. The carried score
+# is added as a bonus, not as a round, so the end screen's round-by-round list is the sequel's own.
+func _give_the_run_its_carried_start(carried_start: Dictionary) -> void:
+	if carried_start.is_empty():
+		return
+	if carried_start.has("coins"):
+		CoinService.SetBalance(int(carried_start["coins"]))
+	if int(carried_start.get("score", 0)) > 0:
+		ScoreService.AddBonusScore(int(carried_start["score"]))
+	var flags: Array = carried_start.get("flags", [])
+	if not flags.is_empty():
+		GameState.SeedFlags(flags)
+	var counters: Dictionary = carried_start.get("counters", {})
+	if not counters.is_empty():
+		GameState.SeedCounters(counters)
+	for owned: Variant in carried_start.get("inventory", []):
+		if owned is Dictionary:
+			InventoryService.AddItem(str((owned as Dictionary).get("id", "")))
+
+
 func _capture_completion_carryover() -> void:
+	# A test play from the builder is not a finished run a sequel could continue from.
+	if _test_mode:
+		return
 	var journey: Dictionary = GameState.Journey
 	var base_id: String = str(journey.get("journey_id", ""))
 	if base_id == "":
@@ -4029,6 +4066,7 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 				"rounds_done": reached,
 				"rounds_total": total,
 				"assisted": GameState.MiniGameAssisted,
+				"continued": _continued_run,
 			}
 		)
 	)
@@ -4109,6 +4147,11 @@ func _write_journey_save() -> bool:
 		"inventory": InventoryService.CaptureSaveData(),
 		"round_names": GameState.get_meta("_round_names", PackedStringArray()) as PackedStringArray,
 		"route_trail": GameState.get_meta("_route_trail", []),
+		# Every finished round and the log of what was played, so the end screen of the resumed run
+		# lists the whole run with each round's own numbers.
+		"score_record": score_data,
+		"play_log": GameState.CapturePlayLog(),
+		"continued": _continued_run,
 	}
 	# GameState owns the graph-native position fields (current_node,
 	# rounds_entered, flags, discovered) — merge them in under their own names so

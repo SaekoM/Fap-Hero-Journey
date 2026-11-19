@@ -145,8 +145,90 @@
   number, and an arc fills as its number opens. Games made before this version keep the lock they had, and an older
   FHJ shows Rings as a Safe.
 
+### ◆ Sharing
+
+- **Journeys have revisions.** FHJ now counts the releases of a journey. A new journey is revision 1, exporting
+  releases the current revision, and your first save in the builder after an export starts the next one. **⬆ EXPORT**
+  begins by showing the revision you are releasing and asks for two optional things: a **label** players see in
+  place of the number ("1.2", "Halloween update") and one line on **what changed**.
+- **The import preview says which revision a file is.** It shows the author's label, or "revision 3", and their
+  line on what changed. When you already have the journey it adds *You have 1.1. This is 1.3.*, and warns you when
+  the file is older than your copy. A journey's page shows its revision beside the author's name; your own
+  journeys add *(not released yet)* once you have saved since the last export.
+- **Updating a journey keeps your progress.** Importing a newer file over your copy used to clear your saved run
+  and your high scores every time. Your high scores are now kept, and your saved run is kept when the place it
+  stood at is still in the journey. An author whose scoring changed can tick **Reset players' saved runs and
+  high scores with this revision** when exporting; the import preview warns you before that happens. Files made
+  before this version still clear both.
+- **Update files.** Once a journey has been exported self-contained, **⬆ EXPORT** offers **UPDATE ONLY**: a small
+  `.fhj` holding the new journey and only the files that changed. You pick the oldest revision it should work for;
+  players on that revision or any later one import it with **⬇ IMPORT** like any other file. An update is refused,
+  with the reason, when the copy is too old, already up to date, was edited in the builder, or isn't installed.
+  A failed or interrupted update leaves the installed journey as it was. An FHJ older than 0.9.4 refuses update
+  files outright.
+- **A journey can continue another.** **JOURNEY INFO → ⏭ CONTINUES FROM** makes a journey a sequel: pick the
+  earlier journey and tick what a finished run of it brings along (coins, score, items, flags, counters). A
+  sequel is a journey of its own, plays without the earlier one installed, and each one's page names the other. A
+  locked journey can't be continued.
+- **▶ CONTINUE FROM.** Once you have finished the earlier journey, its sequel's page offers **▶ CONTINUE FROM**
+  beside **▶ PLAY**. It starts the sequel at its START with what its author chose to carry over. A flag or counter
+  arrives when the sequel declares one of the same name, a built-in item always, a custom item when the sequel has
+  the same one. Your finished run is not used up, and **▶ PLAY** still starts fresh. A continued run is marked
+  **CONTINUED** on the scoreboard.
+- **⧉ COPY ITS FLAGS, COUNTERS, ITEMS** in **⏭ CONTINUES FROM** adds the earlier journey's flags, counters and
+  custom items to a sequel, so they can be carried over.
+- **Updates for split releases.** **UPDATE ONLY: SPLIT** writes a paid scripts update and, when scene video or the
+  cover changed, a free video update. Scene video still can't go into the paid file.
+- **A video pack no longer has to match the scripts pack's revision.** Videos are matched to the journey by their
+  contents, not their file names, so a video pack from an earlier revision fills a newer one, and FHJ says how many
+  videos are still missing when some changed. A video pack is never added to a journey you made on this computer.
+- **Import several files at once.** **⬇ IMPORT** takes any number of files and orders them itself: the journey or
+  scripts pack, then updates from oldest to newest, then video.
+- **Your own journeys can't be overwritten by a package.** Importing a file of a journey you made on this computer
+  now offers **IMPORT AS COPY** only. For a journey last saved before 0.9.4 FHJ can't tell whose it is, so it still
+  offers OVERWRITE, with a warning. Overwriting a copy you edited in the builder warns you too.
+- **Exporting a journey you installed and then edited asks whose it is.** **AN UPDATE TO THE ORIGINAL** is for its
+  author: it keeps its identity and moves to its next revision. **MY OWN JOURNEY** makes it a new journey with an
+  identity of its own, starting at revision 1.
+- FHJ keeps a record of each release in a `releases` folder inside your journey's folder. It is never exported.
+  Journeys and files from before this version have no revision and work as before.
+- **Renditions can be converted into ordinary journeys.** Renditions are being retired in a later version. Pick
+  one in **VERSION** and click **⇄ CONVERT**: a rendition that only carries on from the base's endings becomes a
+  **sequel** you continue into with **▶ CONTINUE FROM**; any other becomes a **merged journey**, the base and
+  the rendition as one standalone journey, which keeps the rendition's high scores. The base is not changed, and
+  FHJ offers to remove the rendition afterwards.
+- **One release screen.** **⬆ EXPORT** on a journey now opens a single screen in place of the chain of dialogs:
+  the revision's label and note, the format, the lock and its password, what a split sells, and the update file.
+  **RELEASE ▸** asks for a folder and writes every file of the release into it under plain names, such as
+  `My Journey r2.fhj` and `My Journey r1 to r2 (update).fhj`. The full files and the update are written together.
+- **The screen remembers.** Your choices for a journey are kept for its next release, the lock password included
+  (as a scrambled check, never the password), so every release unlocks with the same password.
+- **A list of what will happen, before it happens.** The release screen shows every file it will write with its
+  size, how many files changed since the last release, any file the journey names that is missing, that the paid
+  half of a split holds no scene video, and a warning when the revision was already released.
+- **Builder notes stay with you.** Canvas comments and group frames are no longer put into the files you release,
+  unless you tick **Keep builder notes**. Your own journey keeps them.
+- **Master backup.** **EXPORT MASTER BACKUP…** on the release screen writes one unlocked file with everything in
+  the journey's folder, builder notes and release history included. Importing it on another computer gives you
+  your own editable journey there. Keep it private.
+- **A locked journey is now sealed.** The lock used to be one line in a text file that anyone could delete. A
+  locked export now stores the journey's structure sealed: it can't be opened or edited as text, and a sealed
+  file that was altered is refused, with a message to import the journey again. Scripts and video stay ordinary
+  files. FHJ is open source, so this deters editing and is not copy protection.
+- **An author's password for a locked export.** When you lock an export you may set a password. Anyone who knows
+  it presses the locked EDIT button, types it, and their copy becomes an ordinary editable journey. Leave it
+  empty and nobody can unlock a copy; your own copy stays editable as always.
+- The scripts pack of a split export is sealed too, and an update is locked whenever a release it updates was. A
+  locked package needs FHJ 0.9.4 or newer; an older version refuses to import it. A journey locked by an older
+  version keeps working as it did.
+
 ### ◆ Fixes
 
+- **Saving a journey with pooled video no longer copies every video again on Windows.** FHJ meant to reuse the
+  video already in the journey's folder by linking it, which takes no time and no extra disk space, but on
+  Windows the link was always refused and the file was copied instead. Saves in the builder, installing an
+  update and converting a rendition now link video as intended. Nothing was ever lost; it only took longer
+  and, for a moment, more room.
 - **The fade between nodes no longer jumps ahead on a slow frame.** The cover between nodes and the clip's
   picture and sound now move together, a step at a time. A stutter as the next clip starts used to throw the
   cover part of the way open at once; it now only holds it back for a moment.
@@ -159,6 +241,23 @@
 - **A character who changes place on a storyboard line no longer shows their old picture in the new place.**
   They now leave the old place with their exit, then appear in the new one with the new expression and its
   entrance.
+- **A split export no longer leaves out the map's backdrop pictures.** They were missing from both the scripts
+  pack and the video pack, so a journey installed from a split showed its map without them. They now travel in
+  the scripts pack with the rest of your art. A single-file export was never affected. If you have shared a
+  split of a journey with map backdrops, export it again.
+- **RESUME no longer loses the journey's own items.** A run resumed from a checkpoint or The Safe Word kept its
+  built-in items and dropped every custom one you owned.
+- **The end screen of a resumed run lists the whole run.** It used to list only the rounds played after the
+  resume, under the names of the rounds from before it, with the first row showing the whole earlier total. Each
+  round now has its own name and numbers, forks and mini-games from before the save are listed, and the round
+  count and time cover the whole run. A fork that checks the last round's score right after a resume reads that
+  round's score and no longer the run's total. A save made before this version lists the rounds played after
+  the resume.
+- A run saved by The Safe Word in the middle of a round no longer keeps the points scored in that round as well
+  as letting you replay it.
+- A round you skipped with Bail Out no longer shows the next round's numbers on the end screen, pushing every
+  later round's numbers up a row.
+- An item effect still running when you left a journey no longer carries into a run you resume next.
 
 ## v0.9.3
 

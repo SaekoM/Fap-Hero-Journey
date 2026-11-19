@@ -13,6 +13,13 @@ extends RefCounted
 # (an older app can't be trusted to read it), so the field is the format's own version gate — distinct
 # from a journey's MinVersion, which gates the CONTENT against the app.
 const PACKAGE_FORMAT: int = 1
+# An update package holds only part of a journey's files. It is stamped with a format an FHJ from before
+# updates refuses, so that build never installs it as a whole journey with most of its media missing.
+const UPDATE_PACKAGE_FORMAT: int = 2
+# A locked package holds its journey data sealed (JourneySeal). It carries the same format, so an FHJ
+# from before the sealed lock refuses it and never installs a journey it cannot read.
+const SEALED_PACKAGE_FORMAT: int = 2
+const NEWEST_READABLE_FORMAT: int = UPDATE_PACKAGE_FORMAT
 
 # Per-asset role → which pack half it belongs in. "scene" (the round footage) and "cover" ride the
 # FREE pack — the community's "video is free" norm, plus a cover a buyer must see before purchase.
@@ -29,6 +36,9 @@ const ROLE_VIBE: String = "vibe"
 const ROLE_IMAGE: String = "image"
 const ROLE_AUDIO: String = "audio"
 const ROLE_COVER: String = "cover"
+
+# Where a map backdrop layer's file is kept, relative to the journey folder.
+const MAP_BACKDROP_FOLDER: String = "media/"
 
 # ── Slot id ──────────────────────────────────────────────────────────────────
 
@@ -99,6 +109,11 @@ static func build_manifest(
 		"SupportLinks": [],
 		"CreatedWith": str(journey_data.get("CreatedWith", "")),
 		"MinVersion": str(journey_data.get("MinVersion", "")),
+		# Which release of the journey this is (JourneyRelease). 0 in a package made before revisions.
+		"Revision": JourneyRelease.revision_in(journey_data),
+		"RevisionLabel": str(journey_data.get(JourneyRelease.LABEL_KEY, "")),
+		"RevisionNote": str(journey_data.get(JourneyRelease.NOTE_KEY, "")),
+		"ResetRevision": JourneyRelease.reset_revision_in(journey_data),
 		"Counts": node_counts(journey_data),
 		"Cover": cover_rel,
 		"Assets": assets,
@@ -116,7 +131,7 @@ static func parse_manifest(raw: Dictionary) -> Dictionary:
 	var fmt: int = int(raw.get("PackageFormat", 0))
 	if fmt <= 0:
 		return {"ok": false, "error": "not_a_package"}
-	if fmt > PACKAGE_FORMAT:
+	if fmt > NEWEST_READABLE_FORMAT:
 		return {"ok": false, "error": "newer_format", "format": fmt}
 	return {
 		"ok": true,
@@ -132,6 +147,16 @@ static func parse_manifest(raw: Dictionary) -> Dictionary:
 		"support_links": raw.get("SupportLinks", []),
 		"created_with": str(raw.get("CreatedWith", "")),
 		"min_version": str(raw.get("MinVersion", "")),
+		"revision": JourneyRelease.revision_in(raw),
+		"revision_label": str(raw.get("RevisionLabel", "")),
+		"revision_note": str(raw.get("RevisionNote", "")),
+		"reset_revision": JourneyRelease.reset_revision_in(raw),
+		# An update package: the oldest revision it can be applied to (0 for a whole journey).
+		"update_from": maxi(0, int(raw.get("UpdateFrom", 0))),
+		# A locked package: its journey data is sealed, and so is the copy it installs.
+		"sealed": bool(raw.get("Sealed", false)),
+		# Every file of this revision, [{Name, Size, Hash}]. Absent from a package made before updates.
+		"files": raw.get("Files", []),
 		"counts": raw.get("Counts", {}),
 		"cover": str(raw.get("Cover", "")),
 		"assets": raw.get("Assets", []),
@@ -231,6 +256,19 @@ static func enumerate_assets(journey_data: Dictionary, cover_rel: String = "") -
 	var journey_bgm: Variant = journey_data.get("Bgm", [])
 	for track: Variant in journey_bgm if journey_bgm is Array else [journey_bgm]:
 		_note(roles, str(track), ROLE_AUDIO)
+
+	# The map's backdrop layers. A layer stores its file's bare name; the file itself is in media/, which is
+	# where JourneyScanner._parse_map_backdrops looks for it.
+	for layer: Variant in journey_data.get("MapBackdrops", []):
+		if layer is Dictionary:
+			var file_name: String = str((layer as Dictionary).get("Image", ""))
+			if file_name != "":
+				_note(roles, MAP_BACKDROP_FOLDER + file_name, ROLE_IMAGE)
+
+	# A rendition's art for a base item that has none.
+	for item_image: Variant in journey_data.get("ItemImages", []):
+		if item_image is Dictionary:
+			_note(roles, str((item_image as Dictionary).get("Path", "")), ROLE_IMAGE)
 
 	# Rendition overlay media lives OUTSIDE the Nodes block: overlay fork-choice card images on anchor
 	# edges (author art → paid), and slot-fill media routed by the slot's field exactly like a round's own
@@ -344,6 +382,64 @@ static func paid_pack_is_clean(assets: Array) -> bool:
 		if str(a.get("role", "")) == ROLE_SCENE and str(a.get("pack", "")) != "free":
 			return false
 	return true
+
+
+# ── Import order ───────────────────────────────────────────────────────────────
+
+# The order several files chosen together are imported in. Each needs the ones before it:
+# a journey first, then a rendition laid over it, then updates from the oldest revision to the newest,
+# then video packs, which fill whatever revision the journey has by then.
+const IMPORT_RANK_JOURNEY: int = 0
+const IMPORT_RANK_RENDITION: int = 1
+const IMPORT_RANK_UPDATE: int = 2
+const IMPORT_RANK_VIDEO: int = 3
+
+
+# Where one file comes in that order. `manifest` is parse_manifest's result, or {} for a file with none
+# (a legacy zip, or a file that could not be read: it goes first, so its error is the first thing seen).
+static func import_rank(manifest: Dictionary) -> int:
+	if not bool(manifest.get("ok", false)):
+		return IMPORT_RANK_JOURNEY
+	if str(manifest.get("pack", "full")) == "video":
+		return IMPORT_RANK_VIDEO
+	if int(manifest.get("update_from", 0)) > 0:
+		return IMPORT_RANK_UPDATE
+	if str(manifest.get("type", "journey")) == "rendition":
+		return IMPORT_RANK_RENDITION
+	return IMPORT_RANK_JOURNEY
+
+
+# Sorts files chosen together into the order they have to be imported in. `files` is
+# [{path, manifest}]; returns the paths. Files of one rank go by revision, and otherwise keep the order
+# they were given in.
+static func import_order(files: Array) -> Array:
+	var keyed: Array = []
+	for index: int in files.size():
+		var file: Dictionary = files[index]
+		var manifest: Dictionary = file.get("manifest", {})
+		(
+			keyed
+			. append(
+				{
+					"path": str(file.get("path", "")),
+					"rank": import_rank(manifest),
+					"revision": int(manifest.get("revision", 0)),
+					"given": index,
+				}
+			)
+		)
+	keyed.sort_custom(
+		func(first: Dictionary, second: Dictionary) -> bool:
+			if first["rank"] != second["rank"]:
+				return first["rank"] < second["rank"]
+			if first["revision"] != second["revision"]:
+				return first["revision"] < second["revision"]
+			return first["given"] < second["given"]
+	)
+	var paths: Array = []
+	for entry: Dictionary in keyed:
+		paths.append(entry["path"])
+	return paths
 
 
 # ── Import dedupe ──────────────────────────────────────────────────────────────

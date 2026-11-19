@@ -29,6 +29,7 @@ const EXTRA_AXIS_SUFFIXES: Array[String] = ["_L1", "_L2", "_R0", "_R1", "_R2"]
 # one in-memory tree→graph migration per journey, which is negligible.
 static func scan_all(journeys_dir: String) -> Array:
 	var result: Array = []
+	folders_with_a_broken_seal = []
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(journeys_dir)):
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(journeys_dir))
 		return result
@@ -43,8 +44,11 @@ static func scan_all(journeys_dir: String) -> Array:
 	while entry != "":
 		if dir.current_is_dir() and not entry.begins_with("."):
 			var folder_path: String = journeys_dir + "/" + entry
-			var raw: Dictionary = _read_raw_json(folder_path)
-			if not raw.is_empty():
+			var read: Dictionary = JourneySeal.read_file(folder_path + "/journey.json")
+			var raw: Dictionary = read["data"]
+			if bool(read["broken"]):
+				folders_with_a_broken_seal.append(entry)
+			elif not raw.is_empty():
 				if JourneyRendition.is_rendition(raw):
 					renditions.append(_rendition_summary(raw, folder_path, entry))
 				else:
@@ -86,19 +90,17 @@ static func scan_family(
 
 # Reads a folder's journey.json into its raw dict (or {} when missing/malformed). Used to peek at Type
 # before deciding whether to parse a full journey or collect a rendition summary.
+#
+# Every read of an installed journey's data comes through here, and so through JourneySeal: a locked
+# journey's file is sealed, and comes back as its data marked "Locked" and "Sealed". A sealed file that
+# was altered comes back as {}, like any file that cannot be read.
 static func _read_raw_json(folder_path: String) -> Dictionary:
-	var json_path: String = folder_path + "/journey.json"
-	if not FileAccess.file_exists(json_path):
-		return {}
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if file == null:
-		return {}
-	var parser: JSON = JSON.new()
-	var err: int = parser.parse(file.get_as_text())
-	file.close()
-	if err != OK or not (parser.data is Dictionary):
-		return {}
-	return parser.data
+	return JourneySeal.read_file(folder_path + "/journey.json")["data"]
+
+
+# The folders (by name) in the last scan_all whose sealed journey data was altered or damaged. They are
+# not in the catalogue; the catalogue tells the player to import them again.
+static var folders_with_a_broken_seal: Array = []
 
 
 # The lightweight catalogue entry for a rendition (it's not a playable card on its own — it's listed
@@ -117,6 +119,8 @@ static func _rendition_summary(
 		"parent_min_version": str(data.get("ParentMinVersion", "")),
 		# Soft edit-lock: true on a rendition installed from a paid pack (see the journey summary above).
 		"locked": bool(data.get("Locked", false)),
+		# A locked journey whose author set a password can be unlocked with it (JourneySeal).
+		"unlockable": JourneySeal.has_password(data),
 		"cover_path": find_cover_image(folder_path),  # its own media/cover.* if the author set one, else ""
 	}
 
@@ -324,18 +328,9 @@ static func compose_play_journey(
 # Parses one journey folder's journey.json into the catalogue model.
 # Returns {} if the file is missing or malformed.
 static func parse_journey(path: String, folder: String) -> Dictionary:
-	var json_path: String = path + "/journey.json"
-	if not FileAccess.file_exists(json_path):
+	var data: Dictionary = _read_raw_json(path)
+	if data.is_empty():
 		return {}
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if file == null:
-		return {}
-	var parser: JSON = JSON.new()
-	var err: int = parser.parse(file.get_as_text())
-	file.close()
-	if err != OK:
-		return {}
-	var data: Dictionary = parser.data
 
 	var journey: Dictionary = {
 		"folder": path,
@@ -374,6 +369,13 @@ static func parse_journey(path: String, folder: String) -> Dictionary:
 		# Version stamps (absent on pre-0.6.0 journeys → blank, which always passes the gate).
 		"min_version": str(data.get("MinVersion", "")),
 		"created_with": str(data.get("CreatedWith", "")),
+		# Which revision this copy is, and whether it has been released (JourneyRelease.state_of).
+		"release": JourneyRelease.state_of(path, data),
+		# Whether this folder was installed from a package or made here, and an installed copy's record.
+		"origin": JourneyUpdate.origin_of(path, data),
+		"installed": JourneyUpdate.read_installed(path),
+		# The journey this one continues, and what it accepts from a finished run of it (JourneySequel).
+		"sequel_link": JourneySequel.parse_link(data),
 		# The journey's declared counters: bounds, starting value and whether the player sees each
 		# one. A journey written before the registry migrates from its ShownCounters list.
 		"counters": JourneyData.counter_defs_from_disk(data),
@@ -383,6 +385,8 @@ static func parse_journey(path: String, folder: String) -> Dictionary:
 		# Soft edit-lock: true on a journey installed from a paid pack, so the buyer can't open it in the
 		# builder. A courtesy lock (journey.json is plaintext) — see JourneySelect._on_edit_pressed.
 		"locked": bool(data.get("Locked", false)),
+		# A locked journey whose author set a password can be unlocked with it (JourneySeal).
+		"unlockable": JourneySeal.has_password(data),
 		# Redirect overlay (skip/converge/end), composed onto the graph in parse_graph.
 		"redirects": data.get("Redirects", {}),
 		"rounds": [],
@@ -394,7 +398,7 @@ static func parse_journey(path: String, folder: String) -> Dictionary:
 		"total_actions": 0,
 		"total_length_ms": 0,
 		"total_rounds": 0,
-		"modified_time": FileAccess.get_modified_time(json_path),
+		"modified_time": FileAccess.get_modified_time(path + "/journey.json"),
 	}
 
 	var raw_shops: Array = data.get("Shops", [])
@@ -553,18 +557,9 @@ static func parse_journey(path: String, folder: String) -> Dictionary:
 # graph cutover wires them over to this. No path resolution duplication — the new-format
 # branch resolves via JourneyGraph.resolve_paths, the legacy branch inherits parse_journey's.
 static func parse_graph(path: String, folder: String) -> Dictionary:
-	var json_path: String = path + "/journey.json"
-	if not FileAccess.file_exists(json_path):
+	var data: Dictionary = _read_raw_json(path)
+	if data.is_empty():
 		return {}
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if file == null:
-		return {}
-	var parser: JSON = JSON.new()
-	var err: int = parser.parse(file.get_as_text())
-	file.close()
-	if err != OK:
-		return {}
-	var data: Dictionary = parser.data
 	if JourneyGraph.is_graph_json(data):
 		# New graph format: read the graph + journey meta straight from journey.json.
 		var graph: Dictionary = JourneyGraph.from_json(data)
@@ -789,12 +784,21 @@ static func _graph_meta(data: Dictionary, path: String, folder: String) -> Dicti
 		# Version stamps (absent on pre-0.6.0 journeys → blank, which always passes the gate).
 		"min_version": str(data.get("MinVersion", "")),
 		"created_with": str(data.get("CreatedWith", "")),
+		# Which revision this copy is, and whether it has been released (JourneyRelease.state_of).
+		"release": JourneyRelease.state_of(path, data),
+		# Whether this folder was installed from a package or made here, and an installed copy's record.
+		"origin": JourneyUpdate.origin_of(path, data),
+		"installed": JourneyUpdate.read_installed(path),
+		# The journey this one continues, and what it accepts from a finished run of it (JourneySequel).
+		"sequel_link": JourneySequel.parse_link(data),
 		# Stable journey id. Blank for journeys written before ids existed; the builder mints one
 		# on the next save. Carried here so a re-save preserves it rather than re-minting.
 		"journey_id": str(data.get("JourneyId", "")),
 		# Soft edit-lock: true on a journey installed from a paid pack, so the buyer can't open it in the
 		# builder. A courtesy lock (journey.json is plaintext) — see JourneySelect._on_edit_pressed.
 		"locked": bool(data.get("Locked", false)),
+		# A locked journey whose author set a password can be unlocked with it (JourneySeal).
+		"unlockable": JourneySeal.has_password(data),
 		# The journey's declared counters — bounds, starting values, and which ones the player sees
 		# (HUD pop + inventory list). The runtime reads this off GameState.Journey to clamp every
 		# counter write; an undeclared counter stays unbounded and hidden, gating only.

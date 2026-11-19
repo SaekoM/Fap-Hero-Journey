@@ -980,6 +980,35 @@ public partial class GameState : Node
         });
     }
 
+    // The play log for a save record, so a resumed run's end screen lists the whole run and not only
+    // what was played after the resume. A round's entry is saved without its "data" (the whole round
+    // definition): nothing reads it back, and it would bloat the save.
+    public Array CapturePlayLog()
+    {
+        var saved = new Array();
+        foreach (var entry in _playLog)
+        {
+            var copy = entry.Duplicate();
+            copy.Remove("data");
+            saved.Add(copy);
+        }
+        return saved;
+    }
+
+    // Puts back a play log captured by CapturePlayLog. Called after LoadFromSave, which clears the log.
+    public void RestorePlayLog(Array savedLog)
+    {
+        _playLog.Clear();
+        foreach (var entry in savedLog)
+        {
+            if (entry.VariantType != Variant.Type.Dictionary)
+                continue;
+            var logged = entry.AsGodotDictionary();
+            if (logged.ContainsKey("type") && logged["type"].AsString() != "")
+                _playLog.Add(logged);
+        }
+    }
+
     // Full chronological log of fork choices, rounds and mini-games played (for the end screen).
     public Array GetPlayLog()
     {

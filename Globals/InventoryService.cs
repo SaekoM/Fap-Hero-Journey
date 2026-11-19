@@ -490,12 +490,21 @@ public partial class InventoryService : Node
     public Array CaptureSaveData() => GetItems();
 
     // Restores an inventory list from a save record. Each entry is looked up
-    // fresh in _registry by ID so registry edits made since the save (item
-    // removed, price changed, description rewritten) take effect on resume.
-    // Saved IDs that no longer exist in the registry are silently dropped.
+    // fresh by ID, among the built-in items and the journey's own, so edits made
+    // since the save (item removed, price changed, description rewritten) take
+    // effect on resume. Saved IDs that no longer exist are silently dropped.
+    //
+    // The journey's own items must be loaded first (LoadJourneyItems), or every
+    // custom item the player owned is dropped as unknown.
+    //
+    // Effects still running from an earlier run are cleared: the resumed run
+    // starts with a clean modifier slate, as the save promises.
     public void LoadFromSave(Array savedItems)
     {
         _items.Clear();
+        _active.Clear();
+        _bossEffects.Clear();
+        _paused = false;
         foreach (var entry in savedItems)
         {
             if (entry.VariantType != Variant.Type.Dictionary)
@@ -504,12 +513,14 @@ public partial class InventoryService : Node
             string id = saved.ContainsKey("id") ? saved["id"].AsString() : "";
             if (id == "")
                 continue;
-            if (_registry.ContainsKey(id))
-                _items.Add(_registry[id].AsGodotDictionary());
-            // else: item id no longer in registry — silently drop. Common
+            var current = GetItemData(id);
+            if (current.Count > 0)
+                _items.Add(current);
+            // else: no item has this id any more — silently drop. Common
             // after a content update that removes or renames an item.
         }
         EmitSignal(SignalName.InventoryChanged);
+        EmitSignal(SignalName.ActiveEffectsChanged);
     }
 
     // Removes the item at slotIndex and starts its effect timer immediately.
