@@ -5,8 +5,8 @@ extends VBoxContainer
 # gives and a real button to try its button feel on. A custom style's palette may be four colours of the author's own. The same picker sets a journey's style
 # and a place's look.
 #
-# Where the thing being styled can go without a style of its own (a place takes the journey's, a rendition its
-# parent's), the first choice is that, named by `inherit_label`, and it stores {}. A base journey has no such choice:
+# Where the thing being styled can go without a style of its own (a place takes the journey's), the first
+# choice is that, named by `inherit_label`, and it stores {}. A journey has no such choice:
 # there, the app's own stores {}, so a journey that never picks a style saves exactly as it did before styles.
 
 signal changed(style: Dictionary)
@@ -67,7 +67,7 @@ const TRY_PANEL_MARGIN: int = 10
 # How tall the sample is, at least. Set before setup().
 var sample_height: float = SAMPLE_HEIGHT
 # Whether the style being picked may carry files of its own: a typeface, a panel picture, sounds
-# (StyleFilesPicker). True for a journey's or a rendition's style; a place has a look only. Set before setup().
+# (StyleFilesPicker). True for a journey's style; a place has a look only. Set before setup().
 var offers_files: bool = false
 
 var _stored: Dictionary = {}

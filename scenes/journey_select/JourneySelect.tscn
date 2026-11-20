@@ -85,7 +85,7 @@ layout_mode = 2
 layout_mode = 2
 clip_contents = true
 expand_mode = 1
-stretch_mode = 5
+stretch_mode = 6
 
 [node name="DetailsColumn" type="VBoxContainer" parent="DetailModal/ModalPanel/ModalLayout" unique_id=54859932]
 layout_mode = 2

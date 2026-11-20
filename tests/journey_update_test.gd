@@ -439,6 +439,16 @@ func _read_journey_json(folder_abs: String) -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(folder_abs.path_join("journey.json")))
 
 
+# Records `revision` as released in one pack, as an export would.
+func _release_as(folder_abs: String, revision: int, pack: String, files: Array) -> void:
+	var journey := {"JourneyId": "j_demo"}
+	JourneyRelease.stamp_release(journey, revision, "", "")
+	JourneyRelease.write_record(
+		folder_abs,
+		JourneyRelease.build_record(journey, "", [{"Pack": pack, "Locked": false, "Files": files}])
+	)
+
+
 # An edited copy must never go out under a revision that is already out.
 func test_a_claimed_copy_moves_past_every_revision_it_could_be_out_under() -> void:
 	assert_int(JourneyUpdate.revision_after_claim(1, 1, 1)).is_equal(2)
@@ -524,41 +534,7 @@ func test_a_folder_from_before_revisions_could_be_anyones() -> void:
 	)
 
 
-# ── Which earlier releases an update can start from ──────────────────────────
-
-
-func _release_as(folder_abs: String, revision: int, pack: String, files: Array) -> void:
-	var journey := {"JourneyId": "j_demo"}
-	JourneyRelease.stamp_release(journey, revision, "", "")
-	JourneyRelease.write_record(
-		folder_abs,
-		JourneyRelease.build_record(journey, "", [{"Pack": pack, "Locked": false, "Files": files}])
-	)
-
-
-func test_an_update_can_start_from_earlier_releases_of_the_same_kind_only() -> void:
-	var folder_abs: String = _folder("released_three_times")
-	_release_as(folder_abs, 1, "full", [])
-	_release_as(folder_abs, 2, "scripts", [])
-	_release_as(folder_abs, 3, "full", [])
-	assert_array(JourneyRelease.revisions_released_as(folder_abs, "full", 3)).contains_exactly([1])
-	assert_array(JourneyRelease.revisions_released_as(folder_abs, "full", 4)).contains_exactly(
-		[1, 3]
-	)
-	assert_array(JourneyRelease.revisions_released_as(folder_abs, "full", 1)).is_empty()
-
-
-func test_the_file_lists_of_the_supported_revisions_are_gathered() -> void:
-	var folder_abs: String = _folder("listings")
-	_release_as(folder_abs, 1, "full", [_file("a.png", 5, "h_a")])
-	_release_as(folder_abs, 2, "full", [_file("b.png", 6, "h_b")])
-	_release_as(folder_abs, 3, "full", [_file("c.png", 7, "h_c")])
-	var listings: Array = JourneyRelease.listings_between(folder_abs, 2, 3, "full")
-	assert_int(listings.size()).is_equal(2)
-	assert_str(str(((listings[0] as Array)[0] as Dictionary)["Name"])).is_equal("b.png")
-	# Starting from a revision that was never released that way cannot be planned.
-	assert_array(JourneyRelease.listings_between(folder_abs, 4, 5, "full")).is_empty()
-	assert_array(JourneyRelease.listings_between(folder_abs, 1, 3, "scripts")).is_empty()
+# ── In a package's manifest ──────────────────────────────────────────────────
 
 
 func test_a_manifest_carries_what_an_update_needs() -> void:

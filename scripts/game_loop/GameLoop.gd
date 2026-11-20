@@ -40,6 +40,7 @@ const TRANSITION_HOLD_TIME: float = 0.30
 # the clip ends, and a skip that lands inside it ends the round.
 const CLIP_FADE_TIME: float = NodeTransition.CLIP_FADE_SECS
 const END_SCREEN_SCENE: String = "res://scenes/end_screen/EndScreen.tscn"
+const GAME_LOOP_SCENE: String = "res://scenes/game_loop/GameLoop.tscn"
 # Process frames the transition keeps the black up after the video reports a texture — see
 # _await_video_ready for why the texture alone isn't proof of a presented frame.
 const VIDEO_READY_SETTLE_FRAMES: int = 4
@@ -145,15 +146,18 @@ var _inventory_panel: Control = null
 # What the HUD bar, the sounds, the beat bar and the map were last styled for (a hash of the style in effect), so
 # they are restyled only when play crosses into a part of the journey with a different style.
 var _shared_display_styled_for: int = 0
-# The stored style in effect at the node the journey is on: its place's look where it has one, else its part's.
+# The stored style in effect at the node the journey is on: its place's look where it has one, else the journey's.
 # The cover between nodes closes in the style of the node being left and opens in the style of the one arrived at.
 var _style_at_this_node: Dictionary = {}
-# The data of the node that style was worked out from ({} for a round, which is in its part's style), kept so the
+# The data of the node that style was worked out from ({} for a round, which is in the journey's style), kept so the
 # style can be worked out again if the player turns JOURNEY STYLES on or off while the node is still up.
 var _node_data_at_this_node: Dictionary = {}
 # The cover between nodes and the clip's picture and sound under it: the one thing that moves any of the three.
 var _node_transition: NodeTransition = null
 var _leaving_for_the_end_screen: bool = false
+# This run is a sequel gone straight into from the journey before it, and arrived under that journey's closed
+# cover: it opens the cover over its first node (TransitionStyle.NEXT_PART_COVER_META).
+var _arrived_under_a_cover: bool = false
 var _map_layer: CanvasLayer = null
 var _hud_map_btn: Button = null
 
@@ -421,9 +425,6 @@ var _beat_bar: Control = null
 # return journey is the catalogue-model dict the builder reloads on the way back.
 var _test_mode: bool = false
 var _test_return_journey: Dictionary = {}
-# Set when the test play came from a RENDITION editor: {rendition_parent, rendition_over,
-# edit_rendition} — the builder's own handoff, so exiting lands back in that rendition, not the base.
-var _test_return_rendition: Dictionary = {}
 # Seeds applied before the first node loads in a test play, so Conditional /
 # Sacrifice forks can be exercised from a chosen starting point.
 var _test_seed_score: int = 0
@@ -442,9 +443,17 @@ func _ready() -> void:
 	_node_transition = NodeTransition.new()
 	add_child(_node_transition)
 	_node_transition.set_up(_transition, _video)
+	# Shut from the first frame, so nothing shows between the journey left and this one's first node.
+	_arrived_under_a_cover = GameState.has_meta(TransitionStyle.NEXT_PART_COVER_META)
+	if _arrived_under_a_cover:
+		GameState.remove_meta(TransitionStyle.NEXT_PART_COVER_META)
+		_node_transition.dress(StyleInEffect.for_screen(StyleInEffect.in_effect()))
+		_node_transition.shut_now()
+		# Shut, it stops clicks reaching the HUD under it, as a closing cover does; open() lets them through.
+		_transition.mouse_filter = Control.MOUSE_FILTER_STOP
 	TransitionStyle.warm_up(_transition.get_parent())
-	StyleInEffect.arrive_at("")  # a new run: no node played yet, so the journey's own style
-	# Everything built below is styled for that; it is only restyled if a later node's part differs.
+	# Everything built below is styled for the journey's style; it is only restyled if the player turns
+	# journey styles on or off.
 	_shared_display_styled_for = StyleInEffect.in_effect().hash()
 	_use_journey_sounds()
 	_apply_layout()
@@ -492,7 +501,6 @@ func _ready() -> void:
 	_test_mode = bool(GameState.get_meta("_test_mode", false))
 	if _test_mode:
 		_test_return_journey = GameState.get_meta("_test_return_journey", {})
-		_test_return_rendition = GameState.get_meta("_test_return_rendition", {})
 		_test_seed_score = int(GameState.get_meta("_test_seed_score", 0))
 		_test_seed_coins = int(GameState.get_meta("_test_seed_coins", 0))
 		_test_seed_flags = GameState.get_meta("_test_seed_flags", [])
@@ -500,8 +508,6 @@ func _ready() -> void:
 		_test_seed_counters = GameState.get_meta("_test_seed_counters", {})
 		GameState.remove_meta("_test_mode")
 		GameState.remove_meta("_test_return_journey")
-		if GameState.has_meta("_test_return_rendition"):
-			GameState.remove_meta("_test_return_rendition")
 		GameState.remove_meta("_test_seed_score")
 		GameState.remove_meta("_test_seed_coins")
 		GameState.remove_meta("_test_seed_flags")
@@ -559,7 +565,10 @@ func _ready() -> void:
 	# every other stroker, in test mode, or when already connected.
 	await _handy_journey_sync_gate()
 	await _autoblow_journey_check()
+	_awaiting_new_clip = false  # only a clip the first node loads counts as new (see _transition_swap)
 	_load_current_item()
+	if _arrived_under_a_cover:
+		_open_the_cover_over_the_first_node()
 	_show_hud()
 	if _test_mode:
 		_show_test_banner()
@@ -733,8 +742,7 @@ func _load_current_item() -> void:
 	# transition's swap callback, with black fully covering the screen.
 	_hud_held_for_transition = false
 	_record_trail_node()
-	_take_the_style_of_this_nodes_part()
-	# A round is in its part's style. A node with a screen of its own says so as it opens (_styled_for).
+	# A round is in the journey's style. A node with a screen of its own says so as it opens (_styled_for).
 	_style_at_this_node = StyleInEffect.in_effect()
 	_node_data_at_this_node = {}
 	# Cleared on the FIRST item after a resume (whatever its type), so it only ever affects the
@@ -1692,7 +1700,7 @@ func _show_checkpoint_gate() -> void:
 	var backdrop: JourneyImage = SettingBackdrop.attach(modal, modal.get_child(0), data)
 	var vbox: VBoxContainer = parts["vbox"]
 	vbox.add_theme_constant_override("separation", 18)
-	# The style of the checkpoint's place, else of the part being played.
+	# The style of the checkpoint's place, else the journey's.
 	var style: JourneyStyle = StyleInEffect.for_screen(_styled_for(data))
 	CheckpointStyle.dress_card(vbox.get_parent() as Control, parts["title"], style)
 
@@ -1777,7 +1785,7 @@ func _style_finish_button(button: Button, on_the_hud_bar: bool) -> void:
 		HudStyle.style_card_button(button, UITheme.AFTERCARE_EDGE, look)
 
 
-# The stored style of the node with `node_data`, for its screen to draw in: its place's look, else its part's.
+# The stored style of the node with `node_data`, for its screen to draw in: its place's look, else the journey's.
 # Remembered as the style at this node, which is what the cover between nodes is coloured by.
 func _styled_for(node_data: Dictionary) -> Dictionary:
 	_node_data_at_this_node = node_data
@@ -1791,14 +1799,6 @@ func _colour_the_cover() -> void:
 	_node_transition.dress(StyleInEffect.for_screen(_style_at_this_node))
 
 
-# Tells StyleInEffect which node is being played, and when that node belongs to a part with a different style from
-# the last one (play has crossed from a base journey into a rendition laid over it, or back), restyles everything
-# that isn't opened fresh at each node: the HUD bar, the sounds, the beat bar and the map.
-func _take_the_style_of_this_nodes_part() -> void:
-	StyleInEffect.arrive_at(GameState.CurrentNodeId())
-	_restyle_the_shared_display_if_its_style_changed()
-
-
 # The player may have turned JOURNEY STYLES on or off in Options. Everything that isn't opened fresh at each node
 # follows at once, and so does the cover between nodes, where they used to wait for the next node and leave the
 # rest of this one half in each look. A storyboard, fork or shop already open keeps the look it was built in.
@@ -1808,8 +1808,7 @@ func _follow_the_players_style_choice() -> void:
 
 
 # Restyles the HUD bar, the sounds, the beat bar and the map when the style in effect is no longer the one they
-# were last styled for: play has crossed into a part with another style, or the player has changed their mind
-# about journey styles.
+# were last styled for: the player has changed their mind about journey styles.
 func _restyle_the_shared_display_if_its_style_changed() -> void:
 	var style_now: int = StyleInEffect.in_effect().hash()
 	if style_now == _shared_display_styled_for:
@@ -2740,8 +2739,8 @@ func _authored_hold_text() -> String:
 func _aftercare_entry() -> String:
 	var own: String = str(GameState.CurrentItem().get(JourneyGraph.AFTERCARE_KEY, ""))
 	for entry: String in [own, _finish_node_id]:
-		# Only a real aftercare entry: a link that points into the journey itself (a hand-edited or
-		# drifted rendition) would otherwise turn "I came" into a jump to any node.
+		# Only a real aftercare entry: a link that points into the journey itself (a hand-edited
+		# file) would otherwise turn "I came" into a jump to any node.
 		if entry != "" and _aftercare_node_ids.has(entry):
 			return entry
 	return ""
@@ -3713,8 +3712,7 @@ func _free_current_overlay() -> void:
 # the author has disabled the map for this journey — _map_view stays null, so
 # _open_map_viewer no-ops and the overlay map buttons aren't shown.
 # Pushes the journey's map backdrop STACK (if any) onto a map GraphView — always fully visible beneath the
-# (possibly fogged) nodes, layered in order. For a composed rendition the stack already carries the base's
-# layers plus each overlay's (see compose). Placement rides GameState.Journey, matching the editor exactly.
+# (possibly fogged) nodes, layered in order. Placement rides GameState.Journey, matching the editor exactly.
 func _apply_map_backdrop_to(view: Node) -> void:
 	var stack: Array = GameState.Journey.get("map_backdrops", [])
 	if stack.is_empty():
@@ -3951,8 +3949,8 @@ func _transition_to_end_screen() -> void:
 		RandomizerBaker.session_ended()
 	if _finishing:
 		# "I came" ended this run, whatever aftercare played since: it records like a quit at the round
-		# given in at — never a completion — and leaves any Part-1 carryover alone (neither written nor
-		# consumed), so giving up can neither unlock a sequel nor spend one.
+		# given in at — never a completion — and leaves the finished run a sequel continues from alone,
+		# so giving up cannot replace it.
 		_record_run(false, _finish_rounds_done, _finish_rounds_total)
 		GameState.set_meta(
 			"_run_gave_in",
@@ -3960,9 +3958,64 @@ func _transition_to_end_screen() -> void:
 		)
 	else:
 		_record_run(true)  # completed run → scoreboard
-		_capture_completion_carryover()  # feature #5: stash Part-1 end-state so an installed sequel can resume
+		_capture_completion_carryover()  # the finished run a sequel can continue from
 	JourneySaveService.delete_save(GameState.Journey.get("folder_name", ""))
+	if not _finishing:
+		var next_part: Dictionary = _sequel_to_go_straight_into()
+		if not next_part.is_empty():
+			_go_straight_into(next_part)
+			return
 	_leave_for_the_end_screen()
+
+
+# The sequel a finished run goes straight into (SequelStart.sequel_that_goes_straight_on), or {}. Not when the
+# player has a run saved in it: going on would replace that run, so the end screen offers ▶ CONTINUE TO instead,
+# which asks first (the owner's call, 2026-11-20).
+func _sequel_to_go_straight_into() -> Dictionary:
+	var sequel: Dictionary = SequelStart.sequel_that_goes_straight_on(
+		str(GameState.Journey.get("journey_id", "")), SettingsService.get_journeys_dir()
+	)
+	if sequel.is_empty() or JourneySaveService.has_save(str(sequel.get("folder_name", ""))):
+		return {}
+	return sequel
+
+
+# GO STRAIGHT ON: the sequel follows as the next node would, with no end screen between (this run is already
+# recorded). The cover closes over this journey's last node in its look, the sequel's run starts behind it
+# (SequelStart.start_continued), and the sequel opens the cover over its first node (_arrived_under_a_cover).
+func _go_straight_into(sequel: Dictionary) -> void:
+	if _leaving_for_the_end_screen:
+		return
+	_leaving_for_the_end_screen = true
+	# Read before the sequel's run starts: from then on the journey in effect is the sequel.
+	var cover_colour: Color = TransitionStyle.cover_colour(
+		StyleInEffect.for_screen(_style_at_this_node)
+	)
+	_colour_the_cover()
+	await _node_transition.close()
+	# The player held Esc through the close: they are on their way to the menu, and the sequel must not start
+	# (its handshake would be left for whatever journey is played next).
+	if _exiting or not is_inside_tree():
+		return
+	# This run's scoreboard rank is for its end screen, which is skipped: left behind, a later end screen of
+	# the sequel would celebrate it.
+	if GameState.has_meta("_run_rank"):
+		GameState.remove_meta("_run_rank")
+	if not SequelStart.start_continued(sequel):
+		# The sequel's file can't be read (its page says why): this journey's end screen, as without it.
+		GameState.set_meta(TransitionStyle.END_SCREEN_COVER_META, true)
+		Transition.change_scene_under_a_cover(END_SCREEN_SCENE, cover_colour)
+		return
+	GameState.set_meta(TransitionStyle.NEXT_PART_COVER_META, true)
+	Transition.change_scene_under_a_cover(GAME_LOOP_SCENE, cover_colour)
+
+
+# The sequel's side of going straight on: opens the cover it arrived under over its first node, as
+# _transition_swap opens it over the node it lands on.
+func _open_the_cover_over_the_first_node() -> void:
+	_colour_the_cover()  # in the style of the node arrived at
+	await _await_video_ready()
+	await _node_transition.open(_video.is_playing())
 
 
 # Hands the screen over to the end screen. Under a style the cover closes over the last node as it does between
@@ -3982,11 +4035,6 @@ func _leave_for_the_end_screen() -> void:
 	Transition.change_scene_under_a_cover(END_SCREEN_SCENE, TransitionStyle.cover_colour(look))
 
 
-# Feature #5: on completing a BASE journey, stash its end-state keyed by the base's JourneyId so an
-# installed rendition (a sequel) can resume from the ending the player reached — carrying coins, score,
-# items, flags, and counters. Skipped for a rendition run (that IS Part 2; its folder_name is namespaced
-# `…__rend_…`) and when the base has no id to key by. The payload mirrors _write_journey_save's run-state
-# snapshot plus `reached_node`, the ending finished on, which the resume path matches to a rendition anchor.
 # Gives a run that continues from the earlier journey what its author chose to carry over
 # (JourneySequel.carried_start): coins, score, flags, counters and items. Called after the run's state has
 # been reset and before its first node loads, so a fork at the start already sees them. The carried score
@@ -4009,6 +4057,10 @@ func _give_the_run_its_carried_start(carried_start: Dictionary) -> void:
 			InventoryService.AddItem(str((owned as Dictionary).get("id", "")))
 
 
+# On finishing a journey, keeps its end state under the journey's id, so a sequel can continue from it
+# with coins, score, items, flags and counters (JourneySequel). A later finished run replaces it. Skipped
+# for a journey with no id to keep it under. The payload is the run-state part of a save, plus
+# `reached_node`, the ending the run finished on.
 func _capture_completion_carryover() -> void:
 	# A test play from the builder is not a finished run a sequel could continue from.
 	if _test_mode:
@@ -4016,13 +4068,6 @@ func _capture_completion_carryover() -> void:
 	var journey: Dictionary = GameState.Journey
 	var base_id: String = str(journey.get("journey_id", ""))
 	if base_id == "":
-		return
-	# A COMPOSED (Part-2) run reaching the end CONSUMES the Part-1 carryover — you've played the sequel
-	# through, so "Resume Part 2" shouldn't linger (single-use, like a resume save). The composed journey
-	# carries the base's JourneyId, which is what the carryover is keyed by. Bailing out early (no end
-	# screen) leaves it intact, so an unfinished sequel can still be retried from Part 1.
-	if str(journey.get("folder_name", "")).contains("__rend_"):
-		JourneySaveService.delete_carryover(base_id)
 		return
 	var score_data: Dictionary = ScoreService.CaptureSaveData()
 	var payload: Dictionary = {
@@ -4032,7 +4077,9 @@ func _capture_completion_carryover() -> void:
 		"inventory": InventoryService.CaptureSaveData(),
 	}
 	payload.merge(GameState.CaptureSaveData())  # current_node, flags, counters, discovered, pool clips
-	payload["reached_node"] = str(payload.get("current_node", ""))  # the ending the sequel anchors to
+	# The node the run ended on. Not `current_node`: that is "" once a storyboard, shop or open fork
+	# choice ends the run, and a sequel starts according to this (JourneySequel.start_node_for).
+	payload["reached_node"] = str(GameState.ReachedNode)
 	JourneySaveService.write_carryover(base_id, payload)
 
 
@@ -4083,13 +4130,6 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 func _exit_test_to_builder() -> void:
 	_video.stop()
 	FunscriptPlayer.Stop()
-	if not _test_return_rendition.is_empty():
-		# Back into the rendition that launched the test — the plain return would open the base.
-		JourneyBuilder.rendition_parent = _test_return_rendition.get("rendition_parent", {})
-		JourneyBuilder.rendition_over = _test_return_rendition.get("rendition_over", {})
-		JourneyBuilder.edit_rendition = _test_return_rendition.get("edit_rendition", {})
-		Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
-		return
 	JourneyBuilder.edit_journey = _test_return_journey
 	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
 

@@ -689,6 +689,29 @@ func test_validate_exempts_finish_node_from_unreachable() -> void:
 	assert_bool(unreachable_ids.has("b")).is_false()  # exempt as the finish node
 
 
+# A sequel's STARTS FROM node is an entry point: a branch only a continued run reaches is journey, not an
+# island, and it may not lead into aftercare any more than START's way may.
+func test_an_entry_point_makes_its_branch_part_of_the_journey() -> void:
+	var g := _g(
+		"a",
+		{"a": _n("round", []), "b": _n("round", ["c"]), "c": _n("round", []), "d": _n("round", [])}
+	)
+	var unreachable_ids: Array = []
+	for i: Dictionary in JourneyGraph.validate_graph(g, "", ["b", "gone"]):
+		if i["kind"] == "unreachable":
+			unreachable_ids.append(i["id"])
+	assert_array(unreachable_ids).is_equal(["d"])
+	assert_array(JourneyGraph.journey_ids(g, ["b"]).keys()).contains_exactly_in_any_order(
+		["a", "b", "c"]
+	)
+	assert_array(JourneyGraph.journey_ids(_g("", g["nodes"]), ["b"]).keys()).is_empty()
+	# The default aftercare `c` is played by the branch: the same fault as START's way playing it.
+	var kinds: Array = []
+	for i: Dictionary in JourneyGraph.validate_graph(g, "c", ["b"]):
+		kinds.append(i["kind"])
+	assert_bool(kinds.has("default_aftercare_in_journey")).is_true()
+
+
 # type_ordinals numbers each node within its type in insertion order, so the "N" in a save error's
 # "Storyboard N" is the same "N" GraphView draws on that node.
 func test_type_ordinals_number_per_type_in_order() -> void:

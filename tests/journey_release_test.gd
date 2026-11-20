@@ -167,6 +167,47 @@ func test_records_are_carried_into_the_folder_a_save_writes() -> void:
 	assert_array(JourneyRelease.released_revisions(_folder("staging_2"))).is_empty()
 
 
+# ── Which earlier releases an update can start from ──────────────────────────
+
+
+func _file(name: String, size: int, content_hash: String) -> Dictionary:
+	return {"Name": name, "Size": size, "Hash": content_hash}
+
+
+func _release_as(folder_abs: String, revision: int, pack: String, files: Array) -> void:
+	var journey := {"JourneyId": "j_demo"}
+	JourneyRelease.stamp_release(journey, revision, "", "")
+	JourneyRelease.write_record(
+		folder_abs,
+		JourneyRelease.build_record(journey, "", [{"Pack": pack, "Locked": false, "Files": files}])
+	)
+
+
+func test_an_update_can_start_from_earlier_releases_of_the_same_kind_only() -> void:
+	var folder_abs: String = _folder("released_three_times")
+	_release_as(folder_abs, 1, "full", [])
+	_release_as(folder_abs, 2, "scripts", [])
+	_release_as(folder_abs, 3, "full", [])
+	assert_array(JourneyRelease.revisions_released_as(folder_abs, "full", 3)).contains_exactly([1])
+	assert_array(JourneyRelease.revisions_released_as(folder_abs, "full", 4)).contains_exactly(
+		[1, 3]
+	)
+	assert_array(JourneyRelease.revisions_released_as(folder_abs, "full", 1)).is_empty()
+
+
+func test_the_file_lists_of_the_supported_revisions_are_gathered() -> void:
+	var folder_abs: String = _folder("listings")
+	_release_as(folder_abs, 1, "full", [_file("a.png", 5, "h_a")])
+	_release_as(folder_abs, 2, "full", [_file("b.png", 6, "h_b")])
+	_release_as(folder_abs, 3, "full", [_file("c.png", 7, "h_c")])
+	var listings: Array = JourneyRelease.listings_between(folder_abs, 2, 3, "full")
+	assert_int(listings.size()).is_equal(2)
+	assert_str(str(((listings[0] as Array)[0] as Dictionary)["Name"])).is_equal("b.png")
+	# Starting from a revision that was never released that way cannot be planned.
+	assert_array(JourneyRelease.listings_between(folder_abs, 4, 5, "full")).is_empty()
+	assert_array(JourneyRelease.listings_between(folder_abs, 1, 3, "scripts")).is_empty()
+
+
 # ── Where a copy stands ──────────────────────────────────────────────────────
 
 
@@ -295,6 +336,7 @@ func test_a_package_from_before_revisions_clears_progress_as_it_always_did() -> 
 	)
 	assert_bool(outcome["keep_scores"]).is_false()
 	assert_bool(outcome["keep_save"]).is_false()
+	assert_str(str(outcome["reason"])).is_equal(JourneyRelease.PROGRESS_RESET_UNKNOWN)
 
 
 func test_a_reset_cannot_be_stamped_ahead_of_its_revision() -> void:

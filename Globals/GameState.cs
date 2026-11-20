@@ -17,6 +17,10 @@ public partial class GameState : Node
     private Dictionary _nodes = new Dictionary();   // id -> { type, data, out:[{to,...}] }
     private string _currentId = "";
 
+    // The last node the walker entered. Once the run is done the current id is "", and this is the node the
+    // run ended on: a sequel can start according to it (ReachedNode).
+    private string _lastEnteredId = "";
+
     // Boolean run flags: set by playing a node (data.set_flags) or taking a fork choice (edge.set_flags),
     // read by flag-conditional forks (HasFlag), and carried in the save record. Cleared on a fresh start.
     private HashSet<string> _flags = new();
@@ -84,6 +88,7 @@ public partial class GameState : Node
         Journey = data;
         _nodes = data.ContainsKey("nodes") ? data["nodes"].AsGodotDictionary() : new Dictionary();
         _currentId = data.ContainsKey("start") ? data["start"].AsString() : "";
+        _lastEnteredId = "";
         _roundsEntered = 0;
         _playLog.Clear();
         _flags.Clear();
@@ -106,11 +111,21 @@ public partial class GameState : Node
     // Counters start RAW — at 0, inside their declared limits — not at their starting values: those
     // belong to the journey's start, and carrying them to a node mid-journey tested a state no run
     // could reach there. The builder's test seeds then set any counter the author wants.
-    public bool SeekToNode(string nodeId)
+    public bool SeekToNode(string nodeId) => RestartAt(nodeId, counterStarts: false);
+
+    // A real run that begins at `nodeId` instead of the journey's START: a sequel continued from an ending
+    // of the earlier journey (JourneySequel.start_node_for). Unlike SeekToNode, counters take their
+    // starting values, since this is the start of a run and not a jump into the middle of one; what the
+    // run carries over from the earlier journey is applied after this (GameLoop._ready). Returns false,
+    // leaving the run at START, when the id isn't a node.
+    public bool BeginAtNode(string nodeId) => RestartAt(nodeId, counterStarts: true);
+
+    private bool RestartAt(string nodeId, bool counterStarts)
     {
         if (nodeId == "" || !_nodes.ContainsKey(nodeId))
             return false;
         _currentId = nodeId;
+        _lastEnteredId = "";
         _roundsEntered = 0;
         _playLog.Clear();
         _flags.Clear();
@@ -121,7 +136,10 @@ public partial class GameState : Node
         _miniGameAttempts.Clear();
         _miniGameAssisted = false;
         _runSeed = NewRunSeed();
-        SeedCounterFloors();
+        if (counterStarts)
+            SeedCounterStarts();
+        else
+            SeedCounterFloors();
         EnterCurrent();
         return true;
     }
@@ -160,6 +178,7 @@ public partial class GameState : Node
     private void EnterCurrent()
     {
         if (_currentId != "") _discovered.Add(_currentId);   // map fog-of-war: this node is now discovered
+        if (_currentId != "") _lastEnteredId = _currentId;
         CountIfRound();
         var n = NodeOf(_currentId);
         if (n.ContainsKey("data"))
@@ -670,6 +689,10 @@ public partial class GameState : Node
         EnterCurrent();
     }
 
+    // The node the run is on, or once it is done the node it ended on: a finished run's `reached_node`,
+    // which a sequel starts according to. "" only before any node was entered.
+    public string ReachedNode => _currentId != "" ? _currentId : _lastEnteredId;
+
     // The journey is done once the current id is the "" sentinel (or points nowhere).
     public bool IsSequenceDone() => _currentId == "" || !_nodes.ContainsKey(_currentId);
 
@@ -872,6 +895,7 @@ public partial class GameState : Node
         _miniGameAttempts.Clear();
         _miniGameAssisted = false;
         _runSeed = NewRunSeed();
+        _lastEnteredId = "";
         RebuildCounterBounds();
         // Starts first, so a counter DECLARED since this save was written begins where the author says
         // rather than at 0; the saved values then overlay whatever the run had actually reached.
@@ -880,6 +904,7 @@ public partial class GameState : Node
         if (saveData.ContainsKey("current_node") && _nodes.ContainsKey(saveData["current_node"].AsString()))
         {
             _currentId = saveData["current_node"].AsString();
+            _lastEnteredId = _currentId;  // the save's node was entered before the save was written
             _roundsEntered = saveData.ContainsKey("rounds_entered") ? saveData["rounds_entered"].AsInt32() : 0;
             // Restore the flags accumulated up to the save point (don't re-walk the journey).
             if (saveData.ContainsKey("flags"))

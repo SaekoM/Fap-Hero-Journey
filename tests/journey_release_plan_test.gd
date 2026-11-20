@@ -60,6 +60,25 @@ func _plain_size(bytes: int) -> String:
 # ── The choices ──────────────────────────────────────────────────────────────
 
 
+# Release files are named after the journey as its author wrote it, so players read its name where they
+# download it. Only what Windows forbids in a file name is taken out.
+func test_a_release_file_keeps_the_journeys_name_with_its_spaces() -> void:
+	assert_str(JourneyReleasePlan.name_for_a_file("My Journey")).is_equal("My Journey")
+	assert_str(JourneyReleasePlan.name_for_a_file("  Denizen of Evil 3 - Prologue  ")).is_equal(
+		"Denizen of Evil 3 - Prologue"
+	)
+	assert_str(JourneyReleasePlan.name_for_a_file('What? "Now": A/B <1>|*')).is_equal(
+		"What Now AB 1"
+	)
+	# Windows can't open a name that ends in a dot or a space, and a leading dot hides the file.
+	assert_str(JourneyReleasePlan.name_for_a_file(".Part 2...")).is_equal("Part 2")
+	assert_str(JourneyReleasePlan.name_for_a_file("???")).is_equal("journey")
+	(
+		assert_str(JourneyReleasePlan.file_name("My Journey", JourneyReleasePlan.KIND_SCRIPTS, 1))
+		. is_equal("My Journey r1 (scripts).fhj")
+	)
+
+
 func test_a_first_release_starts_from_plain_defaults() -> void:
 	var choices: Dictionary = JourneyReleasePlan.default_choices()
 	assert_str(str(choices["Format"])).is_equal(JourneyReleasePlan.FORMAT_FULL)

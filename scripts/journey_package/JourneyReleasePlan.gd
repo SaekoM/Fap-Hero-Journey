@@ -153,6 +153,24 @@ const KIND_SCRIPTS_UPDATE: String = "scripts_update"
 const KIND_VIDEO_UPDATE: String = "video_update"
 
 
+# A journey's title as the start of a file name: as the author wrote it, spaces included, with only
+# what Windows forbids in a file name taken out (and the dots and spaces it can't end with). Players see
+# the file where they download it, so it reads like the journey's name. "journey" when nothing is left.
+static func name_for_a_file(title: String) -> String:
+	const FORBIDDEN: String = '\\/:*?"<>|'
+	var kept: String = ""
+	for character: String in title.strip_edges():
+		if character in FORBIDDEN or character.unicode_at(0) < 32:
+			continue
+		kept += character
+	kept = kept.strip_edges()
+	while kept.ends_with(".") or kept.ends_with(" "):
+		kept = kept.substr(0, kept.length() - 1)
+	while kept.begins_with("."):
+		kept = kept.substr(1)
+	return kept if kept != "" else "journey"
+
+
 # The name of one file of a release. `journey_name` is already safe for a file name.
 #   Name r5.fhj                         Name r3 to r5 (update).fhj
 #   Name r5 (scripts).fhj               Name r3 to r5 (scripts update).fhj

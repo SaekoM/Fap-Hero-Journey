@@ -9,10 +9,19 @@ extends RefCounted
 ## installed. See RENDITIONS_DESIGN.md section 4.2.
 ##
 ## journey.json keys, both absent on a journey that continues nothing:
-##   "ContinuesFrom": {"JourneyId": String, "Name": String}
+##   "ContinuesFrom": {"JourneyId": String, "Name": String, "GoStraightOn"?: true,
+##                     "StartsFrom"?: [{"Ending": String, "EndingTitle": String, "Start": String}]}
 ##   "CarryOver":     [String]   from CARRY_KINDS
+## GoStraightOn: a player who finishes the earlier journey goes straight into this one, as into a next node,
+## with no end screen between (GameLoop._go_straight_into), rather than being offered ▶ CONTINUE TO there.
+## Absent = false.
+## StartsFrom: where a continued run begins, per ending of the earlier journey. `Ending` is a node id of
+## the earlier journey, `Start` one of this journey's; an ending with no row starts at START. Absent when
+## no row is set. `EndingTitle` is kept only to show the row while the earlier journey is not installed.
+## See SERIES_DESIGN.md section 3.
 ##
-## A link held in memory is {id, name, carry_over}; `id` is "" for no link.
+## A link held in memory is {id, name, carry_over, straight_on, starts_from}; `id` is "" for no link,
+## and `starts_from` is [{ending, ending_title, start}].
 
 const CARRY_COINS: String = "coins"
 const CARRY_SCORE: String = "score"
@@ -34,7 +43,7 @@ const REFUSED_RENDITION: String = "rendition"
 
 
 static func no_link() -> Dictionary:
-	return {"id": "", "name": "", "carry_over": []}
+	return {"id": "", "name": "", "carry_over": [], "straight_on": false, "starts_from": []}
 
 
 # Reads a journey.json's link. Unknown carry-over kinds are dropped, and a link with no id is no link.
@@ -49,7 +58,35 @@ static func parse_link(journey_data: Dictionary) -> Dictionary:
 		"id": earlier_id,
 		"name": str((raw as Dictionary).get("Name", "")),
 		"carry_over": known_kinds(journey_data.get("CarryOver", [])),
+		"straight_on": bool((raw as Dictionary).get("GoStraightOn", false)),
+		"starts_from": _start_rows_from_disk((raw as Dictionary).get("StartsFrom", [])),
 	}
+
+
+# The StartsFrom rows of a journey.json as the link holds them. A row naming no ending or no start is
+# dropped (START needs no row), and an ending named twice keeps its first row.
+static func _start_rows_from_disk(raw: Variant) -> Array:
+	var rows: Array = []
+	var endings_seen: Dictionary = {}
+	for entry: Variant in _as_array(raw):
+		if not (entry is Dictionary):
+			continue
+		var ending: String = str((entry as Dictionary).get("Ending", "")).strip_edges()
+		var start: String = str((entry as Dictionary).get("Start", "")).strip_edges()
+		if ending == "" or start == "" or endings_seen.has(ending):
+			continue
+		endings_seen[ending] = true
+		(
+			rows
+			. append(
+				{
+					"ending": ending,
+					"ending_title": str((entry as Dictionary).get("EndingTitle", "")),
+					"start": start,
+				}
+			)
+		)
+	return rows
 
 
 # The carry-over kinds in `raw` that exist, once each, in the builder's order.
@@ -73,6 +110,17 @@ static func write_link(journey_data: Dictionary, link: Dictionary) -> void:
 	journey_data["ContinuesFrom"] = {
 		"JourneyId": str(link.get("id", "")), "Name": str(link.get("name", ""))
 	}
+	# Written only when set, so a sequel without it saves as it did before the choice existed.
+	if goes_straight_on(link):
+		(journey_data["ContinuesFrom"] as Dictionary)["GoStraightOn"] = true
+	# The same: written only when the author has set a row.
+	var start_rows: Array = []
+	for row: Dictionary in start_rows_of(link):
+		start_rows.append(
+			{"Ending": row["ending"], "EndingTitle": row["ending_title"], "Start": row["start"]}
+		)
+	if not start_rows.is_empty():
+		(journey_data["ContinuesFrom"] as Dictionary)["StartsFrom"] = start_rows
 	journey_data["CarryOver"] = known_kinds(link.get("carry_over", []))
 
 
@@ -82,6 +130,18 @@ static func has_link(link: Dictionary) -> bool:
 
 static func carries(link: Dictionary, kind: String) -> bool:
 	return has_link(link) and (link.get("carry_over", []) as Array).has(kind)
+
+
+# Whether a player who finishes the earlier journey goes straight into this one.
+static func goes_straight_on(link: Dictionary) -> bool:
+	return has_link(link) and bool(link.get("straight_on", false))
+
+
+# A link with going straight on switched on or off; the original is left as it was.
+static func with_straight_on(link: Dictionary, straight_on: bool) -> Dictionary:
+	var changed: Dictionary = link.duplicate(true)
+	changed["straight_on"] = straight_on
+	return changed
 
 
 # A link with one carry-over kind switched on or off; the original is left as it was.
@@ -94,6 +154,101 @@ static func with_kind(link: Dictionary, kind: String, carried: bool) -> Dictiona
 	var changed: Dictionary = link.duplicate(true)
 	changed["carry_over"] = known_kinds(kinds)
 	return changed
+
+
+# ── Where a continued run starts ─────────────────────────────────────────────
+
+
+# The link's STARTS FROM rows, [{ending, ending_title, start}]; none for no link.
+static func start_rows_of(link: Dictionary) -> Array:
+	if not has_link(link):
+		return []
+	return _as_array(link.get("starts_from", []))
+
+
+# The node of this journey a run continued from the earlier journey's `ending` starts at, as the author
+# set it; "" for START (no row).
+static func start_for_ending(link: Dictionary, ending: String) -> String:
+	for row: Dictionary in start_rows_of(link):
+		if str(row["ending"]) == ending:
+			return str(row["start"])
+	return ""
+
+
+# A link whose run, continued from `ending`, starts at the node `start`; "" for START, which removes the
+# ending's row. A row already set keeps its place in the list. The original is left as it was.
+static func with_start(
+	link: Dictionary, ending: String, ending_title: String, start: String
+) -> Dictionary:
+	var changed: Dictionary = link.duplicate(true)
+	var rows: Array = start_rows_of(changed).duplicate(true)
+	var at: int = -1
+	for index: int in rows.size():
+		if str((rows[index] as Dictionary)["ending"]) == ending:
+			at = index
+	if start == "":
+		if at >= 0:
+			rows.remove_at(at)
+	elif at >= 0:
+		rows[at] = {"ending": ending, "ending_title": ending_title, "start": start}
+	else:
+		rows.append({"ending": ending, "ending_title": ending_title, "start": start})
+	changed["starts_from"] = rows
+	return changed
+
+
+# Where a run of this journey starts when it continues from a finished run of the earlier journey that
+# ended on `reached_node`: the row's node, or "" for START, also when the row's node is no longer one of
+# this journey's `nodes` or the finished run recorded no ending.
+static func start_node_for(link: Dictionary, reached_node: String, nodes: Dictionary) -> String:
+	if reached_node == "":
+		return ""
+	var start: String = start_for_ending(link, reached_node)
+	return start if nodes.has(start) else ""
+
+
+# The earlier journey's endings: where a finished run of it can stop, which is what it records as its
+# `reached_node`. `journey` is the earlier journey as JourneyScanner.parse_graph reads it ({start, nodes,
+# minigames, sequel_link}). An ending is a node the journey reaches, from its START or from its own STARTS
+# FROM nodes when it is a sequel too, that has no way on, or a fork with an open choice, which ends the run
+# when picked. Aftercare is left out by the same rule: nothing on the journey's own way leads into it.
+# Returns [{id, title, open_choice}] in the graph's order.
+static func endings_of(journey: Dictionary) -> Array:
+	var endings: Array = []
+	var nodes: Dictionary = journey.get("nodes", {})
+	var start: String = str(journey.get("start", ""))
+	if not nodes.has(start):
+		return endings
+	var own_starts: Array = []
+	for row: Dictionary in start_rows_of(journey.get("sequel_link", {})):
+		own_starts.append(str(row["start"]))
+	var reached: Dictionary = JourneyGraph.journey_ids(journey, own_starts)
+	for id: String in nodes:
+		if not reached.has(id):
+			continue
+		var out: Array = _as_array((nodes[id] as Dictionary).get("out", []))
+		var is_fork: bool = str((nodes[id] as Dictionary).get("type", "")) == JourneyGraph.FORK_TYPE
+		# A fork moves along the choice picked; any other node along its first edge (GameState.Advance).
+		var ends_here: bool = false
+		if is_fork:
+			ends_here = (
+				out.is_empty() or out.any(func(edge: Variant) -> bool: return _leads_nowhere(edge))
+			)
+		else:
+			ends_here = out.is_empty() or _leads_nowhere(out[0])
+		if not ends_here:
+			continue
+		var title: String = JourneyData.graph_node_label(
+			nodes, id, _as_array(journey.get("minigames", []))
+		)
+		if is_fork:
+			title = TranslationServer.translate("%s (an open choice)") % title
+		endings.append({"id": id, "title": title, "open_choice": is_fork})
+	return endings
+
+
+static func _leads_nowhere(edge: Variant) -> bool:
+	return not (edge is Dictionary) or str((edge as Dictionary).get("to", "")) == ""
 
 
 # ── Which journeys can be continued ──────────────────────────────────────────

@@ -94,7 +94,7 @@ static func _keeps(plain: StyleBoxFlat, look: JourneyStyle) -> bool:
 
 
 # The colour of a path between two nodes. The app's plain path is the style's light edge and a fork's path its
-# accent; any other (a loop, a rendition's overlay) says something and is kept. All are made to show on the map's
+# accent; any other (a loop) says something and is kept. All are made to show on the map's
 # ground.
 static func path_colour(plain: Color, look: JourneyStyle) -> Color:
 	if look.is_apps_own:

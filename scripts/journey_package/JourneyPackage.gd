@@ -84,8 +84,6 @@ static func portable_hash(abs_path: String) -> String:
 # Builds the manifest.json dict (PascalCase, mirroring journey.json's meta convention). `journey_data`
 # is the parsed journey.json; `assets` is enumerate_assets' output ([{rel, role, pack}]); `cover_rel`
 # is the on-disk cover path ("" when the journey has none — cover isn't stored in journey.json).
-# `Type`/`ParentId`/etc. rendition fields are reserved for 0.7.2 and deliberately absent (or default)
-# here so adding them later needs no format bump.
 static func build_manifest(
 	journey_data: Dictionary,
 	assets: Array,
@@ -93,8 +91,8 @@ static func build_manifest(
 	mode: String = "embedded",
 	pack: String = "full"
 ) -> Dictionary:
-	# Type mirrors journey.json: "journey" or "rendition" (an overlay). A rendition also carries ParentId
-	# so the importer can check the base is installed and group it under the right parent.
+	# Type mirrors journey.json: "journey" or "rendition". A rendition also carries ParentId, the journey
+	# it was made for. The importer refuses a rendition's package by its Type.
 	var type: String = str(journey_data.get("Type", "journey"))
 	var manifest: Dictionary = {
 		"PackageFormat": PACKAGE_FORMAT,
@@ -227,7 +225,7 @@ static func enumerate_assets(journey_data: Dictionary, cover_rel: String = "") -
 
 	for item: Variant in journey_data.get("Items", []):
 		if item is Dictionary:
-			_note(roles, str((item as Dictionary).get("Image", "")), ROLE_IMAGE)
+			_note_item(roles, item as Dictionary)
 	# A mini-game's own pictures (Memory Pairs' card faces): author art, like an item's icon.
 	for game: Variant in journey_data.get("MiniGames", []):
 		if game is Dictionary:
@@ -289,6 +287,22 @@ static func enumerate_assets(journey_data: Dictionary, cover_rel: String = "") -
 	return assets
 
 
+# A custom item's files: its icon, the sound it makes when used, and for an override item the scripts
+# it takes the device over with (main, axes, vibes).
+static func _note_item(roles: Dictionary, item: Dictionary) -> void:
+	_note(roles, str(item.get("Image", "")), ROLE_IMAGE)
+	# A sound saved before sounds were pooled is the author's own absolute path, not a file of the
+	# journey's: there is nothing in the folder to pack until the journey is saved again.
+	var sound: String = str(item.get("Sound", ""))
+	if not sound.is_absolute_path():
+		_note(roles, sound, ROLE_AUDIO)
+	var scripts: Variant = item.get("Scripts", {})
+	if scripts is Dictionary:
+		_note(roles, str((scripts as Dictionary).get("Main", "")), ROLE_FUNSCRIPT)
+		_note_channels(roles, _as_dictionary((scripts as Dictionary).get("Axes", {})), ROLE_AXIS)
+		_note_channels(roles, _as_dictionary((scripts as Dictionary).get("Vibes", {})), ROLE_VIBE)
+
+
 # A round's own media + each encounter entry's (a pool round carries no round-level media; its clips
 # live in the entries). Boss images are "image" (paid presentation), NOT scene footage.
 static func _note_round(roles: Dictionary, data: Dictionary) -> void:
@@ -297,6 +311,8 @@ static func _note_round(roles: Dictionary, data: Dictionary) -> void:
 	_note(roles, str(data.get("boss_image", "")), ROLE_IMAGE)
 	_note_channels(roles, data.get("axis_scripts", {}), ROLE_AXIS)
 	_note_channels(roles, data.get("vib_scripts", {}), ROLE_VIBE)
+	_note_channels(roles, _as_dictionary(data.get("estim_scripts", {})), ROLE_AXIS)
+	_note_timeline(roles, data.get("timeline", {}))
 	for entry: Variant in data.get("pool_entries", []):
 		if entry is Dictionary:
 			var e: Dictionary = entry
@@ -305,6 +321,32 @@ static func _note_round(roles: Dictionary, data: Dictionary) -> void:
 			_note(roles, str(e.get("boss_image", "")), ROLE_IMAGE)
 			_note_channels(roles, e.get("axis_scripts", {}), ROLE_AXIS)
 			_note_channels(roles, e.get("vib_scripts", {}), ROLE_VIBE)
+			_note_timeline(roles, e.get("timeline", {}))
+
+
+# The files a boss round's timeline brings (RoundTimeline.media_entries): its attacks' scripts, the
+# pictures and sounds it cues, and its music. None of it is scene video, so all of it is the author's.
+static func _note_timeline(roles: Dictionary, timeline: Variant) -> void:
+	if not (timeline is Dictionary) or (timeline as Dictionary).is_empty():
+		return
+	for entry: Dictionary in RoundTimeline.media_entries(
+		RoundTimeline.normalize(timeline as Dictionary)
+	):
+		_note(roles, str(entry["path"]), _role_of_timeline_media(str(entry["kind"])))
+
+
+# The role of a file a boss round's timeline names, from its kind (RoundTimeline.MEDIA_*).
+static func _role_of_timeline_media(kind: String) -> String:
+	match kind:
+		RoundTimeline.MEDIA_FUNSCRIPT:
+			return ROLE_FUNSCRIPT
+		RoundTimeline.MEDIA_AUDIO:
+			return ROLE_AUDIO
+	return ROLE_IMAGE
+
+
+static func _as_dictionary(value: Variant) -> Dictionary:
+	return value if value is Dictionary else {}
 
 
 static func _note_storyboard(roles: Dictionary, data: Dictionary) -> void:
@@ -387,7 +429,7 @@ static func paid_pack_is_clean(assets: Array) -> bool:
 # ── Import order ───────────────────────────────────────────────────────────────
 
 # The order several files chosen together are imported in. Each needs the ones before it:
-# a journey first, then a rendition laid over it, then updates from the oldest revision to the newest,
+# a journey first, then a rendition (which is refused), then updates from the oldest revision to the newest,
 # then video packs, which fill whatever revision the journey has by then.
 const IMPORT_RANK_JOURNEY: int = 0
 const IMPORT_RANK_RENDITION: int = 1

@@ -260,6 +260,9 @@ func test_a_sealed_package_needs_a_build_that_reads_seals() -> void:
 	assert_str(JourneySeal.min_version_for_sealed("")).is_equal(JourneySeal.MIN_APP_VERSION)
 	assert_str(JourneySeal.min_version_for_sealed("0.6.0")).is_equal(JourneySeal.MIN_APP_VERSION)
 	assert_str(JourneySeal.min_version_for_sealed("1.2.0")).is_equal("1.2.0")
+
+
+func test_versions_are_compared_number_by_number() -> void:
 	assert_bool(JourneySeal.is_version_newer("0.10", "0.9.4")).is_true()
 	assert_bool(JourneySeal.is_version_newer("0.9.4", "0.9.4")).is_false()
 	assert_bool(JourneySeal.is_version_newer("v0.9", "0.9.0")).is_false()

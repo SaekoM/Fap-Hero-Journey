@@ -15,6 +15,11 @@ func before_test() -> void:
 	ScoreService.SetMultiplier(1.0)
 
 
+# The autoload is shared with every other suite, so none of this suite's scores are left in it.
+func after_test() -> void:
+	ScoreService.Reset()
+
+
 # Amplitude maps to the right bucket at each threshold boundary.
 func test_bucket_thresholds() -> void:
 	ScoreService.AddStroke(20)  # small upper bound

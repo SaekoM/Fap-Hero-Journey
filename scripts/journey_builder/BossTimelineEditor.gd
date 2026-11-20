@@ -3410,7 +3410,7 @@ func _add_qte_game_buttons(current_game: String, pick: Callable) -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	var known: bool = not MiniGameLibrary.find(_minigames, current_game).is_empty()
-	if known and _minigame_editor != null and _minigame_editor.can_edit(current_game):
+	if known and _minigame_editor != null:
 		var edit: Button = Button.new()
 		edit.text = "✎ EDIT GAME"
 		edit.tooltip_text = (

@@ -93,7 +93,9 @@ func setup_link(title: String, subtitle: String, glyph: String, accent: Color) -
 	_build_gradient_scrim()
 
 
-func setup(journey: Dictionary) -> void:
+# `parts` is how many journeys the card stands for: a series (a journey and its sequels) shows its first
+# part, tagged with the count.
+func setup(journey: Dictionary, parts: int = 1) -> void:
 	var title: String = journey.get("title", "Unknown")
 	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # shown as its author wrote it
 	_title.text = title
@@ -107,7 +109,7 @@ func setup(journey: Dictionary) -> void:
 
 	# Cover overlays — built bottom-to-top: scrim, then difficulty pill, then tags.
 	_build_gradient_scrim()
-	_build_difficulty_pill(journey.get("difficulty", ""))
+	_build_top_pills(str(journey.get("difficulty", "")), parts)
 	_build_tag_overlay(journey.get("tags", []))
 
 	var round_count: int = journey.get("total_rounds", (journey.get("rounds", []) as Array).size())
@@ -197,15 +199,23 @@ func _build_gradient_scrim() -> void:
 	_cover.add_child(scrim)
 
 
-# Colour-coded difficulty pill, pinned to the cover's top-left corner.
-func _build_difficulty_pill(difficulty: String) -> void:
-	if difficulty == "":
+# The pills along the cover's top-left corner: the colour-coded difficulty, then "3 PARTS" for a series.
+func _build_top_pills(difficulty: String, parts: int) -> void:
+	if difficulty == "" and parts <= 1:
 		return
-	var color: Color = UITheme.difficulty_color(difficulty)
-	var pill: Control = UITheme.make_tag_chip(difficulty, color)
-	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pill.position = Vector2(8, 8)
-	_cover.add_child(pill)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.position = Vector2(8, 8)
+	if difficulty != "":
+		var pill: Control = UITheme.make_tag_chip(difficulty, UITheme.difficulty_color(difficulty))
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(pill)
+	if parts > 1:
+		var parts_pill: Control = UITheme.make_tag_chip(tr("%d PARTS") % parts, UITheme.CYAN)
+		parts_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(parts_pill)
+	_cover.add_child(row)
 
 
 # Hidden chip strip pinned to the cover bottom; revealed on hover.

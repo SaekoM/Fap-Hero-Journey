@@ -118,6 +118,15 @@ func _file(name: String, size: int, content_hash: String) -> Dictionary:
 	return {"Name": name, "Size": size, "Hash": content_hash}
 
 
+# ── What is a rendition ──────────────────────────────────────────────────────
+
+
+func test_is_rendition() -> void:
+	assert_bool(JourneyRendition.is_rendition({"Type": "rendition"})).is_true()
+	assert_bool(JourneyRendition.is_rendition({"Name": "A normal journey"})).is_false()
+	assert_bool(JourneyRendition.is_rendition({})).is_false()
+
+
 # ── Which of the two ─────────────────────────────────────────────────────────
 
 
@@ -150,14 +159,14 @@ func test_a_rendition_that_branches_off_the_middle_of_the_base_is_merged() -> vo
 func test_a_rendition_that_fills_a_slot_or_relinks_aftercare_is_merged() -> void:
 	var filling: Dictionary = _sequel_rendition()
 	filling["SlotFills"] = [{"Node": "n_start", "Field": "video_path", "Path": "content/v.mp4"}]
-	assert_str(str(RenditionConverter.fit(_base(), filling, false)["fit"])).is_equal(
-		RenditionConverter.FIT_MERGED
-	)
+	var filled: Dictionary = RenditionConverter.fit(_base(), filling, false)
+	assert_str(str(filled["fit"])).is_equal(RenditionConverter.FIT_MERGED)
+	assert_str(str(filled["why"])).is_equal(RenditionConverter.WHY_CHANGES_THE_BASE)
 	var relinking: Dictionary = _sequel_rendition()
 	relinking["AftercareLinks"] = [{"Node": "n_start", "To": "n_two_end"}]
-	assert_str(str(RenditionConverter.fit(_base(), relinking, false)["fit"])).is_equal(
-		RenditionConverter.FIT_MERGED
-	)
+	var relinked: Dictionary = RenditionConverter.fit(_base(), relinking, false)
+	assert_str(str(relinked["fit"])).is_equal(RenditionConverter.FIT_MERGED)
+	assert_str(str(relinked["why"])).is_equal(RenditionConverter.WHY_CHANGES_THE_BASE)
 
 
 func test_a_rendition_entered_at_two_places_is_merged() -> void:
@@ -186,6 +195,30 @@ func test_a_rendition_that_leads_back_into_the_base_is_merged() -> void:
 			str(RenditionConverter.fit(base_with_a_finish, _sequel_rendition(), false)["why"])
 		)
 		. is_equal(RenditionConverter.WHY_BASE_FINISH)
+	)
+
+
+# An edge added to a fork is a new choice of that fork, with its own price and conditions.
+func test_a_rendition_that_adds_a_choice_to_a_fork_is_merged() -> void:
+	var base: Dictionary = _base()
+	(base["Nodes"] as Array).append(
+		{"id": "n_open_fork", "type": "fork", "data": {}, "out": [{"to": "", "label": "Open"}]}
+	)
+	var rendition: Dictionary = _sequel_rendition()
+	rendition["Anchors"] = [{"Anchor": "n_open_fork", "Edge": {"to": "n_two_start", "cost": 5}}]
+	var fitted: Dictionary = RenditionConverter.fit(base, rendition, false)
+	assert_str(str(fitted["why"])).is_equal(RenditionConverter.WHY_CHANGES_THE_BASE)
+
+
+func test_a_loop_that_goes_back_into_the_base_is_merged() -> void:
+	var rendition: Dictionary = _sequel_rendition()
+	(rendition["Nodes"][1]["data"] as Dictionary)["loop_to"] = "n_start"
+	assert_str(str(RenditionConverter.fit(_base(), rendition, false)["why"])).is_equal(
+		RenditionConverter.WHY_LEADS_BACK
+	)
+	(rendition["Nodes"][1]["data"] as Dictionary)["loop_to"] = "n_two_start"
+	assert_str(str(RenditionConverter.fit(_base(), rendition, false)["fit"])).is_equal(
+		RenditionConverter.FIT_SEQUEL
 	)
 
 
@@ -269,6 +302,14 @@ func test_the_newest_cover_replaces_the_others_whatever_their_format() -> void:
 		destinations.append(copy["to"])
 	assert_array(destinations).contains_exactly(["content/a.mp4", "media/cover.jpg"])
 	assert_that(plan["renames"][1]).is_equal({})
+
+
+func test_a_cover_is_one_whatever_its_letter_case() -> void:
+	var plan: Dictionary = RenditionConverter.plan_files(
+		[[_file("media/Cover.PNG", 10, "base-cover")], [_file("media/cover.jpg", 12, "rend-cover")]]
+	)
+	assert_int((plan["copies"] as Array).size()).is_equal(1)
+	assert_str(str(plan["copies"][0]["to"])).is_equal("media/cover.jpg")
 
 
 func test_journey_data_is_re_pointed_at_renamed_files() -> void:
@@ -369,122 +410,6 @@ func test_a_sequel_has_nothing_of_the_bases_nodes_history_or_overlay() -> void:
 	assert_str(str(sequel["MinVersion"])).is_equal("0.9.2")
 
 
-# ── A merged journey ─────────────────────────────────────────────────────────
-
-
-func test_a_merged_journey_is_the_base_with_the_rendition_attached() -> void:
-	var merged: Dictionary = RenditionConverter.merged_journey(
-		_base(), [_sequel_rendition()], "j_new"
-	)
-	assert_bool(merged["ok"]).is_true()
-	var journey: Dictionary = merged["journey_data"]
-	assert_array(_node_ids(journey)).contains_exactly(
-		["n_start", "n_fork", "n_end_a", "n_end_b", "n_two_start", "n_two_end"]
-	)
-	assert_str(str(journey["Start"])).is_equal("n_start")
-	# Both endings now lead on into the rendition.
-	assert_str(str(journey["Nodes"][2]["out"][0]["to"])).is_equal("n_two_start")
-	assert_str(str(journey["Nodes"][3]["out"][0]["to"])).is_equal("n_two_start")
-	assert_str(str(journey["Name"])).is_equal("Part One — Part Two")
-	assert_str(str(journey["Author"])).is_equal("Ada")
-	assert_str(str(journey["Description"])).is_equal("What happened next.")
-
-
-func test_a_merged_journey_has_everything_of_both_and_is_a_journey_of_its_own() -> void:
-	var journey: Dictionary = (
-		RenditionConverter.merged_journey(_base(), [_sequel_rendition()], "j_new")["journey_data"]
-	)
-	assert_array(_ids(journey["Settings"])).contains_exactly(["set_hall", "set_yard", "set_cellar"])
-	assert_array(_ids(journey["Characters"])).contains_exactly(["chr_guard", "chr_cook"])
-	assert_array(_ids(journey["Items"])).contains_exactly(["itm_key", "itm_coin", "itm_map"])
-	assert_str(str(journey["Items"][0]["Image"])).is_equal("media/key.png")
-	assert_int((journey["MapBackdrops"] as Array).size()).is_equal(2)
-	assert_int((journey["Comments"] as Array).size()).is_equal(2)
-	assert_str(str(journey["JourneyId"])).is_equal("j_new")
-	assert_int(int(journey["Revision"])).is_equal(1)
-	assert_str(str(journey["MinVersion"])).is_equal("0.9.2")
-	for key: String in ["RevisionLabel", "Type", "ParentId", "Anchors", "ContinuesFrom"]:
-		assert_bool(journey.has(key)).is_false()
-
-
-func test_a_fork_choice_the_base_left_open_is_filled_in_place() -> void:
-	var rendition: Dictionary = _sequel_rendition()
-	rendition["Anchors"] = [{"Anchor": "n_fork", "Edge": {"to": "n_two_start"}, "Slot": 1}]
-	var journey: Dictionary = (
-		RenditionConverter.merged_journey(_base(), [rendition], "j_new")["journey_data"]
-	)
-	var fork_choices: Array = journey["Nodes"][1]["out"]
-	assert_int(fork_choices.size()).is_equal(2)
-	assert_str(str(fork_choices[1]["to"])).is_equal("n_two_start")
-	# The base keeps the choice's own label.
-	assert_str(str(fork_choices[1]["label"])).is_equal("Right")
-
-
-func test_a_rendition_built_on_a_rendition_is_merged_with_the_whole_chain() -> void:
-	var third: Dictionary = {
-		"Type": "rendition",
-		"Name": "Part Three",
-		"JourneyId": "j_third",
-		"ParentId": "j_rend",
-		"Format": 2,
-		"Start": "",
-		"Nodes": [_node("n_three", "round", [], {"name": "Epilogue"})],
-		"Anchors": [{"Anchor": "n_two_end", "Edge": {"to": "n_three"}}],
-	}
-	var merged: Dictionary = RenditionConverter.merged_journey(
-		_base(), [_sequel_rendition(), third], "j_new"
-	)
-	assert_bool(merged["ok"]).is_true()
-	var journey: Dictionary = merged["journey_data"]
-	assert_array(_node_ids(journey)).contains(["n_two_end", "n_three"])
-	assert_str(str(journey["Name"])).is_equal("Part One — Part Two — Part Three")
-
-
-func test_a_rendition_that_no_longer_fits_the_base_is_refused() -> void:
-	var rendition: Dictionary = _sequel_rendition()
-	rendition["Anchors"] = [{"Anchor": "n_gone", "Edge": {"to": "n_two_start"}}]
-	var merged: Dictionary = RenditionConverter.merged_journey(_base(), [rendition], "j_new")
-	assert_bool(merged["ok"]).is_false()
-	assert_str(str(merged["error"])).contains("doesn't fit")
-	assert_bool((merged["journey_data"] as Dictionary).is_empty()).is_true()
-
-
-func test_merging_changes_neither_the_base_nor_the_rendition() -> void:
-	var base: Dictionary = _base()
-	var rendition: Dictionary = _sequel_rendition()
-	RenditionConverter.merged_journey(base, [rendition], "j_new")
-	RenditionConverter.sequel_journey(base, rendition, "n_two_start", "j_other")
-	assert_that(base).is_equal(_base())
-	assert_that(rendition).is_equal(_sequel_rendition())
-
-
-# ── Found by the review ──────────────────────────────────────────────────────
-
-
-# An edge added to a fork is a new choice of that fork, with its own price and conditions.
-func test_a_rendition_that_adds_a_choice_to_a_fork_is_merged() -> void:
-	var base: Dictionary = _base()
-	(base["Nodes"] as Array).append(
-		{"id": "n_open_fork", "type": "fork", "data": {}, "out": [{"to": "", "label": "Open"}]}
-	)
-	var rendition: Dictionary = _sequel_rendition()
-	rendition["Anchors"] = [{"Anchor": "n_open_fork", "Edge": {"to": "n_two_start", "cost": 5}}]
-	var fitted: Dictionary = RenditionConverter.fit(base, rendition, false)
-	assert_str(str(fitted["why"])).is_equal(RenditionConverter.WHY_CHANGES_THE_BASE)
-
-
-func test_a_loop_that_goes_back_into_the_base_is_merged() -> void:
-	var rendition: Dictionary = _sequel_rendition()
-	(rendition["Nodes"][1]["data"] as Dictionary)["loop_to"] = "n_start"
-	assert_str(str(RenditionConverter.fit(_base(), rendition, false)["why"])).is_equal(
-		RenditionConverter.WHY_LEADS_BACK
-	)
-	(rendition["Nodes"][1]["data"] as Dictionary)["loop_to"] = "n_two_start"
-	assert_str(str(RenditionConverter.fit(_base(), rendition, false)["fit"])).is_equal(
-		RenditionConverter.FIT_SEQUEL
-	)
-
-
 # A finished run's flags and counters arrive in a sequel only where the sequel declares them, and a
 # journey may use names it never declared.
 func test_a_sequel_declares_every_flag_and_counter_either_part_uses() -> void:
@@ -506,27 +431,6 @@ func test_a_sequel_declares_every_flag_and_counter_either_part_uses() -> void:
 			assert_bool(bool(counter["Shown"])).is_false()
 	# A declared counter keeps its own declaration.
 	assert_bool(bool(sequel["Counters"][0]["Shown"])).is_true()
-
-
-# A base saved before counters were declared lists only the names the player sees.
-func test_a_base_with_no_counter_declarations_keeps_its_shown_counters() -> void:
-	var base: Dictionary = _base()
-	base.erase("Counters")
-	base["ShownCounters"] = ["trust"]
-	var journey: Dictionary = (
-		RenditionConverter.merged_journey(base, [_sequel_rendition()], "j_new")["journey_data"]
-	)
-	assert_array(_ids(journey["Counters"], "Name")).contains_exactly(["trust", "fear"])
-	assert_array(journey["ShownCounters"]).contains_exactly(["trust", "fear"])
-
-
-func test_a_rendition_named_after_its_base_keeps_just_its_own_name() -> void:
-	var rendition: Dictionary = _sequel_rendition()
-	rendition["Name"] = "Part One — extract"
-	var journey: Dictionary = (
-		RenditionConverter.merged_journey(_base(), [rendition], "j_new")["journey_data"]
-	)
-	assert_str(str(journey["Name"])).is_equal("Part One — extract")
 
 
 func test_where_both_have_a_place_of_one_id_the_bases_is_kept() -> void:
@@ -616,12 +520,114 @@ func test_a_sequel_keeps_every_file_its_data_names() -> void:
 	)
 
 
-func test_a_cover_is_one_whatever_its_letter_case() -> void:
-	var plan: Dictionary = RenditionConverter.plan_files(
-		[[_file("media/Cover.PNG", 10, "base-cover")], [_file("media/cover.jpg", 12, "rend-cover")]]
+# ── A merged journey ─────────────────────────────────────────────────────────
+
+
+func test_a_merged_journey_is_the_base_with_the_rendition_attached() -> void:
+	var merged: Dictionary = RenditionConverter.merged_journey(
+		_base(), [_sequel_rendition()], "j_new"
 	)
-	assert_int((plan["copies"] as Array).size()).is_equal(1)
-	assert_str(str(plan["copies"][0]["to"])).is_equal("media/cover.jpg")
+	assert_bool(merged["ok"]).is_true()
+	var journey: Dictionary = merged["journey_data"]
+	assert_array(_node_ids(journey)).contains_exactly(
+		["n_start", "n_fork", "n_end_a", "n_end_b", "n_two_start", "n_two_end"]
+	)
+	assert_str(str(journey["Start"])).is_equal("n_start")
+	# Both endings now lead on into the rendition.
+	assert_str(str(journey["Nodes"][2]["out"][0]["to"])).is_equal("n_two_start")
+	assert_str(str(journey["Nodes"][3]["out"][0]["to"])).is_equal("n_two_start")
+	assert_str(str(journey["Name"])).is_equal("Part One — Part Two")
+	assert_str(str(journey["Author"])).is_equal("Ada")
+	assert_str(str(journey["Description"])).is_equal("What happened next.")
+
+
+func test_a_merged_journey_has_everything_of_both_and_is_a_journey_of_its_own() -> void:
+	var journey: Dictionary = (
+		RenditionConverter.merged_journey(_base(), [_sequel_rendition()], "j_new")["journey_data"]
+	)
+	assert_array(_ids(journey["Settings"])).contains_exactly(["set_hall", "set_yard", "set_cellar"])
+	assert_array(_ids(journey["Characters"])).contains_exactly(["chr_guard", "chr_cook"])
+	assert_array(_ids(journey["Items"])).contains_exactly(["itm_key", "itm_coin", "itm_map"])
+	assert_str(str(journey["Items"][0]["Image"])).is_equal("media/key.png")
+	assert_int((journey["MapBackdrops"] as Array).size()).is_equal(2)
+	assert_int((journey["Comments"] as Array).size()).is_equal(2)
+	assert_str(str(journey["JourneyId"])).is_equal("j_new")
+	assert_int(int(journey["Revision"])).is_equal(1)
+	assert_str(str(journey["MinVersion"])).is_equal("0.9.2")
+	for key: String in ["RevisionLabel", "Type", "ParentId", "Anchors", "ContinuesFrom"]:
+		assert_bool(journey.has(key)).is_false()
+
+
+func test_a_fork_choice_the_base_left_open_is_filled_in_place() -> void:
+	var rendition: Dictionary = _sequel_rendition()
+	rendition["Anchors"] = [{"Anchor": "n_fork", "Edge": {"to": "n_two_start"}, "Slot": 1}]
+	var journey: Dictionary = (
+		RenditionConverter.merged_journey(_base(), [rendition], "j_new")["journey_data"]
+	)
+	var fork_choices: Array = journey["Nodes"][1]["out"]
+	assert_int(fork_choices.size()).is_equal(2)
+	assert_str(str(fork_choices[1]["to"])).is_equal("n_two_start")
+	# The base keeps the choice's own label.
+	assert_str(str(fork_choices[1]["label"])).is_equal("Right")
+
+
+func test_a_rendition_built_on_a_rendition_is_merged_with_the_whole_chain() -> void:
+	var third: Dictionary = {
+		"Type": "rendition",
+		"Name": "Part Three",
+		"JourneyId": "j_third",
+		"ParentId": "j_rend",
+		"Format": 2,
+		"Start": "",
+		"Nodes": [_node("n_three", "round", [], {"name": "Epilogue"})],
+		"Anchors": [{"Anchor": "n_two_end", "Edge": {"to": "n_three"}}],
+	}
+	var merged: Dictionary = RenditionConverter.merged_journey(
+		_base(), [_sequel_rendition(), third], "j_new"
+	)
+	assert_bool(merged["ok"]).is_true()
+	var journey: Dictionary = merged["journey_data"]
+	assert_array(_node_ids(journey)).contains(["n_two_end", "n_three"])
+	assert_str(str(journey["Name"])).is_equal("Part One — Part Two — Part Three")
+
+
+func test_a_rendition_that_no_longer_fits_the_base_is_refused() -> void:
+	var rendition: Dictionary = _sequel_rendition()
+	rendition["Anchors"] = [{"Anchor": "n_gone", "Edge": {"to": "n_two_start"}}]
+	var merged: Dictionary = RenditionConverter.merged_journey(_base(), [rendition], "j_new")
+	assert_bool(merged["ok"]).is_false()
+	assert_str(str(merged["error"])).contains("doesn't fit")
+	assert_bool((merged["journey_data"] as Dictionary).is_empty()).is_true()
+
+
+func test_merging_changes_neither_the_base_nor_the_rendition() -> void:
+	var base: Dictionary = _base()
+	var rendition: Dictionary = _sequel_rendition()
+	RenditionConverter.merged_journey(base, [rendition], "j_new")
+	RenditionConverter.sequel_journey(base, rendition, "n_two_start", "j_other")
+	assert_that(base).is_equal(_base())
+	assert_that(rendition).is_equal(_sequel_rendition())
+
+
+# A base saved before counters were declared lists only the names the player sees.
+func test_a_base_with_no_counter_declarations_keeps_its_shown_counters() -> void:
+	var base: Dictionary = _base()
+	base.erase("Counters")
+	base["ShownCounters"] = ["trust"]
+	var journey: Dictionary = (
+		RenditionConverter.merged_journey(base, [_sequel_rendition()], "j_new")["journey_data"]
+	)
+	assert_array(_ids(journey["Counters"], "Name")).contains_exactly(["trust", "fear"])
+	assert_array(journey["ShownCounters"]).contains_exactly(["trust", "fear"])
+
+
+func test_a_rendition_named_after_its_base_keeps_just_its_own_name() -> void:
+	var rendition: Dictionary = _sequel_rendition()
+	rendition["Name"] = "Part One — extract"
+	var journey: Dictionary = (
+		RenditionConverter.merged_journey(_base(), [rendition], "j_new")["journey_data"]
+	)
+	assert_str(str(journey["Name"])).is_equal("Part One — extract")
 
 
 # ── The lock of the result ───────────────────────────────────────────────────

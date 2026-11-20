@@ -38,10 +38,6 @@ const AFTERCARE_KEY := "aftercare"
 # Optional text that link brings with it: what the "I came" hold overlay says in this round (blank = the
 # journey's hold text). Belongs to the link — set, carried and dropped together with AFTERCARE_KEY.
 const AFTERCARE_TEXT_KEY := "aftercare_text"
-# Builder-only marker on a PARENT round whose aftercare link a rendition being authored has set: its value
-# is the parent's own link, {to, text} ("" = none), restored if the overlay link is removed. Its presence
-# is what makes the link the rendition's to save. Never serialized (to_json writes only the link keys).
-const AFTERCARE_PARENT_MARK := "_aftercare_parent"
 
 
 # Migrates a scanned (nested tree) journey — JourneyScanner.parse_journey output with
@@ -257,6 +253,20 @@ static func reachable_ids(graph: Dictionary, from_id: String = "") -> Dictionary
 	return seen
 
 
+# The set of nodes the journey itself plays: what START leads to, and what each of `entry_points` (other
+# nodes a run can begin at, see validate_graph) leads to. {} without a valid start.
+static func journey_ids(graph: Dictionary, entry_points: Array = []) -> Dictionary:
+	var nodes: Dictionary = graph.get("nodes", {})
+	var start: String = str(graph.get("start", ""))
+	if not nodes.has(start):
+		return {}
+	var ids: Dictionary = reachable_ids(graph, start)
+	for entry: Variant in entry_points:
+		if nodes.has(str(entry)) and not ids.has(str(entry)):
+			ids.merge(reachable_ids(graph, str(entry)))
+	return ids
+
+
 # The aftercare entry a round links to itself ("" when it has none, or `id` isn't a round). Only rounds
 # carry one: the "I came" button only exists during rounds.
 static func aftercare_of(graph: Dictionary, id: String) -> String:
@@ -273,6 +283,21 @@ static func aftercare_text_of(graph: Dictionary, id: String) -> String:
 	return str((node(graph, id) as Dictionary).get(AFTERCARE_TEXT_KEY, ""))
 
 
+# Where a pasted round's aftercare link leads. `linked_to` is the link of the round that was copied or
+# cut, `pasted_id_of` maps each pasted node's old id to its new one, and `nodes` is the graph's nodes.
+# A link into the pasted nodes follows them to their copies. A link to a node outside them is kept only
+# for a paste after a CUT (`after_a_cut`), which moves the round, and only while that node is still in
+# the graph; a copied round starts unlinked (the owner's call). "" for no link.
+static func pasted_aftercare_link(
+	linked_to: String, pasted_id_of: Dictionary, nodes: Dictionary, after_a_cut: bool
+) -> String:
+	if linked_to == "":
+		return ""
+	if pasted_id_of.has(linked_to):
+		return str(pasted_id_of[linked_to])
+	return linked_to if after_a_cut and nodes.has(linked_to) else ""
+
+
 # Sets a round's aftercare link and its hold text, in place ("" text = the journey's hold text).
 static func set_aftercare_link(n: Dictionary, to: String, text: String) -> void:
 	n[AFTERCARE_KEY] = to
@@ -282,26 +307,10 @@ static func set_aftercare_link(n: Dictionary, to: String, text: String) -> void:
 		n.erase(AFTERCARE_TEXT_KEY)
 
 
-# Remembers a PARENT round's own link before a rendition being authored overrides it — once, so a second
-# override still restores the parent's, not the first override's.
-static func mark_parent_aftercare(n: Dictionary) -> void:
-	if not n.has(AFTERCARE_PARENT_MARK):
-		n[AFTERCARE_PARENT_MARK] = {
-			"to": str(n.get(AFTERCARE_KEY, "")), "text": str(n.get(AFTERCARE_TEXT_KEY, ""))
-		}
-
-
-# Removes a round's aftercare link and its text, in place. A link a rendition being authored set on its
-# PARENT's round carries the parent's own link (AFTERCARE_PARENT_MARK) — that comes back instead of none.
+# Removes a round's aftercare link and its text, in place.
 static func drop_aftercare_link(n: Dictionary) -> void:
-	var parent: Variant = n.get(AFTERCARE_PARENT_MARK, {})
-	n.erase(AFTERCARE_PARENT_MARK)
 	n.erase(AFTERCARE_KEY)
 	n.erase(AFTERCARE_TEXT_KEY)
-	if parent is Dictionary and str((parent as Dictionary).get("to", "")) != "":
-		set_aftercare_link(
-			n, str((parent as Dictionary)["to"]), str((parent as Dictionary).get("text", ""))
-		)
 
 
 # Every aftercare ENTRY in the graph that resolves to a node: each round's own link, plus the journey's
@@ -387,13 +396,17 @@ static func _skip_markers(to: String, redirect: Dictionary) -> String:
 #   "no_start"    — start is empty or not a node (graph non-empty)
 #   "dangling"    — node `id` has an out-edge whose target `to` is not a node
 #   "cycle"       — node `id` is closed onto by a back-edge (it participates in a loop)
-#   "unreachable" — node `id` can't be reached from start (it would never play)
+#   "unreachable" — node `id` can't be reached from start or an entry point (it would never play)
 #   "aftercare_in_journey" — round `id` links its aftercare to `to`, a node the journey already plays
 #   "default_aftercare_in_journey" — the journey's default aftercare entry `id` is played by the journey
 #   "aftercare_rejoins" — aftercare node `id` has an out-edge back into the journey (to `to`)
 # Aftercare sequences are the run's ending rounds: they sit off the main journey and must never lead
 # back into it, so the last three block a save. `finish_id` is the journey's default aftercare entry.
-static func validate_graph(graph: Dictionary, finish_id: String = "") -> Array:
+# `entry_points` are other nodes a run can begin at, a sequel's STARTS FROM nodes (JourneySequel): what
+# they lead to is part of the journey, as what START leads to is.
+static func validate_graph(
+	graph: Dictionary, finish_id: String = "", entry_points: Array = []
+) -> Array:
 	var issues: Array = []
 	var nodes: Dictionary = graph.get("nodes", {})
 	if nodes.is_empty():
@@ -416,7 +429,7 @@ static func validate_graph(graph: Dictionary, finish_id: String = "") -> Array:
 		issues.append({"kind": "cycle", "id": id})
 	if not start_ok:
 		return issues  # reachability (and so the aftercare rules) needs a valid start
-	var journey_reach: Dictionary = reachable_ids(graph, start)
+	var journey_reach: Dictionary = journey_ids(graph, entry_points)
 	_check_aftercare_separation(graph, finish_id, journey_reach, issues)
 	# Unreachable nodes. Aftercare sequences live off the main graph — reachable only via the "I came"
 	# button — so they count as reachable rather than being flagged as islands.

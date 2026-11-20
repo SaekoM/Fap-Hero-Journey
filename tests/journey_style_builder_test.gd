@@ -17,7 +17,7 @@ func test_a_journeys_picker_offers_each_preset_and_custom() -> void:
 	assert_str(ids[-1]).is_equal(JourneyStyle.PRESET_CUSTOM)
 
 
-func test_a_games_picker_offers_the_journeys_style_first() -> void:
+func test_a_places_picker_offers_the_journeys_style_first() -> void:
 	var ids: Array[String] = JourneyStylePicker.option_ids(true)
 	assert_str(ids[0]).is_equal(JourneyStylePicker.OPTION_INHERIT)
 	assert_int(ids.size()).is_equal(JourneyStyle.PRESETS.size() + 2)
@@ -35,8 +35,8 @@ func test_a_journey_on_the_apps_own_stores_no_style() -> void:
 	assert_dict(stored).is_empty()
 
 
-# A game can pick the app's own to stand apart from a styled journey, so there it is stored.
-func test_a_game_on_the_apps_own_stores_it() -> void:
+# A place can pick the app's own to stand apart from a styled journey, so there it is stored.
+func test_a_place_on_the_apps_own_stores_it() -> void:
 	var stored: Dictionary = JourneyStylePicker.style_for_option(JourneyStyle.PRESET_APP, true, {})
 	assert_dict(stored).is_equal({"preset": JourneyStyle.PRESET_APP})
 	var inherited: Dictionary = JourneyStylePicker.style_for_option(
@@ -254,12 +254,8 @@ func test_a_sample_shown_elsewhere_still_follows_the_picker() -> void:
 
 
 func test_journey_info_says_what_the_style_is() -> void:
-	assert_str(MiniGameEditor.style_summary_text({}, false, {})).is_equal("The app's own")
-	assert_str(MiniGameEditor.style_summary_text(_stone(), false, {})).is_equal("Stone")
-	assert_str(MiniGameEditor.style_summary_text({}, true, _stone())).is_equal(
-		"The parent's style (Stone)"
-	)
-	assert_str(MiniGameEditor.style_summary_text(_stone(), true, {})).is_equal("Stone")
+	assert_str(MiniGameEditor.style_summary_text({})).is_equal("The app's own")
+	assert_str(MiniGameEditor.style_summary_text(_stone())).is_equal("Stone")
 
 
 # ── The button to try ────────────────────────────────────────────────────────

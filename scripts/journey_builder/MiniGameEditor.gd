@@ -196,20 +196,14 @@ func make_style_section() -> Control:
 	return box
 
 
-# What the summary in JOURNEY INFO says for `stored`. A rendition with no style of its own names its parent's.
-static func style_summary_text(
-	stored: Dictionary, in_rendition: bool, parents: Dictionary
-) -> String:
-	if in_rendition and JourneyStyle.normalize(stored).is_empty():
-		return "The parent's style (%s)" % JourneyStyle.summary(parents)
+# What the summary in JOURNEY INFO says for the stored style `stored`.
+static func style_summary_text(stored: Dictionary) -> String:
 	return JourneyStyle.summary(stored)
 
 
 func _update_style_summary() -> void:
 	if is_instance_valid(_style_summary):
-		_style_summary.text = style_summary_text(
-			_owner._journey_style, _owner._rendition_mode, _owner._rendition_parent_style
-		)
+		_style_summary.text = style_summary_text(_owner._journey_style)
 
 
 func open_style_editor() -> void:
@@ -240,9 +234,7 @@ func open_style_editor() -> void:
 	beside_the_scroll_bar.add_theme_constant_override("margin_right", STYLE_SCROLL_BAR_ROOM)
 	beside_the_scroll_bar.add_child(style_picker)
 	scroll.add_child(beside_the_scroll_bar)
-	# A rendition can go without a style of its own and play with what it is built on.
-	var inherit_label: String = "The parent's style" if _owner._rendition_mode else ""
-	style_picker.setup(_owner._journey_style, inherit_label, _owner._rendition_parent_style)
+	style_picker.setup(_owner._journey_style)
 	style_picker.changed.connect(_on_journey_style_changed)
 	columns.add_child(_make_style_previews(style_picker))
 
@@ -448,14 +440,6 @@ func _make_library_row(index: int) -> Control:
 	UITheme.style_label(badge, UITheme.MINIGAME, 10)
 	info.add_child(badge)
 
-	# A rendition shows the base's games so its nodes can play them, but only adds its own.
-	if _owner._rendition_parent_minigame_ids.has(str(definition["id"])):
-		var locked: Label = Label.new()
-		locked.text = "🔒 BASE"
-		UITheme.style_label(locked, UITheme.TEXT_HINT, 10)
-		row.add_child(locked)
-		return card
-
 	var edit_btn: Button = Button.new()
 	edit_btn.text = "✎ EDIT"
 	UITheme.style_button(edit_btn, UITheme.PURPLE_BRIGHT, 10, 4, 11)
@@ -509,11 +493,6 @@ func _confirm_delete(index: int) -> void:
 
 
 # ── One game's editor ────────────────────────────────────────────────────────
-
-
-# Whether this journey can edit the game `game_id`: a rendition shows its base's games, but can't change them.
-func can_edit(game_id: String) -> bool:
-	return not _owner._rendition_parent_minigame_ids.has(game_id)
 
 
 # Opens the game `game_id`, for anything that holds it by id rather than by its place in the library.
@@ -2780,13 +2759,12 @@ func make_node_editor(data: Dictionary, reselect: Callable) -> Control:
 					"Played by %d mini-game nodes — editing it changes all of them." % uses
 				)
 			)
-		if not _owner._rendition_parent_minigame_ids.has(game_id):
-			var edit_btn: Button = Button.new()
-			edit_btn.text = "✎ EDIT THIS GAME"
-			edit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			UITheme.style_button(edit_btn, UITheme.MINIGAME)
-			edit_btn.pressed.connect(func() -> void: open_definition(index, reselect.bind(0)))
-			col.add_child(edit_btn)
+		var edit_btn: Button = Button.new()
+		edit_btn.text = "✎ EDIT THIS GAME"
+		edit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITheme.style_button(edit_btn, UITheme.MINIGAME)
+		edit_btn.pressed.connect(func() -> void: open_definition(index, reselect.bind(0)))
+		col.add_child(edit_btn)
 
 	# One button, whatever the game: its type is picked inside its editor.
 	var new_btn: Button = Button.new()

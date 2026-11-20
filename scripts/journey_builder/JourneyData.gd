@@ -1632,8 +1632,7 @@ static func content_min_version(
 
 # Whether the graph needs a newer build than the first mini-games did (JOURNEY_MIN_APP_VERSION_NEWER_GAMES): a newer
 # game kind on a mini-game node, a Quick-Time Event with Hold or Mash prompts in a boss encounter, or a fork with more
-# choices than older builds could lay out. A rendition's nodes can also play its base's games, which the base's own
-# floor already covers.
+# choices than older builds could lay out.
 static func graph_needs_newer_build(graph: Dictionary, library: Array) -> bool:
 	for node: Variant in (graph.get("nodes", {}) as Dictionary).values():
 		if not (node is Dictionary):
@@ -1705,7 +1704,7 @@ static func new_journey_id() -> String:
 #
 # `min_version` raises the floor above the standing one for a journey whose CONTENT needs a newer app —
 # today that means keeping video an older decoder can't play. Blank means "nothing special", which is
-# the normal case and the only thing renditions ever pass.
+# the normal case.
 static func stamp_journey_identity(
 	meta: Dictionary, existing_id: String = "", min_version: String = ""
 ) -> void:
@@ -2653,30 +2652,8 @@ static func _tally(counts: Dictionary, name: String) -> void:
 		counts[name] = int(counts.get(name, 0)) + 1
 
 
-# How many storyboard lines put `character_id` on stage — the cast's counterpart of
-# setting_reference_count, read by the same three places for the same reason.
-static func character_reference_count(nodes: Dictionary, character_id: String) -> int:
-	if character_id == "":
-		return 0
-	var total: int = 0
-	for id: Variant in nodes:
-		var node: Variant = nodes[id]
-		if not (node is Dictionary):
-			continue
-		var data: Variant = (node as Dictionary).get("data", {})
-		if not (data is Dictionary):
-			continue
-		for line: Variant in (data as Dictionary).get("lines", []):
-			if not (line is Dictionary):
-				continue
-			for e: Variant in (line as Dictionary).get("stage", []):
-				if e is Dictionary and str((e as Dictionary).get("character", "")) == character_id:
-					total += 1
-	return total
-
-
-# `base` followed by every entry of `extra` whose id it doesn't already have — the additive rule a
-# rendition's settings and cast compose by (first id wins, so the base's entry is never shadowed).
+# `base` followed by every entry of `extra` whose id it doesn't already have (first id wins, so the
+# base's entry is never shadowed).
 # Returns a fresh list; neither input is touched. Entries without an id are appended as-is.
 static func merge_by_id(base: Array, extra: Array, key: String = "id") -> Array:
 	var out: Array = base.duplicate()
@@ -2692,20 +2669,6 @@ static func merge_by_id(base: Array, extra: Array, key: String = "id") -> Array:
 			continue
 		if id != "":
 			seen[id] = true
-		out.append(e)
-	return out
-
-
-# `list` without the entries whose id is in `ids`. `key` is "id" for the runtime shape and "Id" for
-# the on-disk one, so a journey.json block can be trimmed without a parse/coerce round trip.
-static func without_ids(list: Array, ids: Array, key: String = "id") -> Array:
-	var drop: Dictionary = {}
-	for i: Variant in ids:
-		drop[str(i)] = true
-	var out: Array = []
-	for e: Variant in list:
-		if e is Dictionary and drop.has(str((e as Dictionary).get(key, ""))):
-			continue
 		out.append(e)
 	return out
 
@@ -2858,7 +2821,7 @@ static func parse_flag_defs(raw: Array) -> Array:
 		var def: Dictionary = parse_flag_def(r)
 		var name: String = str(def["name"])
 		if name == "" or seen.has(name):
-			continue  # first wins, the rule a rendition's additive merge follows
+			continue  # first wins, the rule merge_by_id follows
 		seen[name] = true
 		out.append(def)
 	return out
@@ -3459,7 +3422,7 @@ static func parse_counter_defs(raw: Array) -> Array:
 		var def: Dictionary = parse_counter_def(r)
 		var name: String = str(def["name"])
 		# Two entries for one name would make "the ammo ceiling" ambiguous and leave the reader to pick.
-		# The first wins, which is also the rule a rendition's additive merge follows.
+		# The first wins, which is also the rule merge_by_id follows.
 		if name == "" or seen.has(name):
 			continue
 		seen[name] = true

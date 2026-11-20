@@ -131,8 +131,8 @@ func test_an_unnamed_row_never_reaches_disk() -> void:
 	assert_str(str((out[0] as Dictionary)["Name"])).is_equal("ammo")
 
 
-# Two rows for one name would make "the ammo ceiling" ambiguous. First wins — the same rule a
-# rendition's additive merge follows.
+# Two rows for one name would make "the ammo ceiling" ambiguous. First wins — the same rule
+# merge_by_id follows.
 func test_a_duplicate_name_is_dropped_on_parse() -> void:
 	var defs: Array = (
 		JourneyData
@@ -213,15 +213,31 @@ func test_names_in_graph_ignores_a_zero_delta() -> void:
 	assert_array(JourneyData.counter_names_in_graph(graph)).is_empty()
 
 
-# Renditions compose counters by NAME (settings and cast use ids). The base's entry always wins, so a
-# rendition can add a counter but never re-bound one every other rendition shares.
-func test_a_rendition_adds_counters_but_cannot_rebound_the_bases() -> void:
+# ── Merging two lists of declarations (JourneyData.merge_by_id) ──────────────
+# What a sequel takes from the journey it continues, and what a converted rendition brings: the first
+# list's entries are kept as they are, and the second adds only what the first does not have.
+
+
+# Counters and flags are merged by NAME (places, cast and items by id). The first list's entry always
+# wins, so the second can add a counter but never re-bound one.
+func test_merging_counters_by_name_keeps_the_first_definition() -> void:
 	var base: Array = [_def("ammo", 0, 12)]
 	var overlay: Array = [_def("ammo", 0, 999), _def("charges", 0, 3)]
 	var merged: Array = JourneyData.merge_by_id(base, overlay, "name")
 	assert_int(merged.size()).is_equal(2)
 	assert_int(int(JourneyData.counter_def(merged, "ammo")["max"])).is_equal(12)
 	assert_int(int(JourneyData.counter_def(merged, "charges")["max"])).is_equal(3)
+
+
+# The same rule by id: first list first, then the second's, first id wins.
+func test_merge_by_id_is_additive_and_the_base_wins_a_collision() -> void:
+	var base := [{"id": "a", "name": "Base A"}, {"id": "b", "name": "Base B"}]
+	var extra := [{"id": "b", "name": "Rend B"}, {"id": "c", "name": "Rend C"}]
+	var merged := JourneyData.merge_by_id(base, extra)
+	assert_int(merged.size()).is_equal(3)
+	assert_str(str((merged[1] as Dictionary)["name"])).is_equal("Base B")
+	assert_str(str((merged[2] as Dictionary)["name"])).is_equal("Rend C")
+	assert_int(base.size()).is_equal(2)  # inputs untouched
 
 
 # ── The builder's counter-change rows ─────────────────────────────

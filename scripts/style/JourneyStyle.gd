@@ -3,7 +3,7 @@ extends RefCounted
 
 # How a journey looks and sounds: seven independent parts (PARTS: palette, material, panel frame, particles, sound
 # set, transition and button feel).
-# A journey picks one style, a rendition may have its own, and a place may have a look of its own. A preset names all seven
+# A journey picks one style, and a place may have a look of its own. A preset names all seven
 # parts; CUSTOM lets the author pick each, and its palette may be four colours of the author's own.
 # MINIGAMES_DESIGN.md → "Journey style".
 #
@@ -12,7 +12,6 @@ extends RefCounted
 # the author's own files: `font` (a typeface for headings), `picture` {path, fit, strength} (behind every panel)
 # and `own_sounds` {slot: path} (recordings in place of the app's sounds):
 #   on a journey ("Style"), {} means the app's own style, which is how everything looked before styles;
-#   on a rendition ("Style"), {} means its parent's style;
 #   on a place ("Style"), {} means the journey's style; a place's style is a look only, and carries no files.
 # A mini-game has no style of its own: it takes the style of the place its node is in, or the journey's.
 #
@@ -286,8 +285,8 @@ const OWN_EDGE_DARKER: float = 0.3
 const OWN_INK: float = 0.85
 const OWN_INK_DIM: float = 0.6
 
-# The author's own files a style may carry. They are files like a mini-game's pictures: the save, the loader, a
-# rendition, the package export and the pre-save check all carry them (file_paths, with_file_paths).
+# The author's own files a style may carry. They are files like a mini-game's pictures: the save, the loader,
+# the package export and the pre-save check all carry them (file_paths, with_file_paths).
 const FONT_KEY: String = "font"
 # Whether the typeface is also used for story text: true, or not stored at all. It means nothing without a typeface.
 const FONT_STORY_KEY: String = "font_story"
@@ -941,7 +940,7 @@ static func normalize_own_colours(raw: Variant) -> Dictionary:
 	return colours
 
 
-# The style kept in a journey's or a rendition's file: under "Style", or where builds before the journey style
+# The style kept in a journey's file: under "Style", or where builds before the journey style
 # kept the mini-games' style.
 static func stored_in(file_data: Dictionary) -> Dictionary:
 	return normalize(file_data.get(JOURNEY_KEY, file_data.get(FORMER_JOURNEY_KEY, {})))
@@ -1051,8 +1050,8 @@ func _take_files(chosen: Dictionary) -> void:
 	own_sound_levels = (chosen.get(OWN_SOUND_LEVELS_KEY, {}) as Dictionary).duplicate()
 
 
-# Whether the stored `style` gives a look other than the app's own. A rendition that picks the app's own over a
-# styled parent counts as without one.
+# Whether the stored `style` gives a look other than the app's own. A place that picks the app's own over a
+# styled journey counts as without one.
 static func is_a_look(style: Variant) -> bool:
 	var normal: Dictionary = normalize(style)
 	return not normal.is_empty() and normal["preset"] != PRESET_APP

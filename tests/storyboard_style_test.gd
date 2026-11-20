@@ -130,7 +130,7 @@ func test_an_unknown_style_is_no_style() -> void:
 	assert_float(screen._vn_bar.offset_left).is_equal(0.0)
 
 
-# A rendition can pick the app's own over a styled parent, and gets the storyboard the app has always had.
+# A place can pick the app's own in a styled journey, and gets the storyboard the app has always had.
 func test_the_apps_own_chosen_outright_brings_no_look() -> void:
 	assert_bool(StyleInEffect.brings_a_look({})).is_false()
 	assert_bool(StyleInEffect.brings_a_look({"preset": JourneyStyle.PRESET_APP})).is_false()

@@ -2,7 +2,8 @@ extends GdUnitTestSuite
 
 # Per-round aftercare: a round's own "I came" target (JourneyGraph.AFTERCARE_KEY), beside the journey's
 # default aftercare. Covers the validation that keeps aftercare off the main journey, the journey.json
-# round-trip, and how a rendition carries the link (compose, envelope, extraction). Pure graph rules.
+# round-trip, and the hold text. Pure graph rules. (journey_compose_test covers the links an old
+# rendition adds.)
 
 
 func _n(type: String, outs: Array, aftercare: String = "") -> Dictionary:
@@ -48,6 +49,44 @@ func _issues_of(graph: Dictionary, kind: String, finish_id: String = "") -> Arra
 # ── Queries ──────────────────────────────────────────────────────────────────
 
 
+# Cut a round and paste it: it was moved, so it keeps its aftercare link.
+func test_a_cut_round_keeps_its_aftercare() -> void:
+	var pasted: Dictionary = {"boss": "boss_copy", "care1": "care1_copy"}
+	var only_the_round: Dictionary = {"boss": "boss_copy"}
+	var aftercare_left_behind: Dictionary = {"care1": _n("round", [])}
+	# Cut together with its aftercare round: the link follows to the pasted aftercare.
+	assert_str(JourneyGraph.pasted_aftercare_link("care1", pasted, {}, true)).is_equal("care1_copy")
+	# Cut on its own: it keeps the aftercare that stayed in the journey.
+	(
+		assert_str(
+			JourneyGraph.pasted_aftercare_link("care1", only_the_round, aftercare_left_behind, true)
+		)
+		. is_equal("care1")
+	)
+	# Cut on its own, and the aftercare deleted since: nothing to link to.
+	assert_str(JourneyGraph.pasted_aftercare_link("care1", only_the_round, {}, true)).is_empty()
+	assert_str(JourneyGraph.pasted_aftercare_link("", pasted, {}, true)).is_empty()
+
+
+# Copy a round and paste it: a copy starts unlinked, unless its aftercare was copied with it.
+func test_a_copied_round_links_only_to_aftercare_copied_with_it() -> void:
+	var pasted: Dictionary = {"boss": "boss_copy", "care1": "care1_copy"}
+	var only_the_round: Dictionary = {"boss": "boss_copy"}
+	var original_still_there: Dictionary = {"care1": _n("round", [])}
+	# Copied together with its aftercare: the pair works, the copy links to the copied aftercare.
+	(
+		assert_str(JourneyGraph.pasted_aftercare_link("care1", pasted, original_still_there, false))
+		. is_equal("care1_copy")
+	)
+	# Copied on its own: unlinked, though the original's aftercare is still there.
+	(
+		assert_str(
+			JourneyGraph.pasted_aftercare_link("care1", only_the_round, original_still_there, false)
+		)
+		. is_empty()
+	)
+
+
 func test_aftercare_of_reads_rounds_only() -> void:
 	var g := _journey()
 	assert_str(JourneyGraph.aftercare_of(g, "boss")).is_equal("care1")
@@ -63,19 +102,6 @@ func test_aftercare_ids_cover_every_sequence_and_the_default() -> void:
 	assert_bool(ids.has("care2")).is_true()  # reached through the sequence's out-edge
 	assert_bool(ids.has("soft")).is_true()  # the default entry
 	assert_bool(ids.has("boss")).is_false()
-
-
-func test_drop_aftercare_link_restores_a_parent_value() -> void:
-	var plain := _n("round", [], "care1")
-	JourneyGraph.drop_aftercare_link(plain)
-	assert_bool(plain.has(JourneyGraph.AFTERCARE_KEY)).is_false()
-	# A rendition's overlay link on a parent round gives the parent's own link back.
-	var marked := _n("round", [], "overlay_care")
-	marked[JourneyGraph.AFTERCARE_PARENT_MARK] = {"to": "care1", "text": "SUBMIT"}
-	JourneyGraph.drop_aftercare_link(marked)
-	assert_str(str(marked[JourneyGraph.AFTERCARE_KEY])).is_equal("care1")
-	assert_str(str(marked[JourneyGraph.AFTERCARE_TEXT_KEY])).is_equal("SUBMIT")  # the parent's words too
-	assert_bool(marked.has(JourneyGraph.AFTERCARE_PARENT_MARK)).is_false()
 
 
 # ── Validation ───────────────────────────────────────────────────────────────
@@ -142,98 +168,15 @@ func test_link_survives_to_json_and_back() -> void:
 	assert_bool((back["nodes"]["a"] as Dictionary).has(JourneyGraph.AFTERCARE_KEY)).is_false()
 
 
-func test_builder_mark_is_never_serialized() -> void:
-	var g := _journey()
-	g["nodes"]["boss"][JourneyGraph.AFTERCARE_PARENT_MARK] = ""
-	for entry: Dictionary in JourneyGraph.to_json(g)["Nodes"] as Array:
-		assert_bool(entry.has(JourneyGraph.AFTERCARE_PARENT_MARK)).is_false()
+# ── The hold text ────────────────────────────────────────────────────────────
 
 
-# ── Renditions ───────────────────────────────────────────────────────────────
-
-
-func test_compose_sets_a_parent_rounds_link() -> void:
-	var delta := {
-		"nodes": {"r_care": _n("storyboard", [])},
-		"aftercare_links": [{"node": "a", "to": "r_care"}],
-	}
-	var out := JourneyCompose.compose_graph(_journey(), delta)
-	assert_array(out["errors"]).is_empty()
-	assert_str(JourneyGraph.aftercare_of(out["graph"], "a")).is_equal("r_care")
-
-
-func test_compose_replaces_the_parents_link_without_touching_the_parent() -> void:
-	var parent := _journey()
-	var delta := {
-		"nodes": {"r_care": _n("storyboard", [])},
-		"aftercare_links": [{"node": "boss", "to": "r_care"}],
-	}
-	var out := JourneyCompose.compose_graph(parent, delta)
-	assert_str(JourneyGraph.aftercare_of(out["graph"], "boss")).is_equal("r_care")
-	assert_str(JourneyGraph.aftercare_of(parent, "boss")).is_equal("care1")  # parent unchanged
-
-
-func test_compose_breaks_loudly_on_a_bad_link() -> void:
-	var delta := {
-		"aftercare_links":
-		[
-			{"node": "nope", "to": "care1"},
-			{"node": "care1", "to": "care2"},  # a storyboard, not a round
-			{"node": "a", "to": "nope"},
-		]
-	}
-	var kinds: Array = []
-	for e: Dictionary in JourneyCompose.compose_graph(_journey(), delta)["errors"]:
-		kinds.append(str(e["kind"]))
-	assert_array(kinds).contains_exactly(
-		["missing_aftercare_node", "aftercare_not_round", "missing_aftercare_target"]
-	)
-
-
-func test_rendition_envelope_round_trips_links() -> void:
-	var rendition := {
-		"name": "Boss Aftercare",
-		"parent_id": "j_parent",
-		"nodes": {},
-		"aftercare_links": [{"node": "boss", "to": "r_care", "text": "Submit to Mira"}],
-	}
-	var json := JourneyRendition.coerce_rendition(rendition)
-	assert_array(json["AftercareLinks"]).is_equal(
-		[{"Node": "boss", "To": "r_care", "Text": "Submit to Mira"}]
-	)
-	var parsed := JourneyRendition.parse_rendition(json)
-	assert_array(parsed["aftercare_links"]).is_equal(
-		[{"node": "boss", "to": "r_care", "text": "Submit to Mira"}]
-	)
-
-
-func test_extracting_an_aftercare_sequence_carries_the_link() -> void:
-	# Pull the boss's aftercare chain into a rendition: the base round loses the link, the rendition
-	# carries it, and the link alone is enough to attach (no ordinary anchor exists).
-	var out := JourneyExtract.extract_rendition(_journey(), ["care1", "care2"])
-	assert_array(out["errors"]).is_empty()
-	var base_boss: Dictionary = out["base"]["nodes"]["boss"]
-	assert_bool(base_boss.has(JourneyGraph.AFTERCARE_KEY)).is_false()
-	assert_array(out["rendition"]["aftercare_links"]).is_equal(
-		[{"node": "boss", "to": "care1", "text": ""}]
-	)
-	# And composing it back restores the original link.
-	var back := JourneyCompose.compose_graph(out["base"], out["rendition"])
-	assert_str(JourneyGraph.aftercare_of(back["graph"], "boss")).is_equal("care1")
-
-
-# The hold text travels with the link: through journey.json, and when a rendition overlays a parent round.
-func test_hold_text_round_trips_and_composes() -> void:
+# The hold text travels with the link through journey.json.
+func test_hold_text_round_trips() -> void:
 	var g := _journey()
 	JourneyGraph.set_aftercare_link(g["nodes"]["boss"], "care1", "Submit to Mira")
 	var back := JourneyGraph.from_json(JourneyGraph.to_json(g))
 	assert_str(JourneyGraph.aftercare_text_of(back, "boss")).is_equal("Submit to Mira")
-	var delta := {
-		"nodes": {"r_care": _n("storyboard", [])},
-		"aftercare_links": [{"node": "a", "to": "r_care", "text": "Kneel"}],
-	}
-	var out := JourneyCompose.compose_graph(_journey(), delta)
-	assert_str(JourneyGraph.aftercare_text_of(out["graph"], "a")).is_equal("Kneel")
 
 
 # Dropping a link drops its text with it.

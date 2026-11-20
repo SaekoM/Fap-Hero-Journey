@@ -67,8 +67,7 @@
   nine slots (click, hover, story line, confirm, back, win, lose, tick, transition), each with a level: 100%
   plays it as recorded, lower is quieter, and it goes up to 200%. A recording in the transition slot is heard
   under a Fade too. The files are saved, loaded, packaged and checked with the journey like its other art.
-- **A place can have a look, and a rendition a style.** A **setting** can take a **LOOK** of its own for every
-  screen in that place, and a rendition can set a style or keep its parent's.
+- **A place can have a look.** A **setting** can take a **LOOK** of its own for every screen in that place.
 - **Shell Game, a new game between rounds.** One card is marked, every card turns face down, and they swap places.
   The player picks where the marked card ended up, once a round: click a card, or use **←** **→** and **E** or
   **Enter**. Creators set **ROUNDS**, **CARDS**, **SWAPS** and **SWAP TIME**, can have two pairs swap at once, and
@@ -116,8 +115,8 @@
   home, and a serial multi-axis device leans the way each tile slides. A journey that places one needs FHJ 0.9.4.
 - **Your own pictures on Memory Pairs' cards.** **CARD PICTURES** takes up to twelve, each in place of one built-in
   shape: upload files, or pick from the journey's own cover, cast portraits and settings' backdrops. Pictures are
-  shown still and cropped to the card. They are saved with the journey's other art and travel with a rendition and
-  an exported package.
+  shown still and cropped to the card. They are saved with the journey's other art and travel with an exported
+  package.
 - **One button for a new mini-game.** The library and the mini-game node each have a single **＋ NEW MINI-GAME** /
   **＋ NEW GAME** button in place of one per game. What the game is, is picked under **GAME TYPE** at the top of its
   editor, and can be changed later: the name, framing, style, attempts and character are kept, and switching back
@@ -147,38 +146,63 @@
 
 ### ◆ Sharing
 
-- **Journeys have revisions.** FHJ now counts the releases of a journey. A new journey is revision 1, exporting
-  releases the current revision, and your first save in the builder after an export starts the next one. **⬆ EXPORT**
-  begins by showing the revision you are releasing and asks for two optional things: a **label** players see in
-  place of the number ("1.2", "Halloween update") and one line on **what changed**.
+- **Journeys have revisions.** FHJ now counts the releases of a journey. A new journey is revision 1, releasing
+  writes the current revision, and your first save in the builder after a release starts the next one. A release
+  can carry two optional things: a **label** players see in place of the number ("1.2", "Halloween update") and
+  one line on **what changed**.
 - **The import preview says which revision a file is.** It shows the author's label, or "revision 3", and their
   line on what changed. When you already have the journey it adds *You have 1.1. This is 1.3.*, and warns you when
   the file is older than your copy. A journey's page shows its revision beside the author's name; your own
-  journeys add *(not released yet)* once you have saved since the last export.
+  journeys add *(not released yet)* once you have saved since the last release.
 - **Updating a journey keeps your progress.** Importing a newer file over your copy used to clear your saved run
   and your high scores every time. Your high scores are now kept, and your saved run is kept when the place it
   stood at is still in the journey. An author whose scoring changed can tick **Reset players' saved runs and
-  high scores with this revision** when exporting; the import preview warns you before that happens. Files made
-  before this version still clear both.
-- **Update files.** Once a journey has been exported self-contained, **⬆ EXPORT** offers **UPDATE ONLY**: a small
-  `.fhj` holding the new journey and only the files that changed. You pick the oldest revision it should work for;
-  players on that revision or any later one import it with **⬇ IMPORT** like any other file. An update is refused,
-  with the reason, when the copy is too old, already up to date, was edited in the builder, or isn't installed.
-  A failed or interrupted update leaves the installed journey as it was. An FHJ older than 0.9.4 refuses update
-  files outright.
+  high scores with this revision** on the release screen; the import preview warns you before that happens. Files
+  made before this version still clear both.
+- **Update files.** An update file is a small `.fhj` holding the new journey and only the files that changed. On
+  the release screen, **Update file** offers **Also for players on revision N or later** for each earlier release
+  in the same format: you pick the oldest revision the update should work for. Players on that revision or any
+  later one import it with **⬇ IMPORT** like any other file. An update is refused, with the reason, when the copy
+  is too old, already up to date, was edited in the builder, or isn't installed. A failed or interrupted update
+  leaves the installed journey as it was. An FHJ older than 0.9.4 refuses update files outright.
 - **A journey can continue another.** **JOURNEY INFO → ⏭ CONTINUES FROM** makes a journey a sequel: pick the
   earlier journey and tick what a finished run of it brings along (coins, score, items, flags, counters). A
   sequel is a journey of its own, plays without the earlier one installed, and each one's page names the other. A
   locked journey can't be continued.
+- **▶ CONTINUE TO, straight from the end screen.** Play a journey to its end and, when a sequel to it is
+  installed, the end screen offers **▶ CONTINUE TO** and its name above **RETURN TO CATALOGUE**. One click starts
+  the sequel with what you finished with. The earlier journey needs no change for this. A run ended early with
+  "I came" doesn't offer it. Up to three installed sequels each get a button; one that needs a newer FHJ gets
+  none.
+- **A sequel can go straight on.** **GO STRAIGHT ON from the earlier journey's ending** in **⏭ CONTINUES FROM** takes
+  a player who finishes the earlier journey straight into the sequel, as into a next node: the cover closes over the
+  last node and opens on the sequel's first, with no end screen between. The earlier journey's score is recorded.
+  With a run saved in the sequel, the end screen shows instead and **▶ CONTINUE TO** asks before replacing it.
+- **A journey and its sequels share one card.** The catalogue shows a series as one card, tagged with how many parts
+  it has, and its page has a carousel of the parts; each part shows its own PLAY, scores and buttons. A search or
+  tag matching any part shows the series and opens it on that part. An earlier journey that is not installed is
+  named in plain text on its sequel's page.
 - **▶ CONTINUE FROM.** Once you have finished the earlier journey, its sequel's page offers **▶ CONTINUE FROM**
-  beside **▶ PLAY**. It starts the sequel at its START with what its author chose to carry over. A flag or counter
+  beside **▶ PLAY**. It starts the sequel with what its author chose to carry over. A flag or counter
   arrives when the sequel declares one of the same name, a built-in item always, a custom item when the sequel has
-  the same one. Your finished run is not used up, and **▶ PLAY** still starts fresh. A continued run is marked
-  **CONTINUED** on the scoreboard.
+  the same one. Your finished run is not used up, and **▶ PLAY** still starts fresh. Deleting the earlier journey
+  removes its finished run. A continued run is marked **CONTINUED** on the scoreboard.
+- **A sequel can start where the earlier journey ended.** **STARTS FROM** in **⏭ CONTINUES FROM** lists the
+  earlier journey's endings, each with a dropdown of the sequel's nodes: a run continued from that ending begins
+  there (**▶ CONTINUE TO**, **GO STRAIGHT ON** and **▶ CONTINUE FROM** alike), and is tagged **⏭ START** on the
+  canvas. START is the default, and **▶ PLAY** always starts at START. The earlier journey needs no change. A node picked there counts as a way into the
+  journey, so a branch only a continued run reaches can be saved. Counters take their starting values, then the
+  carried ones replace them. An older FHJ starts at START.
+- **▶ TEST AS CONTINUED** in **⏭ CONTINUES FROM** saves and plays a sequel as a run continued from a picked ending,
+  with the TEST FROM HERE seeds standing in for the finished run.
+- **The journey page's cover fills its frame**, cropped at the edges, rather than sitting in dark bars, and a
+  series' cover no longer draws over the release screen and dialogs.
+- A finished run now always records the node it ended on. It was left empty when a journey ended on a storyboard,
+  a shop, a checkpoint or a fork choice leading nowhere.
 - **⧉ COPY ITS FLAGS, COUNTERS, ITEMS** in **⏭ CONTINUES FROM** adds the earlier journey's flags, counters and
   custom items to a sequel, so they can be carried over.
-- **Updates for split releases.** **UPDATE ONLY: SPLIT** writes a paid scripts update and, when scene video or the
-  cover changed, a free video update. Scene video still can't go into the paid file.
+- **Updates for split releases.** A split release with an update file writes a paid scripts update and, when
+  scene video or the cover changed, a free video update. Scene video still can't go into the paid file.
 - **A video pack no longer has to match the scripts pack's revision.** Videos are matched to the journey by their
   contents, not their file names, so a video pack from an earlier revision fills a newer one, and FHJ says how many
   videos are still missing when some changed. A video pack is never added to a journey you made on this computer.
@@ -186,21 +210,28 @@
   scripts pack, then updates from oldest to newest, then video.
 - **Your own journeys can't be overwritten by a package.** Importing a file of a journey you made on this computer
   now offers **IMPORT AS COPY** only. For a journey last saved before 0.9.4 FHJ can't tell whose it is, so it still
-  offers OVERWRITE, with a warning. Overwriting a copy you edited in the builder warns you too.
+  offers OVERWRITE, with a warning. Overwriting a copy you edited in the builder warns you too. An older `.zip`
+  journey has the same guard: it offers **IMPORT AS COPY** only.
 - **Exporting a journey you installed and then edited asks whose it is.** **AN UPDATE TO THE ORIGINAL** is for its
   author: it keeps its identity and moves to its next revision. **MY OWN JOURNEY** makes it a new journey with an
   identity of its own, starting at revision 1.
-- FHJ keeps a record of each release in a `releases` folder inside your journey's folder. It is never exported.
-  Journeys and files from before this version have no revision and work as before.
-- **Renditions can be converted into ordinary journeys.** Renditions are being retired in a later version. Pick
-  one in **VERSION** and click **⇄ CONVERT**: a rendition that only carries on from the base's endings becomes a
-  **sequel** you continue into with **▶ CONTINUE FROM**; any other becomes a **merged journey**, the base and
-  the rendition as one standalone journey, which keeps the rendition's high scores. The base is not changed, and
-  FHJ offers to remove the rendition afterwards.
+- FHJ keeps a record of each release in a `releases` folder inside your journey's folder. It is never put into a
+  file players get. Journeys and files from before this version have no revision and work as before.
+- **Renditions are retired.** Updates and sequels do their job with ordinary journeys. A rendition can no longer
+  be made, played, edited, imported or exported: **＋ RENDITION**, the **VERSION** picker and **RESUME PART 2**
+  are gone from a journey's page, and **EXTRACT TO RENDITION**, **MERGE INTO BASE** and the version dropdown
+  are gone from the builder. Importing a rendition file says so.
+- **A rendition you still have installed can be converted into an ordinary journey.** Its base journey's page
+  lists it with **⇄ CONVERT** and a 🗑 delete button. A rendition that only carries on from the base's endings
+  becomes a **sequel** you continue into with **▶ CONTINUE FROM**; any other becomes a **merged journey**, the
+  base and the rendition as one standalone journey, which keeps the rendition's high scores. The base is not
+  changed, and FHJ offers to remove the rendition afterwards. A rendition's saved run is not carried over. The
+  new journey is locked when the base or the rendition was, and a merged journey has the base's look.
 - **One release screen.** **⬆ EXPORT** on a journey now opens a single screen in place of the chain of dialogs:
   the revision's label and note, the format, the lock and its password, what a split sells, and the update file.
   **RELEASE ▸** asks for a folder and writes every file of the release into it under plain names, such as
   `My Journey r2.fhj` and `My Journey r1 to r2 (update).fhj`. The full files and the update are written together.
+  If the folder already holds files of those names, FHJ asks before replacing them.
 - **The screen remembers.** Your choices for a journey are kept for its next release, the lock password included
   (as a scrambled check, never the password), so every release unlocks with the same password.
 - **A list of what will happen, before it happens.** The release screen shows every file it will write with its
@@ -210,20 +241,62 @@
   unless you tick **Keep builder notes**. Your own journey keeps them.
 - **Master backup.** **EXPORT MASTER BACKUP…** on the release screen writes one unlocked file with everything in
   the journey's folder, builder notes and release history included. Importing it on another computer gives you
-  your own editable journey there. Keep it private.
+  your own editable journey there. Keep it private. It is offered only for a journey you made, not for one you
+  installed from a package.
 - **A locked journey is now sealed.** The lock used to be one line in a text file that anyone could delete. A
   locked export now stores the journey's structure sealed: it can't be opened or edited as text, and a sealed
   file that was altered is refused, with a message to import the journey again. Scripts and video stay ordinary
-  files. FHJ is open source, so this deters editing and is not copy protection.
+  files. The import preview says when a package is locked. FHJ is open source, so this deters editing and is not
+  copy protection.
 - **An author's password for a locked export.** When you lock an export you may set a password. Anyone who knows
-  it presses the locked EDIT button, types it, and their copy becomes an ordinary editable journey. Leave it
-  empty and nobody can unlock a copy; your own copy stays editable as always.
+  it presses **🔒 LOCKED** on the journey's page (it stands where **✎ EDIT JOURNEY** normally is), types it, and
+  their copy becomes an ordinary editable journey. Leave it empty and nobody can unlock a copy; your own copy
+  stays editable as always.
 - The scripts pack of a split export is sealed too, and an update is locked whenever a release it updates was. A
   locked package needs FHJ 0.9.4 or newer; an older version refuses to import it. A journey locked by an older
   version keeps working as it did.
 
 ### ◆ Fixes
 
+- **A copy you imported can be saved in the builder.** Saving went to the folder named after the journey, which was
+  the original's, and was refused. A journey now saves back to its own folder; only renaming it moves it.
+- **An imported copy is named "… (copy)"** so its card can be told from the original's. An update keeps the name.
+- **Releasing a big journey no longer freezes FHJ.** The files were copied into the release on the app's own
+  thread, so it stopped drawing whenever Windows had to wait for the drive, usually late in the release. They
+  are copied on a thread of their own now and the progress bar keeps moving. The drive is still busy while it
+  writes, so other programs may still feel it. Closing FHJ mid-release stops it and deletes the unfinished file.
+- **A round keeps its aftercare when you cut and paste it.** Pasting dropped the round's own aftercare link. A cut
+  round now keeps it: to the pasted aftercare when you cut both, else to the aftercare it had. A copy still starts
+  unlinked, unless you copy its aftercare with it, when it links to that copy.
+- **The default aftercare stays the default when you cut and paste it.** The journey went on naming the node
+  that was cut, so it had no default. The pasted copy is the default now, unless you picked another default (or
+  none) in between. Setting or changing the default can be undone like any other edit, and deleting its node
+  leaves the journey with no default.
+- **Overwriting with a newer scripts pack keeps your videos.** Every installed video used to be deleted, so the video
+  pack had to be imported again. The videos the new revision still uses are kept now, and FHJ says how many are
+  new and need the video pack.
+- **A journey from before journeys had IDs keeps one ID.** Its first release gave the file an ID the journey itself
+  never got, so its next save made another and its first update fitted nobody's copy. The release now writes
+  the ID into the journey too, and a journey released that way before takes the ID it went out with.
+- **Release files keep the journey's name as written.** `My Journey r1.fhj`, not `My_Journey r1.fhj`: only the
+  characters Windows forbids are left out.
+- **A split export no longer leaves files out.** A boss round's timeline (its attacks' scripts, the pictures and
+  sounds it cues, its music), a round's e-stim scripts and an override item's scripts were missing from the
+  scripts and video packs, so a journey released that way installed without them. They are packed now, and the
+  check before a release counts them.
+- **An item's use sound travels with the journey.** It was saved as a path on the author's own computer, so it
+  played there and nowhere else. It is now stored in the journey like the item's icon. Save the journey once in
+  the builder to bring an existing item's sound in.
+- **Importing checks the drive first, and stops on a failed write.** A journey is no longer installed when the
+  drive has too little room for it, and a file that can't be written whole stops the import with the copy you
+  already have left as it was. A package whose contents list is damaged is refused, where it could hang.
+- **An older `.zip` journey is imported the way an `.fhj` is.** It asks the same question with the same buttons
+  (**OVERWRITE**, **IMPORT AS COPY**, **SKIP**). Overwriting no longer removes your copy before the new one is in
+  place, so a failed import leaves it as it was, and the drive is checked for room first. Your saved run and high
+  scores follow the same rule as an `.fhj`. Release records inside a zip are left out: they belong to the
+  computer that made it.
+- **Enter and Esc act on what is in front.** With a dialog or the release screen open, Enter no longer presses
+  the button underneath again, and Esc closes the release screen, not the journey's page behind it.
 - **Saving a journey with pooled video no longer copies every video again on Windows.** FHJ meant to reuse the
   video already in the journey's folder by linking it, which takes no time and no extra disk space, but on
   Windows the link was always refused and the file was copied instead. Saves in the builder, installing an

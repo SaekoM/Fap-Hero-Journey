@@ -15,8 +15,7 @@ var bands: Array = []
 
 # Map backdrops (a journey's location images): a STACK drawn FIRST — under bands, edges and nodes — in
 # list order (first = bottom), in canvas-local space so they pan/zoom locked to the graph. Each entry is
-# { texture: Texture2D, offset: Vector2, scale: float, opacity: float }. Composed renditions layer the
-# base's backdrops (bottom) then each overlay's on top.
+# { texture: Texture2D, offset: Vector2, scale: float, opacity: float }.
 var backdrops: Array = []
 
 

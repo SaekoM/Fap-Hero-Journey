@@ -299,7 +299,7 @@ func test_counters_reset_on_fresh_start() -> void:
 # run could reach there, so a fork gated on a counter looked broken in test play.
 
 
-func _counter_journey() -> Dictionary:
+func _counter_limits_journey() -> Dictionary:
 	return {
 		"start": "a",
 		"nodes":
@@ -316,13 +316,77 @@ func _counter_journey() -> Dictionary:
 
 
 func test_a_journey_start_applies_starting_values() -> void:
-	GameState.StartJourney(_counter_journey())
+	GameState.StartJourney(_counter_limits_journey())
 	assert_int(GameState.CounterValue("Ammo")).is_equal(7)
 	assert_int(GameState.CounterValue("Health")).is_equal(5)
 
 
 func test_testing_from_a_node_starts_counters_at_zero_within_their_limits() -> void:
-	GameState.StartJourney(_counter_journey())
+	GameState.StartJourney(_counter_limits_journey())
 	assert_bool(GameState.SeekToNode("b")).is_true()
 	assert_int(GameState.CounterValue("Ammo")).is_equal(0)
 	assert_int(GameState.CounterValue("Health")).is_equal(2)  # its floor, not 0
+
+
+# ── A sequel begins at a chosen node (SERIES_DESIGN.md section 3) ────────────
+
+
+# A continued run that begins mid-journey is still the start of a run: counters take their starting values.
+func test_beginning_a_run_at_a_node_keeps_the_counters_starting_values() -> void:
+	GameState.StartJourney(_counter_limits_journey())
+	assert_bool(GameState.BeginAtNode("b")).is_true()
+	assert_str(GameState.CurrentNodeId()).is_equal("b")
+	assert_int(GameState.CounterValue("Ammo")).is_equal(7)
+	assert_int(GameState.CounterValue("Health")).is_equal(5)
+	# A node that isn't there leaves the run where it was.
+	assert_bool(GameState.BeginAtNode("nowhere")).is_false()
+	assert_str(GameState.CurrentNodeId()).is_equal("b")
+
+
+# Once a run is done its current node is "", but the node it ended on is still known: a sequel starts
+# according to it.
+func test_the_node_a_run_ended_on_is_kept_after_it_is_done() -> void:
+	(
+		GameState
+		. StartJourney(
+			{
+				"start": "a",
+				"nodes":
+				{
+					"a": {"type": "round", "data": {}, "out": [{"to": "s"}]},
+					"s": {"type": "storyboard", "data": {}, "out": []},
+				},
+			}
+		)
+	)
+	assert_str(GameState.ReachedNode).is_equal("a")
+	GameState.Advance()
+	assert_str(GameState.ReachedNode).is_equal("s")
+	GameState.Advance()  # off the storyboard, which leads nowhere: the run is done
+	assert_bool(GameState.IsSequenceDone()).is_true()
+	assert_str(GameState.ReachedNode).is_equal("s")
+
+
+# A fork choice that leads nowhere ends the run on the fork.
+func test_an_open_fork_choice_ends_the_run_on_the_fork() -> void:
+	(
+		GameState
+		. StartJourney(
+			{
+				"start": "f",
+				"nodes":
+				{
+					"f":
+					{
+						"type": "fork",
+						"data": {"title": "F"},
+						"out": [{"to": "", "name": "stop"}, {"to": "r", "name": "go"}],
+					},
+					"r": {"type": "round", "data": {}, "out": []},
+				},
+			}
+		)
+	)
+	GameState.ResolveFork(0)
+	assert_bool(GameState.IsSequenceDone()).is_true()
+	assert_str(GameState.ReachedNode).is_equal("f")

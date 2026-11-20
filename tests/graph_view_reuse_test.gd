@@ -64,8 +64,6 @@ func _live_node_panels(view: GraphView) -> int:
 
 
 func test_an_unchanged_node_keeps_its_control() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var view: GraphView = await _view(_graph())
 	var before: Dictionary = _ctrls(view)
 	view.refresh()
@@ -75,8 +73,6 @@ func test_an_unchanged_node_keeps_its_control() -> void:
 
 
 func test_a_moved_node_keeps_its_control_at_the_new_place() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var graph: Dictionary = _graph()
 	var view: GraphView = await _view(graph)
 	var before: Dictionary = _ctrls(view)
@@ -88,8 +84,6 @@ func test_a_moved_node_keeps_its_control_at_the_new_place() -> void:
 
 
 func test_a_data_change_rebuilds_only_that_node() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var graph: Dictionary = _graph()
 	var view: GraphView = await _view(graph)
 	var before: Dictionary = _ctrls(view)
@@ -103,8 +97,6 @@ func test_a_data_change_rebuilds_only_that_node() -> void:
 
 
 func test_selection_rebuilds_only_the_nodes_whose_highlight_changed() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var view: GraphView = await _view(_graph())
 	var before: Dictionary = _ctrls(view)
 	view.select_graph_node("a")
@@ -121,8 +113,6 @@ func test_selection_rebuilds_only_the_nodes_whose_highlight_changed() -> void:
 
 
 func test_a_warning_rebuilds_only_that_node() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var view: GraphView = await _view(_graph())
 	var before: Dictionary = _ctrls(view)
 	_warnings["c"] = "No funscript"
@@ -348,8 +338,6 @@ func _assert_cards_match(view: GraphView, fresh: GraphView) -> void:
 
 
 func test_toggling_traffic_rebuilds_no_card_and_matches_a_fresh_build() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var graph: Dictionary = _graph()
 	var view: GraphView = await _state_view(graph)
 	var before: Dictionary = _ctrls(view)
@@ -366,8 +354,6 @@ func test_toggling_traffic_rebuilds_no_card_and_matches_a_fresh_build() -> void:
 
 
 func test_state_marks_and_focus_rebuild_no_card_and_match_a_fresh_build() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var graph: Dictionary = _graph()
 	var view: GraphView = await _state_view(graph)
 	var before: Dictionary = _ctrls(view)
@@ -390,8 +376,6 @@ func test_state_marks_and_focus_rebuild_no_card_and_match_a_fresh_build() -> voi
 
 
 func test_route_and_traffic_together_rebuild_no_card_and_match_a_fresh_build() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var graph: Dictionary = _graph()
 	var view: GraphView = await _state_view(graph)
 	var before: Dictionary = _ctrls(view)
@@ -409,33 +393,27 @@ func test_route_and_traffic_together_rebuild_no_card_and_match_a_fresh_build() -
 
 # The opacity precedence the overlays have always had, in every combination.
 func test_overlay_alpha_precedence() -> void:
-	for ghosted: bool in [false, true]:
-		for focus_dimmed: bool in [false, true]:
-			for has_marks: bool in [false, true]:
-				for route_dimmed: bool in [false, true]:
-					var overlay: Dictionary = {
-						"ghosted": ghosted,
-						"focus_dimmed": focus_dimmed,
-						"state_marks": [_mark("flag", "k", "⚑ k")] if has_marks else [],
-						"route_dimmed": route_dimmed,
-					}
-					# The old build order: ghost, then focus (only without chips), then route — last wins.
-					var expected: float = 1.0
-					if ghosted:
-						expected = 0.4
-					if focus_dimmed and not has_marks:
-						expected = 0.3
-					if route_dimmed:
-						expected = 0.35
-					assert_float(GraphView.overlay_alpha(overlay)).is_equal_approx(expected, 0.0001)
+	for focus_dimmed: bool in [false, true]:
+		for has_marks: bool in [false, true]:
+			for route_dimmed: bool in [false, true]:
+				var overlay: Dictionary = {
+					"focus_dimmed": focus_dimmed,
+					"state_marks": [_mark("flag", "k", "⚑ k")] if has_marks else [],
+					"route_dimmed": route_dimmed,
+				}
+				# The old build order: focus (only without chips), then route — last wins.
+				var expected: float = 1.0
+				if focus_dimmed and not has_marks:
+					expected = 0.3
+				if route_dimmed:
+					expected = 0.35
+				assert_float(GraphView.overlay_alpha(overlay)).is_equal_approx(expected, 0.0001)
 
 
 # ── Edge list reuse ──────────────────────────────────────────────────────────
 
 
 func test_an_unchanged_layout_keeps_the_edge_list() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var view: GraphView = await _view(_graph())
 	var before: Array = view._edges.duplicate()  # the same edge dicts, by reference
 	view.select_graph_node("a")  # rebuilds a card, moves nothing
@@ -446,8 +424,6 @@ func test_an_unchanged_layout_keeps_the_edge_list() -> void:
 
 
 func test_a_move_or_an_edge_change_rebuilds_the_edge_list() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var graph: Dictionary = _graph()
 	var view: GraphView = await _view(graph)
 	var before: Array = view._edges.duplicate()
@@ -465,8 +441,6 @@ func test_a_move_or_an_edge_change_rebuilds_the_edge_list() -> void:
 
 # A kept edge list is exactly what a fresh view draws for the same graph.
 func test_a_kept_edge_list_matches_a_fresh_build() -> void:
-	if not GraphView.REUSE_NODE_CONTROLS:
-		return
 	var graph: Dictionary = _graph()
 	var view: GraphView = await _view(graph)
 	view.select_graph_node("b")

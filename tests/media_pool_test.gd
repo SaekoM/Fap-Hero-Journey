@@ -184,25 +184,6 @@ func test_is_pooled_content_file() -> void:
 	assert_bool(JourneyData.is_pooled_content_path("user://j/content/m_abc123.mp4")).is_false()
 
 
-# try_hardlink makes a second name for the same bytes; editing one is visible through the other
-# (same inode), and it never clobbers an existing destination.
-func test_try_hardlink_shares_data() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR + "/content"))
-	var src := TEST_DIR + "/content/m_src.txt"
-	var f := FileAccess.open(src, FileAccess.WRITE)
-	f.store_string("pooled-bytes")
-	f.close()
-
-	var dst := TEST_DIR + "/staging/m_dst.txt"
-	var linked: bool = MediaPoolService.try_hardlink(src, dst)
-	# Hardlinks need same-volume support; skip the assertion if the platform/test dir can't (the
-	# save path falls back to copy there anyway). When it DID link, the data must be shared.
-	if linked:
-		assert_str(FileAccess.get_file_as_string(dst)).is_equal("pooled-bytes")
-		# Won't overwrite an existing destination.
-		assert_bool(MediaPoolService.try_hardlink(src, dst)).is_false()
-
-
 # Windows' mklink reads a forward slash as the start of an option, so it must be handed backslashes.
 func test_the_link_command_gets_backslashes() -> void:
 	(
@@ -211,10 +192,12 @@ func test_the_link_command_gets_backslashes() -> void:
 	)
 
 
-# A link really is made where the platform can make one: the same folder is always the same volume.
-func test_try_hardlink_links_on_windows() -> void:
-	if OS.get_name() != "Windows":
-		return
+# try_hardlink makes a second name for the same bytes, and never over a file that is already there.
+# The link is asserted, not skipped when it fails: both names are in one folder, so they are on one
+# volume, and Windows (mklink) and the others (ln) can all link there. A failed link used to pass here
+# unnoticed. The one case this cannot hold is a user-data path with a character the Windows command
+# line gives a meaning to (% ^ & !), which try_hardlink refuses on purpose.
+func test_try_hardlink_makes_one_file_under_two_names() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR + "/content"))
 	var src := TEST_DIR + "/content/m_linked_src.txt"
 	var f := FileAccess.open(src, FileAccess.WRITE)
@@ -225,12 +208,17 @@ func test_try_hardlink_links_on_windows() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(dst))
 
 	assert_bool(MediaPoolService.try_hardlink(src, dst)).is_true()
+	assert_str(FileAccess.get_file_as_string(dst)).is_equal("pooled-bytes")
 
 	# One file under two names: what is written through one name is read through the other.
 	var through_the_link := FileAccess.open(dst, FileAccess.READ_WRITE)
 	through_the_link.store_string("CHANGED")
 	through_the_link.close()
 	assert_str(FileAccess.get_file_as_string(src)).is_equal("CHANGEDbytes")
+
+	# Won't overwrite an existing destination.
+	assert_bool(MediaPoolService.try_hardlink(src, dst)).is_false()
+	assert_str(FileAccess.get_file_as_string(dst)).is_equal("CHANGEDbytes")
 
 
 # A path the command line would misread is refused, so the caller copies the file.

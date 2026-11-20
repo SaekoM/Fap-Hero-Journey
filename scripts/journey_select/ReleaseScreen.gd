@@ -17,6 +17,11 @@ signal release_confirmed(release: Dictionary, choices: Dictionary)
 signal password_wanted
 signal master_backup_wanted
 
+# Whether EXPORT MASTER BACKUP is offered: only for a journey made on this computer. A copy installed
+# from a package is someone else's journey, and a backup of it restored as "the original" would pass for
+# its maker's own. Set before open().
+var offers_master_backup: bool = true
+
 const PANEL_WIDTH: int = 680
 const MOST_PANEL_HEIGHT: int = 640
 const SPACE_AROUND_THE_PANEL: int = 220
@@ -81,6 +86,9 @@ func open(
 			_has_scene_video = true
 	var remembered: Dictionary = JourneyReleasePlan.read_choices(folder_abs)
 	_password_record = remembered["Password"]
+	# The screen stops the mouse, but the button that opened it would keep the keyboard and could be
+	# pressed again from underneath with Enter. So nothing keeps the focus.
+	get_viewport().gui_release_focus()
 	_build(release_state, remembered)
 	_refresh()
 
@@ -296,6 +304,8 @@ func _build_buttons(page: VBoxContainer) -> void:
 	var button_row: HBoxContainer = HBoxContainer.new()
 	button_row.add_theme_constant_override("separation", 10)
 	var master_button: Button = Button.new()
+	# Only the journey's maker has a master to back up (see offers_master_backup).
+	master_button.visible = offers_master_backup
 	master_button.text = "EXPORT MASTER BACKUP…"
 	master_button.tooltip_text = "One unlocked file with everything in the journey's folder, builder notes and release history included, for your own safekeeping. Importing it on another computer gives you your editable journey there. It releases nothing."
 	UITheme.style_button(master_button, UITheme.PURPLE_MID, 14, 8)

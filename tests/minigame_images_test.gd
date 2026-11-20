@@ -65,14 +65,6 @@ func test_a_loaded_journey_finds_a_games_pictures_in_its_own_folder() -> void:
 	assert_array(library[0]["faces"]).is_equal(["C:/journeys/vault/media/game_mg_pairs_0.png"])
 
 
-func test_a_renditions_own_game_finds_its_pictures_in_the_renditions_folder() -> void:
-	var delta: Dictionary = {"minigames": [_pairs_game(["media/game_mg_pairs_0.png"])]}
-	JourneyRendition.resolve_delta_paths(delta, "C:/journeys/vault_remix")
-	assert_array(delta["minigames"][0]["faces"]).is_equal(
-		["C:/journeys/vault_remix/media/game_mg_pairs_0.png"]
-	)
-
-
 func test_a_package_ships_a_games_pictures_as_the_creators_art() -> void:
 	var saved: Dictionary = {"MiniGames": [_pairs_game(["media/game_mg_pairs_0.png"])]}
 	var assets: Array = JourneyPackage.enumerate_assets(saved)

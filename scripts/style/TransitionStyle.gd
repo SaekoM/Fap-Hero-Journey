@@ -84,6 +84,9 @@ const SOUND_OF_KIND: Dictionary = {
 # Set on GameState by a run that closed its cover over its last node, for the end screen to open one in its place
 # (GameLoop._leave_for_the_end_screen, EndScreen._open_the_cover_the_run_closed).
 const END_SCREEN_COVER_META: String = "_end_screen_opens_the_cover"
+# Set the same way by a run that goes straight into its sequel (GameLoop._go_straight_into): the sequel's run starts
+# under that cover and opens it over its first node, as between nodes.
+const NEXT_PART_COVER_META: String = "_next_part_opens_the_cover"
 # What a play of the transition in the builder's preview takes: to close, held closed, and to open.
 const PREVIEW_CLOSE_SECS: float = 0.45
 const PREVIEW_HOLD_SECS: float = 0.3

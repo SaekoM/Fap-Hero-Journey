@@ -65,7 +65,7 @@ const KINDS_FROM_0_9_4: Array[String] = [
 
 # The pictures a game's creator may give it, by kind, as [the definition's key, the most it holds]: a list of paths.
 # A path is wherever the creator's file is while the journey is being built, journey-relative once saved, and
-# absolute again once loaded. Everything that moves a journey's files (the save, a rendition, the package, the
+# absolute again once loaded. Everything that moves a journey's files (the save, the package, the
 # loader) reads them through image_paths and with_image_paths, so a new kind only has to be listed here.
 const IMAGE_LISTS: Dictionary = {
 	MemoryPairsGame.KIND: ["faces", MemoryGlyphs.COUNT],

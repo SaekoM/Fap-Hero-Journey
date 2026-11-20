@@ -1,23 +1,23 @@
-class_name RenditionCarousel
+class_name SeriesCarousel
 extends Control
 
-## The detail modal's cover area when a journey has renditions: one card per version — the base first,
-## then each rendition — showing the selected one's cover FULL-BLEED, with the others a slide away.
-## Replaces the VERSION dropdown: a rendition is mostly its cover, and a list of names hid the one thing
-## that told them apart.
+## The detail modal's cover area for a series (a journey and its sequels, JourneySeries): one card per
+## part, the first part first, showing the selected one's cover FULL-BLEED, with the others a slide away.
+## A part is mostly its cover, and a list of names would hide the one thing that tells them apart.
+## (It began as the carousel of the retired renditions, at commit 6e6a70b.)
 ##
 ## Full-bleed rather than the usual peeking-neighbours carousel. Peeking cost better than a third of the
 ## frame's width, and the frame is the only place a cover is ever shown large — a 16:9 banner fitted into
 ## the remainder was a thin ribbon in a tall letterbox. The neighbours now sit exactly one frame to each
-## side, so stepping slides them through; a dot row says how many versions there are and where you are,
+## side, so stepping slides them through; a dot row says how many parts there are and where you are,
 ## which is what the peek was really for.
 ##
 ## Pure presentation. The owner hands over the entries and listens for `selected_changed`; what a
-## selection MEANS (compose the stack, swap the description, gate EDIT) stays in JourneySelect.
+## selection MEANS (the page shows that part) stays in JourneySelect.
 ##
-## Entry: {label: String, cover_path: String, dimmed: bool}. `dimmed` marks an inherited cover — a
-## rendition without art of its own shows the base's, visibly muted, so it reads as "borrowed" rather
-## than "identical".
+## Entry: {label: String, cover_path: String, dimmed: bool}. `dimmed` marks an inherited cover — a part
+## without art of its own shows the first part's, visibly muted, so it reads as "borrowed" rather than
+## "identical".
 
 ## Fired when the centred card changes, by any route (arrows, click, wheel, keys, or select()).
 signal selected_changed(index: int)
@@ -44,6 +44,8 @@ var _side_slot: HBoxContainer = null  # owner-supplied control beside the name (
 var _left: Button = null
 var _right: Button = null
 var _tween: Tween = null
+# Whether ← / → may step the carousel now (the owner says no while a dialog is open over the page).
+var may_take_keys: Callable = Callable()
 
 
 func _ready() -> void:
@@ -92,12 +94,14 @@ func set_entries(entries: Array, selected: int = 0) -> void:
 	_rebuild_dots()
 	_selected = clampi(selected, 0, maxi(0, _entries.size() - 1))
 	# Cards were appended after the chrome; drawing follows tree order, so the overlays go back on top.
+	# Tree order and never z_index: a raised z_index draws over everything at the default level, the
+	# release screen and the page's dialogs included.
 	for chrome: Control in [_left, _right, _scrim, _label, _dots, _side_slot]:
 		chrome.move_to_front()
 	_layout(false)
 
 
-## A control to show beside the selected version's name — the owner's delete button, typically.
+## A control to show beside the selected part's name — the owner's delete button, typically.
 func set_side_control(control: Control) -> void:
 	for c: Node in _side_slot.get_children():
 		_side_slot.remove_child(c)
@@ -139,13 +143,14 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
-# Left / Right walk the versions while the modal is open. Only when visible: the carousel lives inside
+# Left / Right walk the parts while the modal is open. Only when visible: the carousel lives inside
 # the detail modal, so hidden means the modal is closed and the keys belong to the catalogue grid.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if (
 		not is_visible_in_tree()
 		or not (event is InputEventKey)
 		or not (event as InputEventKey).pressed
+		or (may_take_keys.is_valid() and not bool(may_take_keys.call()))
 	):
 		return
 	var key: InputEventKey = event
@@ -200,7 +205,9 @@ func _make_card(entry: Dictionary, index: int) -> Control:
 	var pic: TextureRect = TextureRect.new()
 	pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	# Filling the frame, cropped at the edges, rather than letterboxed in dark bars (the owner's call,
+	# 2026-11-20; the single cover on the page does the same).
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var img: Image = JourneyData.load_image_smart(str(entry.get("cover_path", "")))
 	if img != null:
@@ -224,9 +231,12 @@ func _make_card(entry: Dictionary, index: int) -> Control:
 	return card
 
 
-# One dot per version — what the peeking neighbours used to say: how many there are, and where you are.
+# One dot per part — what the peeking neighbours used to say: how many there are, and where you are.
 func _rebuild_dots() -> void:
+	# Taken out of the row at once: queue_free alone leaves the old dots counted (and lit) until the frame
+	# ends.
 	for d: Node in _dots.get_children():
+		_dots.remove_child(d)
 		d.queue_free()
 	if _cards.size() < 2:
 		return
@@ -279,7 +289,6 @@ func _layout(animated: bool) -> void:
 		# Neighbours are only drawn while a slide is in flight; at rest they sit off frame anyway, and
 		# leaving them hidden keeps a stack of full-size covers out of the draw list.
 		card.visible = offset == 0 or animated
-		card.z_index = 2 if offset == 0 else 1
 		card.modulate.a = 1.0
 		if _tween != null:
 			_tween.tween_property(card, "position", target, SLIDE_SECS)
@@ -296,15 +305,13 @@ func _layout(animated: bool) -> void:
 	_right.visible = _selected < _cards.size() - 1
 	_left.position = Vector2(4.0, (frame.y - _left.size.y) * 0.5)
 	_right.position = Vector2(frame.x - _right.size.x - 4.0, (frame.y - _right.size.y) * 0.5)
-	_left.z_index = 3
-	_right.z_index = 3
 
 	# Name strip over the picture's foot: scrim, label centred, side control hugging the right. As tall
 	# as the side control needs, so a button bigger than the text is never clipped by clip_contents.
 	#
-	# The width is reserved whether or not the control is SHOWING. Only a rendition has a delete button,
-	# so measuring the strip by what is visible made the name jump sideways the moment you stepped off
-	# the base — a layout that moves as you browse reads as a glitch. The gutter is the same on both
+	# The width is reserved whether or not the control is SHOWING. A side control shown for some parts
+	# only would otherwise make the name jump sideways as you step between parts — a layout that moves
+	# as you browse reads as a glitch. The gutter is the same on both
 	# sides, so the name sits on the frame's centre line in every case.
 	var side_min: Vector2 = Vector2.ZERO
 	for c: Node in _side_slot.get_children():
@@ -315,18 +322,14 @@ func _layout(animated: bool) -> void:
 	_scrim.visible = true
 	_scrim.position = Vector2(0.0, strip_y)
 	_scrim.size = Vector2(frame.x, strip_h)
-	_scrim.z_index = 3
 	_label.text = str(_entries[_selected].get("label", ""))
 	_label.position = Vector2(side_min.x, strip_y)
 	_label.size = Vector2(maxf(0.0, frame.x - side_min.x * 2.0), strip_h)
-	_label.z_index = 4
 	_side_slot.position = Vector2(frame.x - side_min.x, strip_y + (strip_h - side_min.y) * 0.5)
 	_side_slot.size = side_min
-	_side_slot.z_index = 4
 
 	# Dots sit just above the strip.
 	_paint_dots()
 	var dots_size: Vector2 = _dots.get_combined_minimum_size()
 	_dots.position = Vector2((frame.x - dots_size.x) * 0.5, strip_y - dots_size.y - 6.0)
 	_dots.size = dots_size
-	_dots.z_index = 4

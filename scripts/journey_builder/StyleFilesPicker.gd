@@ -64,7 +64,7 @@ func _init() -> void:
 
 
 # Shows the files `stored` (a style as saved) carries. They can only be changed while `available`: a journey on
-# the app's own look, or a rendition on its parent's style, stores no style to carry them.
+# the app's own look stores no style to carry them.
 func show_files(stored: Dictionary, available: bool) -> void:
 	_files = JourneyStyle.with_files_of({}, JourneyStyle.normalize(stored))
 	_unavailable_hint.visible = not available

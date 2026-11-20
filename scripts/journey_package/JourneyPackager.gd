@@ -48,12 +48,14 @@ static func export_journey(
 	var journey_data: Dictionary = _read_json(journey_json_abs)
 	if journey_data.is_empty():
 		return _err("journey.json is empty or malformed.")
+	if JourneyRendition.is_rendition(journey_data):
+		return _err(RENDITION_NOT_EXPORTED)
 
-	# A package must be self-identifying: a journey with no JourneyId can't be de-duplicated on re-import
-	# or anchored by a rendition. Mint one INTO the package (source folder left untouched — it earns its
-	# own id on its next builder save).
-	if str(journey_data.get("JourneyId", "")).strip_edges() == "":
-		journey_data["JourneyId"] = JourneyData.new_journey_id()
+	# A package must be self-identifying: a journey with no JourneyId can't be de-duplicated on
+	# re-import. One from before ids is given one here (_give_the_journey_an_id).
+	var id_refusal: String = _give_the_journey_an_id(journey_data, folder_abs)
+	if id_refusal != "":
+		return _err(id_refusal)
 	_stamp_release(journey_data, folder_abs, release)
 
 	var cover_rel: String = _find_cover_rel(folder_abs)
@@ -202,8 +204,11 @@ static func export_split(
 	var journey_data: Dictionary = _read_json(journey_json_abs)
 	if journey_data.is_empty():
 		return _err("journey.json is empty or malformed.")
-	if str(journey_data.get("JourneyId", "")).strip_edges() == "":
-		journey_data["JourneyId"] = JourneyData.new_journey_id()
+	if JourneyRendition.is_rendition(journey_data):
+		return _err(RENDITION_NOT_EXPORTED)
+	var id_refusal: String = _give_the_journey_an_id(journey_data, folder_abs)
+	if id_refusal != "":
+		return _err(id_refusal)
 	_stamp_release(journey_data, folder_abs, release)
 
 	var cover_rel: String = _find_cover_rel(folder_abs)
@@ -469,7 +474,7 @@ static func _entries_named(entries: Array, files: Array) -> Array:
 
 # Stamps the revision this export releases, with the author's label and note, into the journey data that
 # goes into the package. The journey's own folder is left as it is: its record of the release is written
-# by _record_release once the package exists. A rendition has no revisions.
+# by _record_release once the package exists.
 #
 # `release` is what the author chose for it: {label, note, resets_progress, keep_notes,
 # password_record}. A release that does not ask for players' progress to be reset still carries the
@@ -482,8 +487,6 @@ static func _stamp_release(
 ) -> void:
 	if not bool(release.get("keep_notes", false)):
 		JourneyReleasePlan.leave_out_builder_notes(journey_data)
-	if JourneyRendition.is_rendition(journey_data):
-		return
 	var revision: int = JourneyRelease.revision_to_release(
 		JourneyRelease.revision_in(journey_data), JourneyRelease.latest_released(folder_abs)
 	)
@@ -547,10 +550,61 @@ static func survey_for_release(journey_folder: String) -> Dictionary:
 const MASTER_PACK: String = "master"
 
 
+# A journey from before ids has none until it is released or saved in the builder. Released first, it
+# gets one here, written into its own file as well as the package: the builder then keeps it, and its
+# later releases and updates carry the id the players' copies have. Leaves `journey_data` with its id.
+# Returns "" or why the journey's file could not be given one (then nothing is released).
+#
+# One released by an older build already went out with an id the package was given and its own file
+# never was; the release record kept it, and it is that id the journey takes, so players' copies match.
+static func _give_the_journey_an_id(journey_data: Dictionary, folder_abs: String) -> String:
+	if str(journey_data.get("JourneyId", "")).strip_edges() != "":
+		return ""
+	var journey_json_abs: String = folder_abs.path_join("journey.json")
+	var on_disk: Dictionary = _read_json(journey_json_abs)
+	if on_disk.is_empty():
+		return "This journey's file could not be read. Nothing was released."
+	var new_id: String = id_already_released(folder_abs)
+	if new_id == "":
+		new_id = JourneyData.new_journey_id()
+	on_disk["JourneyId"] = new_id
+	if not JourneySeal.write_file(journey_json_abs, on_disk):
+		return "This journey's file could not be given its ID (is it open in another program?). Nothing was released."
+	journey_data["JourneyId"] = new_id
+	return ""
+
+
+# The id the journey's newest release record went out with, or "" when there is none.
+static func id_already_released(folder_abs: String) -> String:
+	var released: Array[int] = JourneyRelease.released_revisions(folder_abs)
+	for index: int in range(released.size() - 1, -1, -1):
+		var record: Dictionary = JourneyRelease.read_record(folder_abs, released[index])
+		var released_id: String = str(record.get("JourneyId", "")).strip_edges()
+		if released_id != "":
+			return released_id
+	return ""
+
+
+# Renditions are retired: one still installed is converted into an ordinary journey, never exported.
+const RENDITION_NOT_EXPORTED: String = "A rendition can no longer be exported. Convert it into an ordinary journey first."
+
+
+# Why a journey of this origin (JourneyUpdate.ORIGIN_*) cannot be backed up as a master, or "" when it
+# can. A master backup restores the journey as its maker's own, so only the maker's copy has one.
+static func master_backup_refusal(origin: String) -> String:
+	match origin:
+		JourneyUpdate.ORIGIN_MASTER:
+			return ""
+		JourneyUpdate.ORIGIN_INSTALLED:
+			return "A master backup is only for a journey you made. This one was installed from a package."
+	return "FHJ can't tell whether this journey was made here. Save it in the builder once, then back it up."
+
+
 # Writes the author's own safekeeping copy of a journey: one unlocked file with everything in its
 # folder, the builder's notes and the release records (and the remembered release choices) included.
 # Importing it gives a journey made on that computer, with its release history, not an installed copy.
 # It releases nothing: no revision is stamped and no record is written. Returns {ok, error}.
+# Refused for a journey that was not made on this computer (master_backup_refusal).
 static func export_master(
 	journey_folder: String,
 	out_abs: String,
@@ -562,11 +616,14 @@ static func export_master(
 	if journey_data.is_empty():
 		return _err("journey.json is missing, empty or malformed.")
 	if JourneyRendition.is_rendition(journey_data):
-		return _err("A rendition has no master backup of its own.")
+		return _err(RENDITION_NOT_EXPORTED)
 	if bool(journey_data.get("Locked", false)):
 		return _err("A locked journey can't be backed up as a master.")
 	if str(journey_data.get("JourneyId", "")).strip_edges() == "":
 		return _err("This journey has no ID yet. Save it in the builder once, then back it up.")
+	var refusal: String = master_backup_refusal(JourneyUpdate.origin_of(folder_abs, journey_data))
+	if refusal != "":
+		return _err(refusal)
 
 	var cover_rel: String = _find_cover_rel(folder_abs)
 	var manifest: Dictionary = JourneyPackage.build_manifest(
@@ -614,8 +671,6 @@ static func _list_files(entries: Array) -> Array:
 static func _record_release(
 	export_result: Dictionary, folder_abs: String, journey_data: Dictionary, packages: Array
 ) -> Dictionary:
-	if JourneyRendition.is_rendition(journey_data):
-		return export_result
 	var listed_packages: Array = []
 	for package: Dictionary in packages:
 		var listed: Dictionary = {
@@ -681,6 +736,19 @@ static func install(
 		return idx
 
 	var journeys_root: String = SettingsService.get_journeys_dir()
+	# The whole journey is written beside the one it may replace before anything is swapped, so the
+	# drive has to hold both for a moment.
+	var bytes_to_write: int = 0
+	for listed: Dictionary in idx["files"]:
+		bytes_to_write += int(listed["size"])
+	var space_left: int = _space_left_in(journeys_root)
+	if space_left > 0 and space_left < bytes_to_write:
+		return _err(
+			(
+				"Not enough disk space to install this journey: it needs %s and %s is free. Nothing was changed."
+				% [String.humanize_size(bytes_to_write), String.humanize_size(space_left)]
+			)
+		)
 	# Dot-prefixed so JourneyScanner skips a leftover staging folder if the app dies mid-extract.
 	var staging: String = journeys_root + "/.~import_" + folder_name
 	var staging_abs: String = ProjectSettings.globalize_path(staging)
@@ -698,10 +766,55 @@ static func install(
 		JourneyData.delete_dir_recursive(staging_abs)
 		return _err(BROKEN_SEAL_IN_PACKAGE)
 
+	# A scripts pack holds no scene video. Overwriting a copy that has its video keeps the videos the new
+	# revision still uses, found by content as an update finds them; only new or changed ones are missing.
+	var final_abs: String = ProjectSettings.globalize_path(journeys_root + "/" + folder_name)
+	var video_files: Array = (
+		(idx["manifest"] as Dictionary).get("VideoFiles", [])
+		if idx["manifest"] is Dictionary
+		else []
+	)
+	var carried_videos: Array = []
+	if new_id == "" and not video_files.is_empty() and DirAccess.dir_exists_absolute(final_abs):
+		# Every name becomes a path in the journey's folder, as for an update's list.
+		for listed: Variant in video_files:
+			if (
+				not (listed is Dictionary)
+				or not JourneyUpdate.is_safe_name(str((listed as Dictionary).get("Name", "")))
+			):
+				JourneyData.delete_dir_recursive(staging_abs)
+				return _err("This package's list of its videos is damaged. Nothing was changed.")
+		if not JourneyUpdate.repeated_names(video_files).is_empty():
+			JourneyData.delete_dir_recursive(staging_abs)
+			return _err("This package lists a video twice. Nothing was changed.")
+		var still_used: Array = videos_still_used(
+			final_abs, JourneyUpdate.read_installed(final_abs), video_files
+		)
+		for reused: Dictionary in still_used:
+			carried_videos.append(str(reused["name"]))
+		var carry_failure: String = await _carry_files(final_abs, staging_abs, still_used)
+		if carry_failure != "":
+			JourneyData.delete_dir_recursive(staging_abs)
+			return _err(carry_failure)
+
 	# Finalize the staged journey.json before it goes live: import-as-copy restamps the JourneyId; a paid
 	# pack from before the sealed lock gets the old edit-lock flag. One read/write for both.
-	_finalize_journey_json(staging_abs.path_join("journey.json"), new_id, lock)
+	_finalize_journey_json(staging_abs.path_join("journey.json"), new_id, lock, {}, new_id != "")
 	_write_installed_record(staging_abs, idx["manifest"])
+	if new_id != "":
+		_mark_imported_as_a_copy(staging_abs)
+	if not carried_videos.is_empty():
+		# The copy's record lists the videos it kept, as a video pack's would, so a later update or
+		# video pack knows they are there.
+		var record: Dictionary = JourneyUpdate.read_installed(staging_abs)
+		var packs: Array = record.get("Packs", [])
+		if not packs.has("video"):
+			packs.append("video")
+		record["Packs"] = packs
+		record["Files"] = JourneyUpdate.files_with(
+			record.get("Files", []), JourneyUpdate.files_named(video_files, carried_videos)
+		)
+		JourneyUpdate.write_installed(staging_abs, record)
 	# A master backup imported as a copy is a new journey with an id of its own. The release history
 	# in the backup is the original's: updates made from it would carry the new id, and no player's
 	# copy would accept them. So the copy starts with none.
@@ -710,13 +823,73 @@ static func install(
 
 	# Swap the staging folder in. An installed journey it replaces is deleted only once the new one is
 	# in place, so a replace that cannot go through leaves the old journey as it was.
-	var final_abs: String = ProjectSettings.globalize_path(journeys_root + "/" + folder_name)
 	if not _swap_into_place(staging_abs, final_abs):
 		JourneyData.delete_dir_recursive(staging_abs)
 		return _err(
 			"The journey's folder could not be written or replaced (is one of its files open in another program?). Nothing was changed."
 		)
-	return {"ok": true, "error": "", "folder": journeys_root + "/" + folder_name}
+	return {
+		"ok": true,
+		"error": "",
+		"folder": journeys_root + "/" + folder_name,
+		# Scene videos a scripts pack's revision uses that the copy does not have: a video pack brings them.
+		"videos_missing": video_files.size() - carried_videos.size(),
+		# The ones the copy it replaced had, and that came along.
+		"videos_kept": carried_videos.size(),
+	}
+
+
+# The videos of the installed copy at `final_abs` that a scripts pack listing `video_files` still uses,
+# as [{name, from}] for _carry_files. Found by content in the copy's record of its files; failing that, a
+# file on disk with the listed name and size is taken to be it: a video pack from before 0.9.4, or a
+# copy from before installed records, left no list.
+static func videos_still_used(final_abs: String, replaced: Dictionary, video_files: Array) -> Array:
+	var still_used: Array = []
+	var placed: Array = []
+	var by_content: Dictionary = JourneyUpdate.plan_install(
+		replaced.get("Files", []), video_files, []
+	)
+	for reused: Dictionary in by_content["reuse"]:
+		if FileAccess.file_exists(final_abs.path_join(str(reused["from"]))):
+			still_used.append(reused)
+			placed.append(str(reused["name"]))
+	for listed: Dictionary in video_files:
+		var name: String = str(listed.get("Name", ""))
+		var on_disk: String = final_abs.path_join(name)
+		if (
+			not placed.has(name)
+			and FileAccess.file_exists(on_disk)
+			and _file_size(on_disk) == int(listed.get("Size", -1))
+		):
+			still_used.append({"name": name, "from": name})
+			placed.append(name)
+	return still_used
+
+
+# Puts files of the installed journey at `final_abs` into the staging folder of the one replacing it:
+# `reused` is [{name, from}], the staged name and the installed name holding the same bytes. Each is
+# linked where the drive allows it, copied otherwise. Returns "" or what went wrong; the caller deletes
+# the staging folder on a failure.
+static func _carry_files(final_abs: String, staging_abs: String, reused: Array) -> String:
+	for carried: Dictionary in reused:
+		var from_abs: String = final_abs.path_join(str(carried["from"]))
+		var to_abs: String = staging_abs.path_join(str(carried["name"]))
+		DirAccess.make_dir_recursive_absolute(to_abs.get_base_dir())
+		# Never write onto a file that is already there: it could be a link made a moment ago, and a
+		# copy onto a link writes through it into the installed journey.
+		if FileAccess.file_exists(to_abs):
+			return "This package names %s twice. Nothing was changed." % str(carried["name"])
+		var linked: bool = (
+			JourneyUpdate.is_plain_for_the_command_line(from_abs)
+			and JourneyUpdate.is_plain_for_the_command_line(to_abs)
+			and MediaPoolService.try_hardlink(from_abs, to_abs)
+		)
+		if not linked and DirAccess.copy_absolute(from_abs, to_abs) != OK:
+			return (
+				"Could not carry %s over (drive full?). Nothing was changed." % str(carried["name"])
+			)
+		await (Engine.get_main_loop() as SceneTree).process_frame
+	return ""
 
 
 static func _is_master_backup(raw_manifest: Variant) -> bool:
@@ -727,7 +900,8 @@ static func _is_master_backup(raw_manifest: Variant) -> bool:
 
 
 # Writes installed.json into a freshly installed journey folder: which revision it is, which pack it
-# came from, and the package's own list of its files. A rendition keeps none; it has no revisions.
+# came from, and the package's own list of its files. A rendition's package is refused before this, and
+# the check here keeps one from ever being recorded as an installed journey.
 static func _write_installed_record(folder_abs: String, raw_manifest: Variant) -> void:
 	if not (raw_manifest is Dictionary):
 		return
@@ -824,7 +998,7 @@ static func install_update(
 
 	var bytes_to_write: int = JourneyUpdate.size_of(new_files, plan["extract"])
 	var space_left: int = _space_left_in(journeys_root)
-	if space_left >= 0 and space_left < bytes_to_write:
+	if space_left > 0 and space_left < bytes_to_write:
 		return _err(
 			(
 				"Not enough disk space for this update: it needs %s and %s is free."
@@ -849,36 +1023,27 @@ static func install_update(
 		JourneyData.delete_dir_recursive(staging_abs)
 		return _err(BROKEN_SEAL_IN_PACKAGE)
 
-	for reused: Dictionary in plan["reuse"]:
-		var from_abs: String = final_abs.path_join(str(reused["from"]))
-		var to_abs: String = staging_abs.path_join(str(reused["name"]))
-		DirAccess.make_dir_recursive_absolute(to_abs.get_base_dir())
-		# Never write onto a file that is already there: it could be a link made a moment ago, and a
-		# copy onto a link writes through it into the installed journey.
-		if FileAccess.file_exists(to_abs):
-			JourneyData.delete_dir_recursive(staging_abs)
-			return _err("This update names %s twice. Nothing was changed." % str(reused["name"]))
-		var linked: bool = (
-			JourneyUpdate.is_plain_for_the_command_line(from_abs)
-			and JourneyUpdate.is_plain_for_the_command_line(to_abs)
-			and MediaPoolService.try_hardlink(from_abs, to_abs)
-		)
-		if not linked and DirAccess.copy_absolute(from_abs, to_abs) != OK:
-			JourneyData.delete_dir_recursive(staging_abs)
-			return _err("Could not carry %s over (drive full?)." % str(reused["name"]))
-		await (Engine.get_main_loop() as SceneTree).process_frame
+	var carry_failure: String = await _carry_files(final_abs, staging_abs, plan["reuse"])
+	if carry_failure != "":
+		JourneyData.delete_dir_recursive(staging_abs)
+		return _err(carry_failure)
 
-	# The copy stays the copy it was: its own id (an import-as-copy has one of its own) and its lock.
+	# The copy stays the copy it was: its own id (an import-as-copy has one of its own), its lock, and
+	# for an import-as-copy the "(copy)" on its name. Its installed record says whether it was one.
+	var imported_as_a_copy: bool = bool(installed.get(IMPORTED_AS_A_COPY_KEY, false))
 	_finalize_journey_json(
 		staging_abs.path_join("journey.json"),
 		str(installed_journey.get("JourneyId", "")),
 		bool(installed_journey.get("Locked", false)),
-		installed_journey
+		installed_journey,
+		imported_as_a_copy
 	)
 	var new_installed: Dictionary = JourneyUpdate.build_installed(
 		manifest, installed.get("Packs", ["full"])
 	)
 	new_installed["Files"] = (new_files + JourneyUpdate.files_named(video_files, carried_videos))
+	if imported_as_a_copy:
+		new_installed[IMPORTED_AS_A_COPY_KEY] = true
 	JourneyUpdate.write_installed(staging_abs, new_installed)
 
 	if not _swap_into_place(staging_abs, final_abs):
@@ -914,7 +1079,9 @@ static func _swap_into_place(staging_abs: String, final_abs: String) -> bool:
 	return true
 
 
-# The free bytes on the drive holding `folder` (a user:// or absolute path), or -1 when it can't be told.
+# The free bytes on the drive holding `folder` (a user:// or absolute path). 0 or less means it can't
+# be told: the engine answers 0 when the system will not say, and a drive that really is full fails
+# at the first write, which the extractor reports.
 static func _space_left_in(folder: String) -> int:
 	var dir: DirAccess = DirAccess.open(folder)
 	return -1 if dir == null else int(dir.get_space_left())
@@ -952,7 +1119,7 @@ static func read_zip_journeys(zip_abs: String) -> Dictionary:
 		)
 		if journey_data.is_empty():
 			continue  # a journey.json we can't read is not a journey we can offer
-		# These archives predate renditions, and an overlay without its base would install unplayable.
+		# A rendition can no longer be imported, from any kind of file.
 		if JourneyRendition.is_rendition(journey_data):
 			continue
 		# A manifest of its own, so the rest of the import flow sees a package like any other. Assets are
@@ -996,25 +1163,56 @@ static func _zip_cover_rel(files: PackedStringArray, root: String) -> String:
 	return ""
 
 
+# The engine cannot say how big a zip's files are unpacked. Video, which is most of a journey, hardly
+# shrinks in a zip, so a zip holding one journey needs at least the archive's own size; for a zip of
+# several, nothing tells how much of it one journey is, and the room is not checked beforehand.
+const ZIP_SIZE_UNKNOWN: int = -1
+
+
+# The size of the file at `abs_path` in bytes, or 0 when it can't be read.
+static func file_size_of(abs_path: String) -> int:
+	var file: FileAccess = FileAccess.open(abs_path, FileAccess.READ)
+	if file == null:
+		return 0
+	var size: int = file.get_length()
+	file.close()
+	return size
+
+
 # Installs one journey out of a zip, staging then swapping exactly as `install` does so a failure part
 # way through can never leave a half-written journey where a good one was. `root` comes from
 # read_zip_journeys. Returns {ok, error, folder}.
+# `bytes_needed` is the least room it needs on the drive, or ZIP_SIZE_UNKNOWN.
 static func install_from_zip(
 	zip_abs: String,
 	root: String,
 	folder_name: String,
 	new_id: String = "",
-	on_progress: Callable = Callable()
+	on_progress: Callable = Callable(),
+	bytes_needed: int = ZIP_SIZE_UNKNOWN
 ) -> Dictionary:
 	var reader: ZIPReader = ZIPReader.new()
 	if reader.open(zip_abs) != OK:
 		return _err("Could not open the zip (is the file complete?).")
-	var entries: Array = JourneyZip.entries_under(reader.get_files(), root)
+	var entries: Array = JourneyZip.entries_under(reader.get_files(), root).filter(
+		func(entry: Dictionary) -> bool: return is_installed_from_a_zip(str(entry["rel"]))
+	)
 	if entries.is_empty():
 		reader.close()
 		return _err("That journey's folder is empty inside the zip.")
 
 	var journeys_root: String = SettingsService.get_journeys_dir()
+	# `bytes_needed` is the caller's floor for the unpacked size (see ZIP_SIZE_UNKNOWN); a write that
+	# still fails stops below.
+	var space_left: int = _space_left_in(journeys_root)
+	if bytes_needed > 0 and space_left > 0 and space_left < bytes_needed:
+		reader.close()
+		return _err(
+			(
+				"Not enough disk space to install this journey: it needs at least %s and %s is free. Nothing was changed."
+				% [String.humanize_size(bytes_needed), String.humanize_size(space_left)]
+			)
+		)
 	var staging: String = journeys_root + "/.~import_" + folder_name
 	var staging_abs: String = ProjectSettings.globalize_path(staging)
 	if DirAccess.dir_exists_absolute(staging_abs):
@@ -1029,14 +1227,18 @@ static func install_from_zip(
 		# about. A failure here is far more likely to be memory than disk.
 		var data: PackedByteArray = reader.read_file(str(e["zip_path"]))
 		var out: FileAccess = FileAccess.open(dst, FileAccess.WRITE)
-		if out == null:
+		var written: bool = out != null and out.store_buffer(data)
+		if out != null:
+			out.close()
+		if not written:
 			reader.close()
 			JourneyData.delete_dir_recursive(staging_abs)
 			return _err(
-				"Could not write %s (out of memory, or the drive is full?)." % str(e["rel"])
+				(
+					"Could not write %s (out of memory, or the drive is full?). Nothing was changed."
+					% str(e["rel"])
+				)
 			)
-		out.store_buffer(data)
-		out.close()
 		done += 1
 		if on_progress.is_valid():
 			on_progress.call(float(done) / float(entries.size()))
@@ -1052,13 +1254,28 @@ static func install_from_zip(
 	# The journey.json stands in for a manifest here: it has the id and revision the record needs, read
 	# before a copy is given its new id.
 	_write_installed_record(staging_abs, _read_json(staging_abs.path_join("journey.json")))
-	_finalize_journey_json(staging_abs.path_join("journey.json"), new_id, false)
+	if new_id != "":
+		_mark_imported_as_a_copy(staging_abs)
+	_finalize_journey_json(staging_abs.path_join("journey.json"), new_id, false, {}, new_id != "")
 
+	# The installed journey it replaces is removed only once the new one is in place, as for a package.
 	var final_abs: String = ProjectSettings.globalize_path(journeys_root + "/" + folder_name)
-	if DirAccess.dir_exists_absolute(final_abs):
-		JourneyData.delete_dir_recursive(final_abs)
-	DirAccess.rename_absolute(staging_abs, final_abs)
+	if not _swap_into_place(staging_abs, final_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return _err(
+			"The journey's folder could not be written or replaced (is one of its files open in another program?). Nothing was changed."
+		)
 	return {"ok": true, "error": "", "folder": journeys_root + "/" + folder_name}
+
+
+# Whether a file found in a journey's folder inside a zip is installed with it. The release records (and
+# the release choices kept with them) and the installed record are the zipping computer's account of
+# the journey, not the journey: a copy installed here gets an installed record of its own, and release
+# history moves between computers only in a master backup.
+static func is_installed_from_a_zip(rel: String) -> bool:
+	if rel == JourneyUpdate.INSTALLED_FILE:
+		return false
+	return not rel.begins_with(JourneyRelease.RECORDS_FOLDER + "/")
 
 
 # Merges a VIDEO pack's files directly into an already-installed journey folder — the recombination
@@ -1201,7 +1418,20 @@ static func _extract_files(
 		var remaining: int = int(fe["size"])
 		while remaining > 0:
 			var n: int = mini(CHUNK, remaining)
-			out.store_buffer(pack.get_buffer(n))
+			var chunk: PackedByteArray = pack.get_buffer(n)
+			# A short read is a damaged package; a failed write is a full or failing drive. Either
+			# way the file being written is incomplete, and the caller must not put it into use.
+			var failure: String = ""
+			if chunk.size() != n:
+				failure = "The package is damaged: %s is cut short." % name
+			elif not out.store_buffer(chunk):
+				failure = "Could not write %s (drive full or write-protected?)." % name
+			if failure != "":
+				out.close()
+				pack.close()
+				# Half a file must not be left looking like a whole one.
+				DirAccess.remove_absolute(dst_abs)
+				return _err(failure)
 			remaining -= n
 			done += n
 			since_yield += n
@@ -1217,29 +1447,58 @@ static func _extract_files(
 	return {"ok": true, "error": ""}
 
 
-# Post-install touch-ups to an on-disk journey.json: `new_id` restamps the JourneyId (import-as-copy);
-# `lock` keeps the copy locked. Reads/writes once; a no-op when neither applies.
+# Post-install touch-ups to an on-disk journey.json: `new_id` restamps the JourneyId (import-as-copy, and an
+# update keeping the copy's own id); `lock` keeps the copy locked; `as_a_copy` names it "<name> (copy)"
+# (copy_name). Reads/writes once; a no-op when none applies.
 #
 # A sealed journey is written back sealed. A plain one that is to be locked is sealed like `locked_like`
 # (the installed copy an update replaces) when that copy was sealed, with the same password; otherwise
 # it gets the old plain-text lock flag, which is what a scripts pack from before the sealed lock, and
 # an update to a copy locked that way, have always had.
 static func _finalize_journey_json(
-	journey_json_abs: String, new_id: String, lock: bool, locked_like: Dictionary = {}
+	journey_json_abs: String,
+	new_id: String,
+	lock: bool,
+	locked_like: Dictionary = {},
+	as_a_copy: bool = false
 ) -> void:
-	if new_id == "" and not lock:
+	if new_id == "" and not lock and not as_a_copy:
 		return
 	var data: Dictionary = _read_json(journey_json_abs)
 	if data.is_empty():
 		return
 	if new_id != "":
 		data["JourneyId"] = new_id
+	if as_a_copy:
+		data["Name"] = copy_name(str(data.get("Name", "")))
 	if lock and not JourneySeal.is_sealed(data):
 		if JourneySeal.is_sealed(locked_like):
 			JourneySeal.mark_sealed(data, JourneySeal.password_record_of(locked_like))
 		else:
 			data["Locked"] = true
 	JourneySeal.write_file(journey_json_abs, data)
+
+
+# The name a journey imported as a copy is given, so its card can be told from the original's. A name
+# that already says so (a package made from a copy) is left as it is.
+static func copy_name(name: String) -> String:
+	var trimmed: String = name.strip_edges()
+	if trimmed.ends_with(COPY_SUFFIX):
+		return trimmed
+	return (trimmed if trimmed != "" else "Journey") + COPY_SUFFIX
+
+
+const COPY_SUFFIX: String = " (copy)"
+# Set in installed.json on a journey imported as a copy, so its updates keep its "(copy)" name.
+const IMPORTED_AS_A_COPY_KEY: String = "ImportedAsCopy"
+
+
+static func _mark_imported_as_a_copy(folder_abs: String) -> void:
+	var installed: Dictionary = JourneyUpdate.read_installed(folder_abs)
+	if installed.is_empty():
+		return  # a master backup keeps no installed record
+	installed[IMPORTED_AS_A_COPY_KEY] = true
+	JourneyUpdate.write_installed(folder_abs, installed)
 
 
 # Whether the journey.json just taken out of a package is a sealed one that was altered or damaged, or
@@ -1291,7 +1550,6 @@ static func _write_pack(
 
 	var files: Array = []  # [{name, offset, size}]
 	var done: int = 0
-	var since_yield: int = 0
 
 	if not journey_bytes.is_empty():
 		var joff: int = pack.get_position()
@@ -1301,29 +1559,26 @@ static func _write_pack(
 		if on_progress.is_valid():
 			on_progress.call(float(done) / float(total))
 
-	for e: Dictionary in entries:
+	# The files themselves, which is nearly all the bytes, are copied on a thread of their own (PackCopy)
+	# so the app keeps drawing; this waits a frame at a time, moving the progress bar, until it is done.
+	var copy: PackCopy = PackCopy.new(pack, entries, out_abs)
+	if copy.start() != OK:
+		pack.close()
+		DirAccess.remove_absolute(out_abs)
+		return _err("The package could not be written (no thread to copy with).")
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	while copy.is_running():
+		await tree.process_frame
 		if should_cancel.is_valid() and should_cancel.call():
-			pack.close()
-			DirAccess.remove_absolute(out_abs)
-			return _err("cancelled")
-		var src: FileAccess = FileAccess.open(str(e["abs"]), FileAccess.READ)
-		if src == null:
-			continue  # a file that vanished mid-export is skipped, not fatal
-		var off: int = pack.get_position()
-		var remaining: int = int(e["size"])
-		while remaining > 0:
-			var n: int = mini(CHUNK, remaining)
-			pack.store_buffer(src.get_buffer(n))
-			remaining -= n
-			done += n
-			since_yield += n
-			if on_progress.is_valid():
-				on_progress.call(float(done) / float(total))
-			if since_yield >= YIELD_BYTES:
-				since_yield = 0
-				await (Engine.get_main_loop() as SceneTree).process_frame
-		src.close()
-		files.append({"name": str(e["rel"]), "offset": off, "size": int(e["size"])})
+			copy.cancel()
+		if on_progress.is_valid():
+			on_progress.call(float(done + copy.copied_bytes()) / float(total))
+	var copied: Dictionary = copy.finish()
+	if not bool(copied["ok"]):
+		pack.close()
+		DirAccess.remove_absolute(out_abs)
+		return _err(str(copied["error"]))
+	files.append_array(copied["files"])
 
 	# Trailer: the index (manifest + file table) at a recorded offset, then offset/len/magic so a reader
 	# can find it from the end without scanning.
@@ -1335,7 +1590,13 @@ static func _write_pack(
 	pack.store_64(index_offset)
 	pack.store_64(index_bytes.size())
 	pack.store_buffer(MAGIC.to_utf8_buffer())
+	# The head, the journey data and the index are written here; a write of any of them that failed
+	# leaves a package that can't be read.
+	var write_failed: bool = pack.get_error() != OK
 	pack.close()
+	if write_failed:
+		DirAccess.remove_absolute(out_abs)
+		return _err("Could not write the package (is the drive full?).")
 	if on_progress.is_valid():
 		on_progress.call(1.0)
 	return {"ok": true, "error": ""}
@@ -1367,7 +1628,34 @@ static func _read_index(fhj_abs: String) -> Dictionary:
 	if parser.parse(index_bytes.get_string_from_utf8()) != OK or not (parser.data is Dictionary):
 		return _err("The package index is corrupt.")
 	var index: Dictionary = parser.data
+	# The files are stored before the index. An entry that says otherwise would have the extractor read
+	# past the file's end for as many bytes as it claims.
+	if not index_entries_are_in_range(index.get("files", []), index_offset):
+		return _err("The package index is out of range (file corrupt or truncated).")
 	return {"ok": true, "manifest": index.get("manifest", {}), "files": index.get("files", [])}
+
+
+# Whether every entry of a package's file list ([{name, offset, size}]) lies inside the part of the
+# package that holds the files: the bytes before `data_end`, where its index starts.
+static func index_entries_are_in_range(files: Variant, data_end: int) -> bool:
+	if not (files is Array):
+		return false
+	for entry: Variant in files:
+		if not (entry is Dictionary):
+			return false
+		var listed: Dictionary = entry
+		if not (listed.get("name") is String):
+			return false
+		var offset: Variant = listed.get("offset")
+		var size: Variant = listed.get("size")
+		if not (offset is int or offset is float) or not (size is int or size is float):
+			return false
+		# Compared without adding the two, so a pair of enormous numbers cannot wrap round to a small one.
+		if int(offset) < 0 or int(size) < 0:
+			return false
+		if int(offset) > data_end or int(size) > data_end - int(offset):
+			return false
+	return true
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────

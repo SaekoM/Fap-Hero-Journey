@@ -131,59 +131,6 @@ func test_every_palette_has_every_role() -> void:
 
 # ── In the journey format ────────────────────────────────────────────────────
 
-# ── In a rendition ───────────────────────────────────────────────────────────
-
-
-func test_a_rendition_round_trips_its_own_style() -> void:
-	var rendition: Dictionary = {
-		"name": "Extra",
-		"parent_id": "j_parent",
-		"nodes": {},
-		"journey_style": {"preset": JourneyStyle.PRESET_NEON},
-	}
-	var disk: Dictionary = JourneyRendition.coerce_rendition(rendition)
-	assert_dict(disk[JourneyStyle.JOURNEY_KEY]).is_equal({"preset": JourneyStyle.PRESET_NEON})
-	var back: Dictionary = JourneyRendition.parse_rendition(disk)
-	assert_dict(back["journey_style"]).is_equal({"preset": JourneyStyle.PRESET_NEON})
-
-
-# A rendition with no style of its own writes nothing, so it saves exactly as it did before styles.
-func test_a_rendition_without_a_style_writes_none() -> void:
-	var disk: Dictionary = JourneyRendition.coerce_rendition({"name": "Plain", "nodes": {}})
-	assert_bool(disk.has(JourneyStyle.JOURNEY_KEY)).is_false()
-	assert_dict(JourneyRendition.parse_rendition(disk)["journey_style"]).is_empty()
-
-
-func test_a_renditions_own_style_replaces_its_parents() -> void:
-	var parents: Dictionary = {"preset": JourneyStyle.PRESET_STONE}
-	var delta: Dictionary = {"journey_style": {"preset": JourneyStyle.PRESET_GLASS}}
-	assert_dict(JourneyRendition.style_over(parents, delta)).is_equal(
-		{"preset": JourneyStyle.PRESET_GLASS}
-	)
-
-
-func test_a_rendition_without_a_style_plays_with_its_parents() -> void:
-	var parents: Dictionary = {"preset": JourneyStyle.PRESET_STONE}
-	assert_dict(JourneyRendition.style_over(parents, {})).is_equal(parents)
-	(
-		assert_dict(JourneyRendition.style_over(parents, {"journey_style": {"preset": "chrome"}}))
-		. is_equal(parents)
-	)
-
-
-# Through a chain, the last rendition to set a style wins, and one that sets none passes it on.
-func test_the_last_style_in_a_chain_wins() -> void:
-	var style: Dictionary = {"preset": JourneyStyle.PRESET_STONE}
-	for delta: Dictionary in [
-		{"journey_style": {"preset": JourneyStyle.PRESET_BRASS}},
-		{},
-		{"journey_style": {"preset": JourneyStyle.PRESET_PAPER}},
-		{},
-	]:
-		style = JourneyRendition.style_over(style, delta)
-	assert_dict(style).is_equal({"preset": JourneyStyle.PRESET_PAPER})
-
-
 # ── The journey style: new presets, the author's own colours, the file's key ──
 
 
@@ -330,13 +277,6 @@ func test_a_journeys_style_is_read_from_its_new_key_or_its_former_one() -> void:
 	assert_dict(JourneyStyle.stored_in({})).is_empty()
 
 
-func test_a_rendition_saved_with_the_former_key_keeps_its_style() -> void:
-	var disk: Dictionary = JourneyRendition.coerce_rendition({"name": "Older", "nodes": {}})
-	disk[JourneyStyle.FORMER_JOURNEY_KEY] = {"preset": JourneyStyle.PRESET_NEON}
-	var back: Dictionary = JourneyRendition.parse_rendition(disk)
-	assert_dict(back["journey_style"]).is_equal({"preset": JourneyStyle.PRESET_NEON})
-
-
 # ── The player's switch ──────────────────────────────────────────────────────
 
 
@@ -452,64 +392,6 @@ func test_a_place_without_a_look_writes_none() -> void:
 	)
 	assert_bool(disk.has("Style")).is_false()
 	assert_dict(JourneyData.parse_journey_setting(disk)["style"]).is_empty()
-
-
-# ── A journey made of parts: each rendition's style belongs to its own nodes ──
-
-const STONE_BASE: Dictionary = {"preset": "stone"}
-const GOTHIC_PART: Dictionary = {"preset": "gothic"}
-
-
-func test_only_the_nodes_a_rendition_adds_take_its_style() -> void:
-	var part_styles: Dictionary = {}
-	var nodes_below: Dictionary = {"gate": {}, "stall": {}}
-	var nodes_now: Dictionary = {"gate": {}, "stall": {}, "crypt": {}, "altar": {}}
-	JourneyRendition.note_part_style(part_styles, nodes_now, nodes_below, GOTHIC_PART, STONE_BASE)
-	assert_dict(part_styles).is_equal({"crypt": GOTHIC_PART, "altar": GOTHIC_PART})
-
-
-# A rendition with no style of its own looks like the base, so its nodes need no record.
-func test_a_part_that_looks_like_the_base_records_nothing() -> void:
-	var part_styles: Dictionary = {}
-	JourneyRendition.note_part_style(
-		part_styles, {"gate": {}, "crypt": {}}, {"gate": {}}, STONE_BASE, STONE_BASE
-	)
-	assert_dict(part_styles).is_empty()
-
-
-# Part 1 keeps part 1's look when part 2 is laid over it.
-func test_a_node_takes_the_style_of_the_part_it_belongs_to() -> void:
-	var journey: Dictionary = {"journey_style": STONE_BASE, "part_styles": {"crypt": GOTHIC_PART}}
-	assert_dict(StyleInEffect.part_style(journey, "gate")).is_equal(STONE_BASE)
-	assert_dict(StyleInEffect.part_style(journey, "crypt")).is_equal(GOTHIC_PART)
-	# Before any node is played, and in a journey that isn't made of parts, it is the journey's.
-	assert_dict(StyleInEffect.part_style(journey, "")).is_equal(STONE_BASE)
-	assert_dict(StyleInEffect.part_style({"journey_style": STONE_BASE}, "gate")).is_equal(
-		STONE_BASE
-	)
-
-
-# A third part with no style of its own carries on the second's; a part can also go back to the app's own.
-func test_parts_stack_and_each_keeps_its_own() -> void:
-	var part_styles: Dictionary = {}
-	var tip: Dictionary = JourneyRendition.style_over(STONE_BASE, {"journey_style": GOTHIC_PART})
-	JourneyRendition.note_part_style(part_styles, {"a": {}, "b": {}}, {"a": {}}, tip, STONE_BASE)
-	tip = JourneyRendition.style_over(tip, {})
-	JourneyRendition.note_part_style(
-		part_styles, {"a": {}, "b": {}, "c": {}}, {"a": {}, "b": {}}, tip, STONE_BASE
-	)
-	assert_dict(part_styles["c"]).is_equal(GOTHIC_PART)
-	var plain: Dictionary = {"preset": JourneyStyle.PRESET_APP}
-	tip = JourneyRendition.style_over(tip, {"journey_style": plain})
-	JourneyRendition.note_part_style(
-		part_styles,
-		{"a": {}, "b": {}, "c": {}, "d": {}},
-		{"a": {}, "b": {}, "c": {}},
-		tip,
-		STONE_BASE
-	)
-	assert_dict(part_styles["d"]).is_equal(plain)
-	assert_bool(part_styles.has("a")).is_false()
 
 
 # ── The presets added later ──────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
 # The files a journey's style carries (a typeface, a panel picture, its own sounds): how they are stored and made
-# safe, how a save, a load, a rendition and a package carry them, and how each reaches the screen or the speakers.
+# safe, how a save, a load and a package carry them, and how each reaches the screen or the speakers.
 # No real font, picture or sound is read here: a path that isn't there is simply a file the style doesn't have.
 
 const FILES: Dictionary = {
@@ -65,7 +65,7 @@ func test_only_the_slots_there_are_keep_a_sound() -> void:
 		assert_bool(StyleFilesPicker.SOUND_TIPS.has(slot)).is_true()
 
 
-# ── Carried: save, load, rendition, package ──────────────────────────────────
+# ── Carried: save, load, package ─────────────────────────────────────────────
 
 
 func test_every_file_a_style_names_is_listed() -> void:
@@ -97,15 +97,6 @@ func test_a_file_that_maps_to_nothing_is_dropped() -> void:
 	assert_str(kept["font"]).is_equal("fonts/Blackletter.ttf")
 	assert_bool(kept.has("picture")).is_false()
 	assert_bool(kept.has("own_sounds")).is_false()
-
-
-func test_a_rendition_round_trips_its_styles_files() -> void:
-	var disk: Dictionary = JourneyRendition.coerce_rendition(
-		{"name": "Extra", "nodes": {}, "journey_style": _gothic_with_files()}
-	)
-	assert_str(disk[JourneyStyle.JOURNEY_KEY]["font"]).is_equal("fonts/Blackletter.ttf")
-	var back: Dictionary = JourneyRendition.parse_rendition(disk)
-	assert_dict(back["journey_style"]["own_sounds"]).is_equal(FILES["own_sounds"])
 
 
 func test_a_loaded_journeys_style_files_are_made_absolute() -> void:

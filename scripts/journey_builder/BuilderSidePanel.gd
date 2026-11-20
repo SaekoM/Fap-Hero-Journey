@@ -434,14 +434,12 @@ func _build_journey_info_panel() -> void:
 			"finish", "AFTERCARE", "🏁", show_journey_info_panel, _build_finish_section
 		)
 	)
-	# A rendition is laid over its base and continues nothing of its own.
-	if not _owner._rendition_mode:
-		side_vbox.add_child(_side_section_separator())
-		side_vbox.add_child(
-			_make_collapsible_group(
-				"sequel", "CONTINUES FROM", "⏭", show_journey_info_panel, _build_sequel_section
-			)
+	side_vbox.add_child(_side_section_separator())
+	side_vbox.add_child(
+		_make_collapsible_group(
+			"sequel", "CONTINUES FROM", "⏭", show_journey_info_panel, _build_sequel_section
 		)
+	)
 	_perf_mark("toggles + auto-advance + aftercare")
 
 	# The journey's libraries, in the order an author fills them: the things it hands out, the music
@@ -702,9 +700,9 @@ func _build_auto_advance_section(side_vbox: VBoxContainer) -> void:
 	)
 
 
-# The MAP BACKDROPS section of the journey-info panel: a stack of location images. Locked base layers show
-# first (rendition context), then this journey's own editable layers (opacity/scale/reposition/remove each),
-# then an "add" drop-zone. Live edits push straight to the graph view.
+# The MAP BACKDROPS section of the journey-info panel: a stack of location images. The journey's layers
+# (opacity/scale/reposition/remove each), then an "add" drop-zone. Live edits push straight to the graph
+# view.
 func _build_map_backdrop_section(side_vbox: VBoxContainer) -> void:
 	side_vbox.add_child(_side_field_label("MAP BACKDROPS"))
 	var hint: Label = Label.new()
@@ -714,12 +712,9 @@ func _build_map_backdrop_section(side_vbox: VBoxContainer) -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side_vbox.add_child(hint)
 
-	# Front layer at the TOP of the list (image-editor convention). Editable layers first (they sit in
-	# front of the base), then the locked base context beneath — each group front-most first.
+	# Front layer at the TOP of the list (image-editor convention).
 	for i: int in range(_owner._map_backdrops.size() - 1, -1, -1):
 		side_vbox.add_child(_make_backdrop_row(i))
-	for i: int in range(_owner._base_backdrops.size() - 1, -1, -1):
-		side_vbox.add_child(_make_locked_backdrop_row(_owner._base_backdrops[i], i))
 
 	var add_zone: PanelContainer = DropZoneScript.new()
 	add_zone.accepted_extensions = ["png", "jpg", "jpeg", "webp", "bmp"]
@@ -737,8 +732,8 @@ func _build_map_backdrop_section(side_vbox: VBoxContainer) -> void:
 	)
 
 
-# A card StyleBoxFlat for a backdrop layer: dark fill + a tinted accent border (cyan = editable, dim =
-# locked base), rounded, padded — so each layer reads as its own item in the list.
+# A card StyleBoxFlat for a backdrop layer: dark fill + a tinted accent border, rounded, padded — so each
+# layer reads as its own item in the list.
 func _backdrop_card_style(accent: Color) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = Color(0.07, 0.05, 0.11, 0.85)
@@ -768,30 +763,6 @@ func _backdrop_thumb(path: String) -> Control:
 	tr.texture = _owner._backdrop_texture(path)
 	frame.add_child(tr)
 	return frame
-
-
-# A read-only CARD for a base backdrop shown as locked context while editing a rendition: thumbnail +
-# "🔒 base layer N" + filename, dimmed to read as untouchable.
-func _make_locked_backdrop_row(b: Dictionary, i: int) -> Control:
-	var card: PanelContainer = PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _backdrop_card_style(UITheme.SEPARATOR))
-	card.modulate = Color(1, 1, 1, 0.75)
-	var head: HBoxContainer = HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	head.add_child(_backdrop_thumb(str(b.get("path", ""))))
-	var titles: VBoxContainer = VBoxContainer.new()
-	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var t1: Label = Label.new()
-	t1.text = tr("🔒 BASE LAYER %d") % (i + 1)
-	t1.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	t1.add_theme_font_size_override("font_size", 11)
-	t1.uppercase = true
-	titles.add_child(t1)
-	titles.add_child(_backdrop_filename_label(str(b.get("path", ""))))
-	head.add_child(titles)
-	card.add_child(head)
-	return card
 
 
 # An editable CARD for this journey's own backdrop layer `i`: header (thumbnail + label + remove), then
@@ -909,9 +880,7 @@ func _make_backdrop_row(i: int) -> Control:
 		func(on: bool) -> void:
 			_owner._backdrop_reposition_idx = i if on else -1
 			if is_instance_valid(_owner._graph):
-				_owner._graph.set_backdrop_reposition(
-					(_owner._base_backdrops.size() + i) if on else -1
-				)
+				_owner._graph.set_backdrop_reposition(i if on else -1)
 			show_journey_info_panel()  # rebuild so only the active layer's toggle reads on
 	)
 	body.add_child(repos)
@@ -999,7 +968,7 @@ func _build_sequel_section(box: VBoxContainer) -> void:
 	hint.text = (
 		"Make this journey a sequel. A player who finished the earlier journey can start this one with "
 		+ "what you tick below carried over. Anything left unticked starts at this journey's own values. "
-		+ "It still plays on its own, and from its START either way."
+		+ "It still plays on its own, from its START. STARTS FROM can begin a continued run elsewhere."
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_color_override("font_color", UITheme.TEXT_HINT)
@@ -1042,7 +1011,12 @@ func _build_sequel_section(box: VBoxContainer) -> void:
 		)
 	var selected: int = 0
 	for index: int in offered.size():
-		if JourneySequel.has_link(link) and str(offered[index]["id"]) == str(link["id"]):
+		# The first match, as _installed_earlier_journey takes, should two folders share an id.
+		if (
+			selected == 0
+			and JourneySequel.has_link(link)
+			and str(offered[index]["id"]) == str(link["id"])
+		):
 			selected = index
 	# The earlier journey is linked but not installed here: keep the link, and say so.
 	if JourneySequel.has_link(link) and selected == 0:
@@ -1062,8 +1036,16 @@ func _build_sequel_section(box: VBoxContainer) -> void:
 				chosen = JourneySequel.no_link()
 			elif JourneySequel.has_link(current):
 				chosen["carry_over"] = (current.get("carry_over", []) as Array).duplicate()
+				chosen["straight_on"] = JourneySequel.goes_straight_on(current)
+				# STARTS FROM names the endings of one earlier journey: kept only while it stays the same.
+				chosen["starts_from"] = (
+					JourneySequel.start_rows_of(current).duplicate(true)
+					if str(current["id"]) == str(chosen["id"])
+					else []
+				)
 			else:
 				chosen["carry_over"] = JourneySequel.CARRY_KINDS.duplicate()
+				chosen["straight_on"] = false
 			_owner._journey_sequel_link = chosen
 			show_journey_info_panel()
 	)
@@ -1072,6 +1054,23 @@ func _build_sequel_section(box: VBoxContainer) -> void:
 	if not JourneySequel.has_link(link):
 		return
 	_add_copy_from_earlier_button(box, link)
+	var straight_on: CheckBox = CheckBox.new()
+	straight_on.text = "GO STRAIGHT ON from the earlier journey's ending"
+	straight_on.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"A player who finishes the earlier journey goes straight into this one, as if into its next node: no end screen in between. With a run saved in this journey the end screen shows instead, and ▶ CONTINUE TO asks before replacing it. Unticked, the end screen offers ▶ CONTINUE TO."
+		)
+	)
+	straight_on.button_pressed = JourneySequel.goes_straight_on(link)
+	straight_on.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	straight_on.toggled.connect(
+		func(on: bool) -> void:
+			_owner._journey_sequel_link = JourneySequel.with_straight_on(
+				_owner._journey_sequel_link, on
+			)
+	)
+	box.add_child(straight_on)
 	box.add_child(
 		_side_field_label("CARRIES OVER", "What a finished run of the earlier journey brings.")
 	)
@@ -1094,6 +1093,213 @@ func _build_sequel_section(box: VBoxContainer) -> void:
 				)
 		)
 		box.add_child(carried)
+	_add_starts_from_group(box, link)
+
+
+# STARTS FROM: for each ending of the earlier journey, the node of this journey a continued run begins at
+# (JourneySequel starts_from; SERIES_DESIGN.md section 3). The endings are read from the earlier journey
+# as installed here; without it, the rows already set are shown as saved and can't be changed. Ends with
+# ▶ TEST AS CONTINUED.
+func _add_starts_from_group(box: VBoxContainer, link: Dictionary) -> void:
+	(
+		box
+		. add_child(
+			_side_field_label(
+				"STARTS FROM",
+				"Where a run continued from each of the earlier journey's endings begins. START unless you pick a node. ▶ PLAY always starts at START."
+			)
+		)
+	)
+	var earlier: Dictionary = _installed_earlier_journey(link)
+	var endings: Array = _owner._sequel_endings_of(earlier)
+	var start_choices: Array = _sequel_start_choices()  # [{id, label}], START ("") first
+	var saved_rows: Array = JourneySequel.start_rows_of(link)
+	if earlier.is_empty():
+		var note: Label = _side_field_label(
+			(
+				"Install the earlier journey here to change these."
+				if not saved_rows.is_empty()
+				else "Install the earlier journey here to pick where each of its endings starts."
+			)
+		)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.uppercase = false
+		box.add_child(note)
+		for row: Dictionary in saved_rows:
+			var shown: Label = Label.new()
+			shown.text = (
+				"%s  →  %s"
+				% [str(row["ending_title"]), _start_choice_label(start_choices, str(row["start"]))]
+			)
+			shown.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			shown.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+			shown.add_theme_font_size_override("font_size", 11)
+			box.add_child(shown)
+		return
+	if endings.is_empty():
+		var no_endings: Label = _side_field_label(
+			"The earlier journey has no ending to start from."
+		)
+		no_endings.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		no_endings.uppercase = false
+		box.add_child(no_endings)
+	var ending_ids: Array = []
+	for ending: Dictionary in endings:
+		ending_ids.append(str(ending["id"]))
+		_add_start_row(box, link, ending, start_choices)
+	# A row whose ending the earlier journey no longer has: shown so it can be removed.
+	for row: Dictionary in saved_rows:
+		if ending_ids.has(str(row["ending"])):
+			continue
+		var gone_row: HBoxContainer = HBoxContainer.new()
+		var gone: Label = Label.new()
+		gone.text = "%s  (no longer in the earlier journey)" % str(row["ending_title"])
+		gone.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		gone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gone.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+		gone.add_theme_color_override("font_color", UITheme.STATUS_WARNING)
+		gone.add_theme_font_size_override("font_size", 11)
+		gone_row.add_child(gone)
+		var remove_btn: Button = UITheme.make_icon_btn("✕", false, UITheme.ERROR_SOFT)
+		remove_btn.tooltip_text = "Remove this row"
+		var gone_ending: String = str(row["ending"])
+		remove_btn.pressed.connect(func() -> void: _set_start_for_ending(gone_ending, "", ""))
+		gone_row.add_child(remove_btn)
+		box.add_child(gone_row)
+	if not endings.is_empty():
+		_add_test_as_continued(box, endings)
+
+
+# One STARTS FROM row: the earlier journey's ending, then the node of this journey it starts at.
+func _add_start_row(
+	box: VBoxContainer, link: Dictionary, ending: Dictionary, start_choices: Array
+) -> void:
+	var ending_id: String = str(ending["id"])
+	var ending_title: String = str(ending["title"])
+	var title: Label = Label.new()
+	title.text = ending_title
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+	title.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	title.add_theme_font_size_override("font_size", 11)
+	box.add_child(title)
+	var picker: OptionButton = OptionButton.new()
+	var choice_ids: Array = []
+	for choice: Dictionary in start_choices:
+		picker.add_item(str(choice["label"]))
+		choice_ids.append(str(choice["id"]))
+	var start: String = JourneySequel.start_for_ending(link, ending_id)
+	var selected: int = choice_ids.find(start)
+	if selected < 0:
+		# The node was deleted (the run starts at START), or became aftercare (the save refuses it).
+		picker.add_item("⚠ Not a node a run can start at — pick another")
+		choice_ids.append(start)
+		selected = choice_ids.size() - 1
+		picker.tooltip_text = "The node this ending started at was deleted, or is now aftercare. Pick another, or START."
+	picker.selected = selected
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_option_button(picker)
+	picker.item_selected.connect(
+		func(index: int) -> void:
+			_set_start_for_ending(ending_id, ending_title, str(choice_ids[index]))
+	)
+	box.add_child(picker)
+
+
+# Sets where a run continued from `ending` begins ("" = START) and redraws: the canvas, since a node a
+# run begins at is part of the journey for the save checks, and this panel.
+func _set_start_for_ending(ending: String, ending_title: String, start: String) -> void:
+	_owner._journey_sequel_link = JourneySequel.with_start(
+		_owner._journey_sequel_link, ending, ending_title, start
+	)
+	_owner._refresh_graph()
+	show_journey_info_panel()
+
+
+# ▶ TEST AS CONTINUED: saves, then test-plays this journey as a run continued from the picked ending:
+# from the node its row names, with counters at their starting values and the TEST FROM HERE seeds
+# standing in for what a finished run would carry over.
+func _add_test_as_continued(box: VBoxContainer, endings: Array) -> void:
+	(
+		box
+		. add_child(
+			_side_field_label(
+				"TEST AS CONTINUED FROM",
+				"The score, coins, flags, items and counters it starts with are the seeds under TEST FROM HERE, on any node."
+			)
+		)
+	)
+	var ending_ids: Array = []
+	var picker: OptionButton = OptionButton.new()
+	for ending: Dictionary in endings:
+		picker.add_item(str(ending["title"]))
+		ending_ids.append(str(ending["id"]))
+	picker.selected = maxi(0, ending_ids.find(_owner._sequel_test_ending))
+	_owner._sequel_test_ending = str(ending_ids[picker.selected])
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_option_button(picker)
+	picker.item_selected.connect(
+		func(index: int) -> void: _owner._sequel_test_ending = str(ending_ids[index])
+	)
+	box.add_child(picker)
+	var test_btn: Button = UITheme.make_icon_btn("▶  TEST AS CONTINUED", false, UITheme.SUCCESS)
+	test_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	test_btn.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Save the journey and play it as a run continued from that ending: from the node STARTS FROM names for it."
+		)
+	)
+	test_btn.pressed.connect(
+		func() -> void: _owner._save_and_test_as_continued(_owner._sequel_test_ending)
+	)
+	box.add_child(test_btn)
+
+
+# The earlier journey as installed here (one of the builder's sequel candidates), or {} when it isn't
+# installed or can't be continued.
+func _installed_earlier_journey(link: Dictionary) -> Dictionary:
+	for candidate: Dictionary in _owner._sequel_candidates:
+		if str(candidate["journey_id"]) != str(link.get("id", "")):
+			continue
+		if bool(JourneySequel.can_continue_from(candidate, "")["ok"]):
+			return candidate
+	return {}
+
+
+# The nodes of this journey a continued run can begin at, as [{id, label}]: START first (id ""), then
+# every other node in the graph's order except aftercare, which is where a run ends.
+func _sequel_start_choices() -> Array:
+	var nodes: Dictionary = _owner._graph_model.get("nodes", {})
+	var start: String = str(_owner._graph_model.get("start", ""))
+	var choices: Array = [{"id": "", "label": "START"}]
+	var from_start: Dictionary = (
+		JourneyGraph.reachable_ids(_owner._graph_model, start) if nodes.has(start) else {}
+	)
+	var aftercare: Dictionary = JourneyGraph.aftercare_ids(
+		_owner._graph_model, _owner._journey_finish_node
+	)
+	for id: String in nodes:
+		if id == start or (aftercare.has(id) and not from_start.has(id)):
+			continue
+		(
+			choices
+			. append(
+				{
+					"id": id,
+					"label": JourneyData.graph_node_label(nodes, id, _owner._journey_minigames),
+				}
+			)
+		)
+	return choices
+
+
+# What a STARTS FROM row's node is called among `start_choices`.
+func _start_choice_label(start_choices: Array, start: String) -> String:
+	for choice: Dictionary in start_choices:
+		if str(choice["id"]) == start:
+			return str(choice["label"])
+	return "⚠ not a node a run can start at"
 
 
 # The button that copies the earlier journey's flags, counters and custom items into this one. A flag or
@@ -1244,6 +1450,10 @@ func _build_finish_section(box: VBoxContainer) -> void:
 
 	dd.item_selected.connect(
 		func(i: int) -> void:
+			# Undoable, as on a node's menu: undo restores the default aftercare with the graph. The
+			# author has chosen, so a default that was cut is no longer taken back by a paste.
+			_owner._push_undo()
+			_owner._clip_default_aftercare = ""
 			_owner._journey_finish_node = str(node_ids[i])
 			locate_btn.disabled = _owner._journey_finish_node == ""
 			_owner._refresh_graph()  # move the 🏁 DEFAULT badge to the new node live
@@ -1592,25 +1802,6 @@ func _make_custom_item_row(item_idx: int) -> Control:
 	badge.add_theme_font_size_override("font_size", 10)
 	info.add_child(badge)
 
-	# The base's item while authoring a rendition: usable, but a rendition only adds its own — except
-	# that a base item with no image can be given one, which the base then shows in this rendition.
-	var item_id: String = str(item.get("id", ""))
-	if _owner.is_rendition_base_item(item_id):
-		if _owner.rendition_base_item_lacks_image(item_id):
-			var image_btn: Button = Button.new()
-			image_btn.text = "🖼 IMAGE" if str(item.get("image", "")) == "" else "🖼 CHANGE IMAGE"
-			image_btn.tooltip_text = (
-				UITheme
-				. wrap_tip(
-					"The base gave this item no image. One added here is used whenever this rendition plays."
-				)
-			)
-			UITheme.style_button(image_btn, UITheme.CYAN)
-			image_btn.pressed.connect(func() -> void: _open_item_image_modal(item))
-			row.add_child(image_btn)
-		row.add_child(_locked_base_badge())
-		return card
-
 	var edit_btn: Button = Button.new()
 	edit_btn.text = "✎ EDIT"
 	UITheme.style_button(edit_btn, UITheme.PURPLE_MID)
@@ -1625,65 +1816,6 @@ func _make_custom_item_row(item_idx: int) -> Control:
 	)
 	row.add_child(del_btn)
 	return card
-
-
-# Just the image of a base item, while authoring a rendition: the only part of the base's item a
-# rendition can supply, and only when the base left it blank.
-func _open_item_image_modal(item: Dictionary) -> void:
-	var title: String = str(item.get("name", "")).strip_edges()
-	var parts: Dictionary = UITheme.build_centered_modal(
-		"IMAGE FOR %s" % (title.to_upper() if title != "" else "ITEM"),
-		UITheme.CYAN,
-		Vector2i(520, 420)
-	)
-	var modal: Control = parts["modal"]
-	var vbox: VBoxContainer = parts["vbox"]
-	_owner.add_child(modal)
-
-	var note: Label = Label.new()
-	note.text = (
-		"This item belongs to the base journey, which gave it no image. The one you add here is used "
-		+ "whenever this rendition is played."
-	)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	note.add_theme_font_size_override("font_size", 11)
-	vbox.add_child(note)
-
-	var img_zone: PanelContainer = DropZoneScript.new()
-	img_zone.accepted_extensions = ["png", "jpg", "jpeg", "webp"]
-	img_zone.picker_title = "Select Item Image"
-	img_zone.picker_filters = ["*.png,*.jpg,*.jpeg,*.webp ; Image Files"]
-	img_zone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	img_zone.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(img_zone)
-	if str(item.get("image", "")) != "":
-		img_zone.call_deferred("set_file", item["image"])
-	img_zone.file_dropped.connect(func(p: String) -> void: item["image"] = p)
-
-	var buttons: HBoxContainer = HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
-	vbox.add_child(buttons)
-	var remove: Button = Button.new()
-	remove.text = "✕ REMOVE IMAGE"
-	remove.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_button(remove, UITheme.MAGENTA)
-	remove.pressed.connect(
-		func() -> void:
-			item["image"] = ""
-			img_zone.call_deferred("set_file", "")
-	)
-	buttons.add_child(remove)
-	var done: Button = Button.new()
-	done.text = "DONE"
-	done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_button(done, UITheme.CYAN)
-	done.pressed.connect(
-		func() -> void:
-			modal.queue_free()
-			_rebuild_custom_items_list()
-	)
-	buttons.add_child(done)
 
 
 # Full editor for one custom item, in a centered modal. Everything mutates the live item
@@ -2355,11 +2487,6 @@ func _make_settings_section() -> Control:
 		tr("Reusable places: a background and the music that belongs to it, defined once and ")
 		+ tr("picked per node or per storyboard line. Consecutive scenes sharing a setting keep ")
 		+ tr("the same track playing instead of restarting it.")
-		+ (
-			tr(" In a rendition the base's settings are locked — add your own alongside them.")
-			if _owner._rendition_mode
-			else ""
-		)
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_color_override("font_color", UITheme.TEXT_HINT)
@@ -2448,15 +2575,6 @@ func _make_setting_row(setting_idx: int) -> Control:
 	badge.add_theme_font_size_override("font_size", 10)
 	info.add_child(badge)
 
-	# The base's setting while authoring a rendition: scenes can use it, but a rendition only adds its
-	# own (JourneyRendition) — so no edit and no delete, and the row says whose it is.
-	if (
-		_owner._rendition_mode
-		and _owner._rendition_parent_setting_ids.has(str(setting.get("id", "")))
-	):
-		row.add_child(_locked_base_badge())
-		return card
-
 	var edit_btn: Button = Button.new()
 	edit_btn.text = "✎ EDIT"
 	UITheme.style_button(edit_btn, UITheme.PURPLE_MID)
@@ -2467,18 +2585,6 @@ func _make_setting_row(setting_idx: int) -> Control:
 	del_btn.pressed.connect(func() -> void: _confirm_delete_setting(setting_idx))
 	row.add_child(del_btn)
 	return card
-
-
-# The "this belongs to the base" marker on a locked settings / cast row in rendition mode.
-func _locked_base_badge() -> Label:
-	var lbl: Label = Label.new()
-	lbl.text = "🔒 BASE"
-	lbl.tooltip_text = "Defined by the base journey. A rendition can use it, not change it."
-	lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	return lbl
 
 
 func _setting_uses(setting_id: String) -> int:
@@ -2678,12 +2784,6 @@ func _make_counter_row(counter_idx: int) -> Control:
 	badge.add_theme_color_override("font_color", UITheme.CYAN if uses > 0 else UITheme.TEXT_HINT)
 	badge.add_theme_font_size_override("font_size", 10)
 	info.add_child(badge)
-
-	# The base's counters while authoring a rendition: usable and gate-able, but a rendition only adds
-	# its own — changing a bound here would change it for every other rendition on that base.
-	if _owner._rendition_mode and _owner._rendition_parent_counter_names.has(cname):
-		row.add_child(_locked_base_badge())
-		return card
 
 	var edit_btn: Button = Button.new()
 	edit_btn.text = "✎ EDIT"
@@ -3061,10 +3161,6 @@ func _make_flag_row(flag_idx: int) -> Control:
 	badge.add_theme_font_size_override("font_size", 10)
 	info.add_child(badge)
 
-	if _owner._rendition_mode and _owner._rendition_parent_flag_names.has(fname):
-		row.add_child(_locked_base_badge())
-		return card
-
 	var edit_btn: Button = Button.new()
 	edit_btn.text = "✎ EDIT"
 	UITheme.style_button(edit_btn, UITheme.PURPLE_MID)
@@ -3279,11 +3375,6 @@ func _make_characters_section() -> Control:
 		+ tr(
 			"Portraits show ~half-screen over the background; two can share the stage (left + right)."
 		)
-		+ (
-			tr(" In a rendition the base's cast is locked — add your own alongside them.")
-			if _owner._rendition_mode
-			else ""
-		)
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_color_override("font_color", UITheme.TEXT_HINT)
@@ -3368,14 +3459,6 @@ func _make_character_row(char_idx: int) -> Control:
 	)
 	badge.add_theme_font_size_override("font_size", 10)
 	info.add_child(badge)
-
-	# Same lock as a base setting: usable in a rendition's scenes, never edited or removed there.
-	if (
-		_owner._rendition_mode
-		and _owner._rendition_parent_character_ids.has(str(chr.get("id", "")))
-	):
-		row.add_child(_locked_base_badge())
-		return card
 
 	var edit_btn: Button = Button.new()
 	edit_btn.text = "✎ EDIT"
@@ -4381,21 +4464,6 @@ func _build_graph_node_editor(node_id: String) -> void:
 		return
 	var node_type: String = node.get("type", "round")
 	_perf_set_panel("node editor (%s)" % node_type)
-	# A ghosted base node during rendition authoring: the locked base can't be edited/tested/deleted, but a
-	# FORK can take overlay choices and a ROUND can take channel overlays. Each opens its own limited editor
-	# in place of the full node editor.
-	if _owner._rendition_parent_ids.has(node_id):
-		match str(node.get("type", "")):
-			"fork":
-				_perf_set_panel("rendition fork editor")
-				side_vbox.add_child(_make_rendition_fork_editor(node_id, node))
-				_perf_mark("editor")
-				return
-			"round":
-				_perf_set_panel("rendition round editor")
-				side_vbox.add_child(_make_rendition_round_editor(node_id, node))
-				_perf_mark("editor")
-				return
 	# Test From Here at the top — save + play the journey starting at this node (a synthetic
 	# {node_id} item is all _save_and_test_from needs; the graph is node-id native).
 	side_vbox.add_child(_make_test_controls({"node_id": node_id}, []))
@@ -5123,132 +5191,6 @@ func _fill_counter_change_rows(
 	box.add_child(add)
 
 
-# The side-panel channel-overlay editor for a ghosted base ROUND during rendition authoring (replaces the
-# old CHANNEL OVERLAYS modal). The base round is locked; drop axis/vibe funscripts onto its EMPTY channels
-# — routed by filename suffix — and each becomes a slot_fill. Base-owned channels are shown but locked.
-func _make_rendition_round_editor(node_id: String, node: Dictionary) -> Control:
-	var data: Dictionary = node.get("data", {})
-
-	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
-
-	var hdr: Label = Label.new()
-	hdr.text = "⊕ CHANNEL OVERLAY"
-	hdr.add_theme_color_override("font_color", UITheme.CYAN)
-	hdr.add_theme_font_size_override("font_size", 14)
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(hdr)
-
-	var rname: String = str(data.get("name", "")).strip_edges()
-	var subl: Label = Label.new()
-	subl.text = ("Round: %s" % rname) if rname != "" else "Round (unnamed)"
-	subl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	subl.add_theme_font_size_override("font_size", 11)
-	subl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(subl)
-
-	var note: Label = Label.new()
-	note.text = "The base round is locked. Drop axis / vibe funscripts to overlay them onto its EMPTY channels — routed by filename suffix (_L1, _R1, _vib1…). The base's own channels stay untouched."
-	note.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	note.add_theme_font_size_override("font_size", 10)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(note)
-
-	# Bulk drop — every dropped funscript routes to its channel by suffix (see _route_channel_scripts).
-	var zone: PanelContainer = DropZoneScript.new()
-	zone.accepted_extensions = JourneyData.FUNSCRIPT_EXTENSIONS.duplicate()
-	zone.multi = true
-	zone.picker_title = "Attach Channel Scripts"
-	zone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	zone.files_dropped.connect(
-		func(paths: PackedStringArray) -> void: _owner._route_channel_scripts(node_id, paths)
-	)
-	col.add_child(zone)
-
-	col.add_child(_side_section_separator())
-	col.add_child(_side_field_label("CHANNELS"))
-	var overlay_count: int = 0
-	for channel: String in JourneyData.AXIS_SUFFIXES:
-		if _owner._find_slot_fill(node_id, "axis_scripts", channel) >= 0:
-			overlay_count += 1
-		col.add_child(
-			_channel_overlay_row(
-				node_id, data, "axis_scripts", channel, str(JourneyData.AXIS_SUFFIXES[channel])
-			)
-		)
-	for channel: String in JourneyData.VIB_SUFFIXES:
-		if _owner._find_slot_fill(node_id, "vib_scripts", channel) >= 0:
-			overlay_count += 1
-		col.add_child(
-			_channel_overlay_row(
-				node_id, data, "vib_scripts", channel, str(JourneyData.VIB_SUFFIXES[channel])
-			)
-		)
-
-	# Remove everything this round overlaid — the quick "I picked the wrong scripts" escape hatch, on top
-	# of the per-channel ✕.
-	if overlay_count > 0:
-		col.add_child(_side_section_separator())
-		var clear_btn: Button = UITheme.make_icon_btn(
-			"✕ CLEAR OVERLAYS (%d)" % overlay_count, false, UITheme.MAGENTA
-		)
-		clear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		clear_btn.pressed.connect(func() -> void: _owner._clear_round_slot_fills(node_id))
-		col.add_child(clear_btn)
-	var aftercare_block: Control = _make_aftercare_link_block(node_id)
-	if aftercare_block != null:
-		col.add_child(_side_section_separator())
-		col.add_child(aftercare_block)
-	return col
-
-
-# One channel status row: locked ("in base"), an overlay slot-fill (filename + ✕), or empty (＋ picker).
-func _channel_overlay_row(
-	node_id: String, data: Dictionary, field: String, channel: String, human: String
-) -> Control:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var lbl: Label = Label.new()
-	lbl.text = "%s  (%s)" % [channel, human]
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.add_theme_font_size_override("font_size", 11)
-	row.add_child(lbl)
-
-	if (data.get(field, {}) as Dictionary).has(channel):
-		lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-		var s: Label = Label.new()
-		s.text = "in base"
-		s.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-		s.add_theme_font_size_override("font_size", 10)
-		row.add_child(s)
-		return row
-
-	lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
-	var idx: int = _owner._find_slot_fill(node_id, field, channel)
-	if idx >= 0:
-		var fname: Label = Label.new()
-		fname.text = (
-			str((_owner._rendition_slot_fills[idx] as Dictionary).get("path", "")).get_file()
-		)
-		fname.add_theme_color_override("font_color", UITheme.CYAN)
-		fname.add_theme_font_size_override("font_size", 10)
-		fname.clip_text = true
-		fname.custom_minimum_size = Vector2(120, 0)
-		row.add_child(fname)
-		var rm: Button = UITheme.make_icon_btn("✕", false, UITheme.MAGENTA)
-		rm.tooltip_text = UITheme.wrap_tip("Remove this channel overlay")
-		rm.pressed.connect(func() -> void: _owner._remove_slot_fill(node_id, field, channel))
-		row.add_child(rm)
-	else:
-		var add: Button = Button.new()
-		add.text = "＋"
-		add.tooltip_text = UITheme.wrap_tip("Attach a script to this channel")
-		UITheme.style_button(add, UITheme.PURPLE_MID, 12, 6)
-		add.pressed.connect(func() -> void: _owner._pick_slot_fill_script(node_id, field, channel))
-		row.add_child(add)
-	return row
-
-
 # Says how the player will see a fork with `choice_count` choices: side-by-side cards up to ForkScreen.CARD_LAYOUT_MOST,
 # a list with a large preview past that. Forks arranged on their picture place every choice themselves.
 func _fork_layout_note(choice_count: int) -> Label:
@@ -5265,209 +5207,6 @@ func _fork_layout_note(choice_count: int) -> Label:
 	note.add_theme_color_override("font_color", UITheme.TEXT_HINT)
 	note.add_theme_font_size_override("font_size", 10)
 	return note
-
-
-# The side-panel editor for a ghosted base FORK during rendition authoring. The base's prompt and its own
-# choices are shown read-only for context (they render identically when the base is played standalone);
-# below them the rendition can ADD overlay choices — append-anchors, each with its OWN name + card image +
-# target, as many as the author wants. Base-owned config (prompt/resolution/base labels) is never
-# editable here; the base fork is never re-saved.
-func _make_rendition_fork_editor(node_id: String, node: Dictionary) -> Control:
-	var data: Dictionary = node.get("data", {})
-	var out: Array = node.get("out", [])
-
-	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
-
-	var hdr: Label = Label.new()
-	hdr.text = "⑂ OVERLAY FORK"
-	hdr.add_theme_color_override("font_color", UITheme.CYAN)
-	hdr.add_theme_font_size_override("font_size", 14)
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(hdr)
-
-	var note: Label = Label.new()
-	note.text = "The base fork is locked. Add choices that appear only when this rendition is installed."
-	note.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	note.add_theme_font_size_override("font_size", 10)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(note)
-
-	var title: String = str(data.get("title", "")).strip_edges()
-	if title != "":
-		col.add_child(_side_field_label("BASE PROMPT"))
-		var pl: Label = Label.new()
-		pl.text = title
-		pl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-		pl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		col.add_child(pl)
-
-	col.add_child(_side_section_separator())
-	col.add_child(_side_field_label("CHOICES"))
-
-	# The fork's resolution + metric are base-owned; overlay choices gate/act by the same rules, so the
-	# overlay editor exposes the matching per-resolution fields (weight / cost / threshold / requirement).
-	var resolution: String = str(data.get("resolution", "choice"))
-	var metric: String = str(data.get("cond_metric", "score"))
-
-	# Base choices (and any base open slot) read-only; overlay choices — an anchor edge with no `_slot` —
-	# fully editable. A filled base slot (anchor + `_slot`) is base-owned, so it stays a read-only summary.
-	for ei in out.size():
-		var edge: Dictionary = out[ei]
-		if bool(edge.get("_anchor", false)) and not edge.has("_slot"):
-			col.add_child(_make_overlay_choice_block(node_id, out, ei, resolution, metric))
-		else:
-			col.add_child(_make_base_choice_summary(out, ei))
-
-	var add_btn: Button = Button.new()
-	add_btn.text = "+ ADD OVERLAY CHOICE"
-	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_button(add_btn, UITheme.CYAN)
-	add_btn.pressed.connect(func() -> void: _owner._add_overlay_fork_choice(node_id))
-	col.add_child(add_btn)
-	col.add_child(_fork_layout_note(out.size()))
-
-	return col
-
-
-# A read-only summary row for a BASE fork choice (or an open/filled base slot) inside the rendition fork
-# editor: its label + where it leads, dimmed to signal it's locked. Context only — no edit controls.
-func _make_base_choice_summary(out: Array, ei: int) -> Control:
-	var edge: Dictionary = out[ei]
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", ROW_SEP)
-	var lbl: Label = Label.new()
-	var nm: String = str(edge.get("name", "")).strip_edges()
-	var to: String = str(edge.get("to", "")).strip_edges()
-	var dest: String = _graph_node_label(to) if to != "" else tr("(open)")
-	lbl.text = "%d. %s → %s" % [ei + 1, nm if nm != "" else tr("Choice"), dest]
-	lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	row.add_child(lbl)
-	return row
-
-
-# An editable card for one OVERLAY fork choice (an append-anchor the rendition added): NAME, CARD IMAGE,
-# LEADS TO (connect), and REMOVE. Styled in the rendition accent (cyan) so it reads as the overlay's own.
-# Edits write straight into out[ei]; structural actions route through the owner and re-render.
-func _make_overlay_choice_block(
-	node_id: String, out: Array, ei: int, resolution: String, metric: String
-) -> Control:
-	var edge: Dictionary = out[ei]
-
-	var panel: PanelContainer = PanelContainer.new()
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = Color(UITheme.CYAN.r, UITheme.CYAN.g, UITheme.CYAN.b, 0.08)
-	ps.border_color = UITheme.CYAN
-	ps.border_width_left = 1
-	ps.border_width_right = 1
-	ps.border_width_top = 1
-	ps.border_width_bottom = 1
-	ps.content_margin_left = 10
-	ps.content_margin_right = 10
-	ps.content_margin_top = 8
-	ps.content_margin_bottom = 8
-	panel.add_theme_stylebox_override("panel", ps)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-	var sub: VBoxContainer = VBoxContainer.new()
-	sub.add_theme_constant_override("separation", 4)
-	panel.add_child(sub)
-
-	var top: HBoxContainer = HBoxContainer.new()
-	top.add_theme_constant_override("separation", ROW_SEP)
-	sub.add_child(top)
-	var choice_lbl: Label = Label.new()
-	choice_lbl.text = tr("OVERLAY CHOICE %d") % (ei + 1)
-	choice_lbl.add_theme_color_override("font_color", UITheme.CYAN)
-	choice_lbl.add_theme_font_size_override("font_size", 11)
-	choice_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(choice_lbl)
-	var rm_btn: Button = UITheme.make_icon_btn("✕", false, UITheme.CYAN)
-	rm_btn.tooltip_text = UITheme.wrap_tip("Remove this overlay choice")
-	rm_btn.pressed.connect(func() -> void: _owner._remove_overlay_fork_choice(node_id, ei))
-	top.add_child(rm_btn)
-
-	sub.add_child(_side_field_label("NAME"))
-	var name_edit: LineEdit = LineEdit.new()
-	name_edit.placeholder_text = "Choice name..."
-	name_edit.text = str(edge.get("name", ""))
-	UITheme.style_line_edit(name_edit)
-	name_edit.text_changed.connect(func(v: String) -> void: out[ei]["name"] = v)
-	sub.add_child(name_edit)
-
-	sub.add_child(_side_field_label("DESCRIPTION"))
-	var desc_edit: LineEdit = LineEdit.new()
-	desc_edit.placeholder_text = "Description (optional)..."
-	desc_edit.text = str(edge.get("description", ""))
-	UITheme.style_line_edit(desc_edit)
-	desc_edit.text_changed.connect(func(v: String) -> void: out[ei]["description"] = v)
-	sub.add_child(desc_edit)
-
-	sub.add_child(_side_field_label("CARD IMAGE"))
-	var img_zone: PanelContainer = DropZoneScript.new()
-	img_zone.accepted_extensions = JourneyData.ANIMATED_IMAGE_EXTENSIONS.duplicate()
-	img_zone.picker_title = "Select Card Image for Overlay Choice %d" % (ei + 1)
-	img_zone.picker_filters = ["*.png,*.jpg,*.jpeg,*.webp ; Image Files"]
-	img_zone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sub.add_child(img_zone)
-	if str(edge.get("image_path", "")) != "":
-		img_zone.call_deferred("set_file", edge["image_path"])
-	var img_rm_btn: Button = Button.new()
-	img_rm_btn.text = "✕ REMOVE IMAGE"
-	img_rm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	img_rm_btn.visible = str(edge.get("image_path", "")) != ""
-	UITheme.style_button(img_rm_btn, UITheme.CYAN)
-	img_rm_btn.pressed.connect(
-		func() -> void:
-			_owner._push_undo()
-			out[ei]["image_path"] = ""
-			img_zone.call_deferred("set_file", "")
-			img_rm_btn.visible = false
-	)
-	img_zone.file_dropped.connect(
-		func(p: String) -> void:
-			out[ei]["image_path"] = p
-			img_rm_btn.visible = true
-	)
-	sub.add_child(img_rm_btn)
-	sub.add_child(_make_image_fit_field(out[ei], "stretch"))
-
-	# Full parity with a native choice: the fork's per-resolution gate (weight / cost / threshold /
-	# requirement) + on-take flags/counters, so an overlay option behaves exactly like a base one.
-	_add_choice_resolution_and_effects(
-		sub, out, ei, resolution, metric, func() -> void: show_graph_node_editor(node_id)
-	)
-
-	# LEADS TO — connect this choice to a target node (routes through the anchor connect, which appends
-	# it as an extra choice at compose). Shows the current destination or an unconnected warning.
-	sub.add_child(_side_section_separator())
-	sub.add_child(_side_field_label("LEADS TO"))
-	var to_id: String = str(edge.get("to", "")).strip_edges()
-	var connecting: bool = _owner._connecting_from == node_id and _owner._connecting_edge_idx == ei
-	var conn_btn: Button = UITheme.make_icon_btn(
-		(
-			"✕ CANCEL CONNECT"
-			if connecting
-			else ("🔗 " + _graph_node_label(to_id) if to_id != "" else "🔗 CONNECT TO…")
-		),
-		false,
-		UITheme.AMBER
-	)
-	conn_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	conn_btn.pressed.connect(func() -> void: _owner._begin_connect_fork_edge(node_id, ei))
-	sub.add_child(conn_btn)
-	if to_id == "" and not connecting:
-		var warn: Label = Label.new()
-		warn.text = "Not connected — this choice is dropped on save until you wire it."
-		warn.add_theme_color_override("font_color", UITheme.STATUS_WARNING)
-		warn.add_theme_font_size_override("font_size", 10)
-		warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		sub.add_child(warn)
-
-	return panel
 
 
 func _make_graph_fork_editor(node_id: String, node: Dictionary, reselect: Callable) -> Control:
@@ -5766,8 +5505,7 @@ func _make_graph_fork_editor(node_id: String, node: Dictionary, reselect: Callab
 
 
 # The per-resolution gate field(s) + on-take effects (set flags / bump counters) for one fork choice.
-# Shared verbatim by native fork choices and rendition OVERLAY choices, so an overlay option gates and
-# acts exactly like a base one. `resolution`/`metric` come from the (base-owned) fork; edits write into
+# `resolution`/`metric` come from the fork; edits write into
 # out[ei]. The gate fields reuse the tree path helpers, which index out[ei] just like a tree path.
 # `rebuild` re-renders the choice — a counter picker that declares a new counter changes what every
 # other picker on screen can offer.
@@ -5921,8 +5659,7 @@ func _make_graph_choice_block(
 	body.add_child(img_rm_btn)
 	body.add_child(_make_image_fit_field(out[ei], "stretch"))
 
-	# Per-resolution gate field(s) + on-take effects (flags/counters). Shared with rendition overlay
-	# choices so an overlay option behaves exactly like a native one.
+	# Per-resolution gate field(s) + on-take effects (flags/counters).
 	_add_choice_resolution_and_effects(
 		body, out, ei, resolution, metric, func() -> void: reselect.call(ei)
 	)
@@ -6056,12 +5793,11 @@ func _make_aftercare_group(node_id: String, rebuild: Callable) -> Control:
 
 # A round's AFTERCARE link — what "I came" plays from it — with the click-to-connect twin of its rose
 # canvas handle and a remove button. null for anything but a journey round: a round inside an aftercare
-# sequence never shows the button. On a ghosted parent round only this rendition's overlay link can go.
+# sequence never shows the button.
 func _make_aftercare_link_block(node_id: String, with_title: bool = true) -> Control:
 	if not _round_takes_aftercare(node_id):
 		return null
 	var graph: Dictionary = _owner._graph_model
-	var node: Dictionary = (graph.get("nodes", {}) as Dictionary).get(node_id, {})
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	if with_title:  # inside the round editor's AFTERCARE group, the group header is the title
@@ -6095,13 +5831,8 @@ func _make_aftercare_link_block(node_id: String, with_title: bool = true) -> Con
 	link_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	link_btn.pressed.connect(func() -> void: _owner._begin_connect_aftercare(node_id))
 	box.add_child(link_btn)
-	var removable: bool = (
-		node.has(JourneyGraph.AFTERCARE_PARENT_MARK)
-		if _owner._rendition_parent_ids.has(node_id)
-		else own != ""
-	)
-	if removable:
-		# The link's own hold text — editable wherever the link is (a parent's own link is the parent's).
+	if own != "":
+		# The link's own hold text.
 		var journey_text: String = _owner._journey_finish_hold_text.strip_edges()
 		box.add_child(
 			_side_field_label(

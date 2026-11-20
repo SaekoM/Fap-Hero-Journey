@@ -6,40 +6,22 @@ extends RefCounted
 # OPTIONS → ACCESSIBILITY → JOURNEY STYLES. With that off, every journey looks and sounds as the app does.
 # MINIGAMES_DESIGN.md → "Journey style".
 
-# The node the journey is playing now, told by GameLoop as it arrives at each one. A journey made of parts (a
-# base with renditions laid over it) gives each part's nodes that part's own style, so this is what says which
-# part's style is in effect. "" before the first node.
-static var _played_node_id: String = ""
 
-
-# GameLoop arrives at the node `node_id`, or starts a journey with "".
-static func arrive_at(node_id: String) -> void:
-	_played_node_id = node_id
-
-
-# The stored style of the part of the journey being played, or {} with the player's journey styles off.
+# The stored style of the journey being played, or {} with the player's journey styles off.
 static func in_effect() -> Dictionary:
-	return shown_to_player(_style_of_the_part_played(), SettingsService.get_journey_styles())
+	return shown_to_player(_style_of_the_journey_played(), SettingsService.get_journey_styles())
 
 
-# The style of the part that the node being played belongs to.
-static func _style_of_the_part_played() -> Dictionary:
-	return part_style(GameState.Journey, _played_node_id)
-
-
-# The style of the part of `journey` that the node `node_id` belongs to: the style of the rendition that added
-# the node, where that differs from the base's, otherwise the journey's own.
-static func part_style(journey: Dictionary, node_id: String) -> Dictionary:
-	var part_styles: Dictionary = journey.get("part_styles", {})
-	return part_styles.get(node_id, journey.get("journey_style", {}))
+static func _style_of_the_journey_played() -> Dictionary:
+	return GameState.Journey.get("journey_style", {})
 
 
 # The stored style in effect at the node being played, given its data: the look of the place the node is in,
-# where that place has one, with its part's typeface, picture and sounds; otherwise its part's style. {} with the
-# player's journey styles off.
+# where that place has one, with the journey's typeface, picture and sounds; otherwise the journey's style. {}
+# with the player's journey styles off.
 static func in_effect_at(node_data: Dictionary) -> Dictionary:
 	return at_place(
-		_style_of_the_part_played(),
+		_style_of_the_journey_played(),
 		GameState.Journey.get("settings", []),
 		node_data,
 		SettingsService.get_journey_styles()
@@ -78,19 +60,18 @@ static func for_screen(shown_style: Dictionary) -> JourneyStyle:
 	return JourneyStyle.resolve(with_a_look, {}, UITheme.colour_mode)
 
 
-# The style the screen of the node with `node_data` draws with: its place's look, else its part's.
+# The style the screen of the node with `node_data` draws with: its place's look, else the journey's.
 static func for_screen_at(node_data: Dictionary) -> JourneyStyle:
 	return for_screen(in_effect_at(node_data))
 
 
-# The style a display shared by the whole run draws with (the HUD, the map, the end screen): the style of the
-# part being played.
+# The style a display shared by the whole run draws with (the HUD, the map, the end screen): the journey's.
 static func for_shared_display() -> JourneyStyle:
 	return for_screen(in_effect())
 
 
 # Whether `shown_style` gives a screen a look other than the app's own. Without one a screen is left exactly as it
-# was before styles; a rendition that picks the app's own over a styled parent counts as without.
+# was before styles.
 static func brings_a_look(shown_style: Dictionary) -> bool:
 	return JourneyStyle.is_a_look(shown_style)
 

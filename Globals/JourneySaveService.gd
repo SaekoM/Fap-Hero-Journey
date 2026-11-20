@@ -41,10 +41,10 @@ extends Node
 # ---------------------------------------------------------------------------
 
 const SAVES_DIR: String = "user://journey_saves"
-# Part-1 → Part-2 carryover (feature #5): a completed BASE run's end-state, kept so an installed rendition
-# (sequel) can resume from its attach point with the coins / score / items / flags / counters intact. Keyed
-# by the base's JourneyId (stable across reinstalls, unlike the folder name), NOT consumed on read the way a
-# resume save is — a base completion can seed several renditions and be replayed.
+# Carryover: the end state of a finished run of a journey, kept so a SEQUEL journey can continue from it
+# with the coins / score / items / flags / counters intact. Keyed by the finished journey's JourneyId
+# (stable across reinstalls, unlike the folder name), NOT consumed on read the way a resume save is — a
+# later finished run replaces it.
 const CARRYOVER_DIR: String = "user://journey_carryover"
 const SCHEMA_VERSION: int = 1
 
@@ -181,14 +181,14 @@ func get_save_timestamp(journey_folder_name: String) -> String:
 
 
 # ---------------------------------------------------------------------------
-# Part-1 → Part-2 carryover  (feature #5)
+# Carryover: the finished run a sequel continues from
 #
-# Same opaque-payload I/O as the resume save above, but keyed by a base journey's
+# Same opaque-payload I/O as the resume save above, but keyed by the finished journey's
 # JourneyId and stored separately. A resume save is per-run and consumed on load;
-# a carryover is a base COMPLETION snapshot that persists — one base completion can
-# seed multiple installed renditions, and replaying Part 1 overwrites it (latest run).
+# a carryover is a COMPLETION snapshot that persists — a sequel can continue from it any
+# number of times, and finishing the journey again overwrites it (latest run).
 # Callers add the same run-state fields plus `reached_node` (the ending the player
-# finished on, used to match the rendition's anchor).
+# finished on).
 # ---------------------------------------------------------------------------
 
 
@@ -196,7 +196,7 @@ func _carryover_path_for(base_id: String) -> String:
 	return CARRYOVER_DIR + "/" + JourneyData.sanitize_folder_name(base_id) + ".json"
 
 
-# True when a non-empty Part-1 carryover exists for this base JourneyId.
+# True when a non-empty carryover exists for the journey with this JourneyId.
 func has_carryover(base_id: String) -> bool:
 	if base_id.is_empty():
 		return false
@@ -211,7 +211,7 @@ func has_carryover(base_id: String) -> bool:
 	return length > 0
 
 
-# Reads and parses the carryover for a base JourneyId. {} on absence / malformed / version mismatch.
+# Reads and parses the carryover for a JourneyId. {} on absence / malformed / version mismatch.
 func read_carryover(base_id: String) -> Dictionary:
 	if not has_carryover(base_id):
 		return {}
@@ -233,7 +233,7 @@ func read_carryover(base_id: String) -> Dictionary:
 	return data
 
 
-# Writes (overwrites) the Part-1 carryover for a base JourneyId. Caller supplies the run-state payload plus
+# Writes (overwrites) the carryover for a JourneyId. Caller supplies the run-state payload plus
 # `reached_node`; this stamps version / saved_at / base_id. Returns true on success.
 func write_carryover(base_id: String, payload: Dictionary) -> bool:
 	if base_id.is_empty():
@@ -258,7 +258,7 @@ func write_carryover(base_id: String, payload: Dictionary) -> bool:
 	return true
 
 
-# Removes the carryover for a base JourneyId. Idempotent.
+# Removes the carryover for a JourneyId. Idempotent.
 func delete_carryover(base_id: String) -> void:
 	if base_id.is_empty():
 		return

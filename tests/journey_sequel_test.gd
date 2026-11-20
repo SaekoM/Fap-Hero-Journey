@@ -45,6 +45,21 @@ func test_no_link_writes_no_keys_and_removes_old_ones() -> void:
 	assert_bool(unlinked.has("CarryOver")).is_false()
 
 
+# GO STRAIGHT ON: written only when set, so a sequel without it saves as it did before.
+func test_going_straight_on_is_written_only_when_set() -> void:
+	var journey: Dictionary = {"Name": "Part Two"}
+	JourneySequel.write_link(journey, _linked())
+	assert_bool((journey["ContinuesFrom"] as Dictionary).has("GoStraightOn")).is_false()
+	assert_bool(JourneySequel.goes_straight_on(JourneySequel.parse_link(journey))).is_false()
+
+	JourneySequel.write_link(journey, JourneySequel.with_straight_on(_linked(), true))
+	assert_bool(bool((journey["ContinuesFrom"] as Dictionary)["GoStraightOn"])).is_true()
+	assert_bool(JourneySequel.goes_straight_on(JourneySequel.parse_link(journey))).is_true()
+	# No link goes nowhere, whatever it says.
+	var no_link: Dictionary = JourneySequel.with_straight_on(JourneySequel.no_link(), true)
+	assert_bool(JourneySequel.goes_straight_on(no_link)).is_false()
+
+
 func test_unknown_and_repeated_carry_over_kinds_are_dropped() -> void:
 	assert_array(JourneySequel.known_kinds(["score", "nonsense", "score", "coins"])).is_equal(
 		["coins", "score"]
@@ -243,3 +258,128 @@ func test_names_are_read_from_definitions_by_key() -> void:
 	)
 	assert_array(JourneySequel.names_in([{"id": "itm_1"}], "id")).is_equal(["itm_1"])
 	assert_array(JourneySequel.names_in("not a list")).is_empty()
+
+
+# ── STARTS FROM: where a continued run begins (SERIES_DESIGN.md section 3) ───
+
+
+func _ending_row(ending: String, start: String) -> Dictionary:
+	return {"Ending": ending, "EndingTitle": "Title of " + ending, "Start": start}
+
+
+# Written only when a row is set, so a sequel without one saves as it did before.
+func test_starts_from_is_written_only_when_a_row_is_set() -> void:
+	var journey: Dictionary = {"Name": "Part Two"}
+	JourneySequel.write_link(journey, _linked())
+	assert_bool((journey["ContinuesFrom"] as Dictionary).has("StartsFrom")).is_false()
+
+	var link: Dictionary = JourneySequel.with_start(_linked(), "end_a", "Round — A", "n_7")
+	JourneySequel.write_link(journey, link)
+	assert_array((journey["ContinuesFrom"] as Dictionary)["StartsFrom"]).is_equal(
+		[{"Ending": "end_a", "EndingTitle": "Round — A", "Start": "n_7"}]
+	)
+	var read_back: Dictionary = JourneySequel.parse_link(journey)
+	assert_str(JourneySequel.start_for_ending(read_back, "end_a")).is_equal("n_7")
+	assert_str(JourneySequel.start_for_ending(read_back, "end_b")).is_equal("")
+
+
+# A row naming no ending or no start says nothing, and an ending named twice keeps its first row.
+func test_rows_that_say_nothing_are_dropped_when_read() -> void:
+	var journey: Dictionary = {
+		"ContinuesFrom":
+		{
+			"JourneyId": "j_part1",
+			"StartsFrom":
+			[
+				_ending_row("", "n_1"),
+				_ending_row("end_a", ""),
+				"junk",
+				_ending_row("end_b", "n_2"),
+				_ending_row("end_b", "n_3"),
+			],
+		}
+	}
+	var rows: Array = JourneySequel.start_rows_of(JourneySequel.parse_link(journey))
+	assert_int(rows.size()).is_equal(1)
+	assert_str(str((rows[0] as Dictionary)["start"])).is_equal("n_2")
+	# No link, no rows, whatever the link holds.
+	assert_array(JourneySequel.start_rows_of({"id": "", "starts_from": rows})).is_empty()
+
+
+# Setting a row keeps its place, START removes it, and the link given is left as it was.
+func test_a_row_is_set_changed_and_removed() -> void:
+	var original: Dictionary = _linked()
+	var link: Dictionary = JourneySequel.with_start(original, "end_a", "A", "n_1")
+	link = JourneySequel.with_start(link, "end_b", "B", "n_2")
+	link = JourneySequel.with_start(link, "end_a", "A", "n_9")
+	var endings: Array = []
+	for row: Dictionary in JourneySequel.start_rows_of(link):
+		endings.append(row["ending"])
+	assert_array(endings).is_equal(["end_a", "end_b"])
+	assert_str(JourneySequel.start_for_ending(link, "end_a")).is_equal("n_9")
+	link = JourneySequel.with_start(link, "end_a", "A", "")
+	assert_str(JourneySequel.start_for_ending(link, "end_a")).is_equal("")
+	assert_int(JourneySequel.start_rows_of(link).size()).is_equal(1)
+	assert_array(JourneySequel.start_rows_of(original)).is_empty()
+
+
+# A continued run starts at the row's node, or at START (""): no row, a node since deleted, or a
+# finished run that recorded no ending.
+func test_where_a_continued_run_starts() -> void:
+	var link: Dictionary = JourneySequel.with_start(_linked(), "end_a", "A", "n_1")
+	link = JourneySequel.with_start(link, "end_b", "B", "n_gone")
+	var nodes: Dictionary = {"n_0": {}, "n_1": {}}
+	assert_str(JourneySequel.start_node_for(link, "end_a", nodes)).is_equal("n_1")
+	assert_str(JourneySequel.start_node_for(link, "end_b", nodes)).is_equal("")
+	assert_str(JourneySequel.start_node_for(link, "end_c", nodes)).is_equal("")
+	assert_str(JourneySequel.start_node_for(link, "", nodes)).is_equal("")
+
+
+# An earlier journey's endings: nodes its START reaches with no way on, and forks with an open choice.
+# Aftercare, which nothing on the journey's way leads into, and unconnected nodes are not endings.
+func test_the_endings_of_the_earlier_journey() -> void:
+	var journey: Dictionary = {
+		"start": "r1",
+		"nodes":
+		{
+			"r1": {"type": "round", "data": {"name": "One"}, "out": [{"to": "f"}]},
+			"f":
+			{
+				"type": "fork",
+				"data": {"title": "Choose"},
+				"out": [{"to": "r2"}, {"to": ""}, {"to": "s"}],
+			},
+			"r2": {"type": "round", "data": {"name": "Two"}, "out": []},
+			"s": {"type": "storyboard", "data": {"name": "Last"}, "out": [{"to": ""}]},
+			"care": {"type": "round", "data": {"name": "Aftercare"}, "out": []},
+			"shut": {"type": "fork", "data": {"title": "Closed"}, "out": [{"to": "r2"}]},
+		},
+	}
+	var ids: Array = []
+	var open_choices: Array = []
+	for ending: Dictionary in JourneySequel.endings_of(journey):
+		ids.append(ending["id"])
+		if bool(ending["open_choice"]):
+			open_choices.append(ending["id"])
+	assert_array(ids).is_equal(["f", "r2", "s"])
+	assert_array(open_choices).is_equal(["f"])
+	assert_array(JourneySequel.endings_of({})).is_empty()
+
+
+# A Part 2 that is itself a sequel can end on a branch only its own STARTS FROM node reaches: a Part 3
+# lists that ending too.
+func test_endings_reached_from_the_journeys_own_start_nodes_are_listed() -> void:
+	var journey: Dictionary = {
+		"start": "a",
+		"nodes":
+		{
+			"a": {"type": "round", "data": {}, "out": []},
+			"x": {"type": "round", "data": {}, "out": [{"to": "e"}]},
+			"e": {"type": "round", "data": {}, "out": []},
+		},
+		"sequel_link": JourneySequel.with_start(_linked(), "part1_end", "End", "x"),
+	}
+	var ids: Array = []
+	for ending: Dictionary in JourneySequel.endings_of(journey):
+		ids.append(ending["id"])
+	assert_array(ids).is_equal(["a", "e"])

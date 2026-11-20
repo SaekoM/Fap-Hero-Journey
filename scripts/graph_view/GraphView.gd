@@ -141,13 +141,15 @@ var _fog_enabled: bool = false
 var _fog_depth: int = 1  # ghost levels revealed beyond the visited trail (< 0 = whole structure)
 var _fog_revealed: Dictionary = {}  # node_id -> true (discovered this run; full render)
 var _fog_ghost: Dictionary = {}  # node_id -> true (within _fog_depth of the trail; "?" ghost render)
-var _ghost_nodes: Dictionary = {}  # node_id -> true; rendition PARENT nodes — dimmed, read-only base
 var _selected_ids: Array = []  # selected node ids (graph mode) — drives the highlight + group ops
 var _current_layout_node_id: String = ""  # transient: the node _make_node is building (graph mode)
 var _node_ctrls: Dictionary = {}  # node_id -> Control (graph mode), for live drag moves
 var _node_warnings: Dictionary = {}  # node_id -> soft-validation summary (author badge); pulled per layout
 var warning_provider: Callable = Callable()  # builder hook → {node_id: warning}; called each layout (editor only)
 var finish_id_provider: Callable = Callable()  # builder hook → the FINISH aftercare-entry node id; badged each layout
+# Builder hook → the other nodes a run can begin at (a sequel's STARTS FROM nodes): what they lead to is
+# journey, not an island, on the journey/aftercare divide. Called each layout (editor only).
+var entry_points_provider: Callable = Callable()
 # Traffic heatmap (audit Monte-Carlo results): {nodes: {id: pct}, edges: {"id:ei": pct}}.
 # Non-empty → editor edges are tinted/thickened by traffic share and nodes get a % chip.
 # Never rendered in map_mode (player map / image export). Set via set_traffic({}) to clear.
@@ -317,12 +319,6 @@ func _ready() -> void:
 
 # Render entry: set the graph model and rebuild — nodes at their saved positions,
 # edges from out-lists. See _layout_graph.
-# Marks a set of nodes as "ghosted" — the dimmed, read-only base nodes shown behind a rendition overlay
-# being authored. Call before set_graph (the render reads this). Empty dict = normal editing.
-func set_ghost_nodes(ids: Dictionary) -> void:
-	_ghost_nodes = ids.duplicate()
-
-
 func set_graph(graph: Dictionary) -> void:
 	_graph_model = graph
 	refresh()
@@ -518,10 +514,10 @@ func _layout_graph() -> void:
 	_journey_ids = {}
 	_aftercare_set = {}
 	_aftercare_handles = {}
+	var entry_points: Array = []  # a sequel's STARTS FROM nodes, tagged ⏭ START below
 	if not map_mode:
-		var start_id: String = str(_graph_model.get("start", ""))
-		if nodes.has(start_id):
-			_journey_ids = JourneyGraph.reachable_ids(_graph_model, start_id)
+		entry_points = entry_points_provider.call() if entry_points_provider.is_valid() else []
+		_journey_ids = JourneyGraph.journey_ids(_graph_model, entry_points)
 		_aftercare_set = JourneyGraph.aftercare_ids(_graph_model, finish_node_id)
 	# Inputs every control's look shares, folded into each signature below: the mode, the colour-blind
 	# palette (UITheme's mode colours are vars that follow it), the mini-game names a node shows, and the
@@ -634,7 +630,8 @@ func _layout_graph() -> void:
 			continue
 		var n: Dictionary = nodes[id]
 		_current_layout_node_id = id  # read by _make_node to mark the selected node
-		# Author-only badges (never on the player map): [warning, is_start, is_finish, type_ordinal].
+		# Author-only badges (never on the player map):
+		# [warning, is_start, is_finish, type_ordinal, is_sequel_start].
 		var badges: Array = []
 		if not map_mode:
 			badges = [
@@ -642,12 +639,13 @@ func _layout_graph() -> void:
 				id == str(_graph_model.get("start", "")),
 				finish_node_id != "" and id == finish_node_id,
 				int(ord_map.get(id, 0)),
+				entry_points.has(id),
 			]
 		var is_terminal: bool = JourneyGraph.is_end(_graph_model, id)
 		var overlay: Dictionary = _node_overlay(id, n)
 		# Everything the card is built from: the node's content hash (its type, data and out-edges — all a
-		# display item is made of), the badges above, the end-of-run flag, selection, and ghosting (which
-		# also picks the input handler). With shared_inputs that is every input _make_node and its helpers
+		# display item is made of), the badges above, the end-of-run flag and selection. With shared_inputs
+		# that is every input _make_node and its helpers
 		# read — see the note on _make_node. The rest of the overlay is not in it: _apply_node_overlay puts
 		# that on and takes it off a kept card.
 		var node_signature: int = (
@@ -658,7 +656,6 @@ func _layout_graph() -> void:
 				badges,
 				is_terminal,
 				_selected_ids.has(id),
-				overlay["ghosted"],
 			]
 			. hash()
 		)
@@ -668,7 +665,7 @@ func _layout_graph() -> void:
 		var is_new: bool = ctrl == null
 		if is_new:
 			nodes_rebuilt += 1
-			ctrl = _build_graph_node(id, n, _graph_display_item(n, badges), is_terminal, overlay)
+			ctrl = _build_graph_node(id, n, _graph_display_item(n, badges), is_terminal)
 		else:
 			nodes_reused += 1
 			ctrl.position = node_pos
@@ -686,9 +683,7 @@ func _layout_graph() -> void:
 		_hovered_node = ""
 	var t_handles: int = Time.get_ticks_usec()
 	t_nodes = t_handles - t_nodes
-	# Out-handles in a second pass so they're the topmost (always-clickable) children. Ghosted parent
-	# nodes DO get a handle — dragging from it attaches a rendition ANCHOR to a new node (the builder
-	# routes a ghosted source to an additive anchor edge rather than mutating the locked base).
+	# Out-handles in a second pass so they're the topmost (always-clickable) children.
 	var previous_handles: Dictionary = _node_handles
 	_node_handles = {}
 	var handles_moved: int = 0  # nodes whose handles were built or moved (the rest stayed put)
@@ -799,8 +794,6 @@ func _build_edges_and_bands(nodes: Dictionary) -> int:
 				continue
 			drawn[key] = true
 			var color: Color = _path_colour(UITheme.FORK_EDGE if is_fork else UITheme.EDGE)
-			if bool(e.get("_anchor", false)):
-				color = UITheme.CYAN  # rendition overlay edge (anchor / overlay fork choice / slot fill)
 			var width: float = 2.0
 			if not map_mode and not _traffic.is_empty():
 				# Heatmap: the edge's traffic share replaces its type color —
@@ -971,13 +964,11 @@ func _print_layout_perf(
 	)
 
 
-# What is laid over node `id`'s card once _make_node has built it, as plain values: rendition ghosting
-# (which also picks the input handler, so it is part of the card's signature too), the traffic chip, the
+# What is laid over node `id`'s card once _make_node has built it, as plain values: the traffic chip, the
 # ± STATE chips or focus dimming, and route-recap dimming. _apply_node_overlay puts it on a card and takes
 # the previous one off, so toggling an overlay rebuilds no card.
 func _node_overlay(id: String, node: Dictionary) -> Dictionary:
 	var overlay: Dictionary = {
-		"ghosted": _ghost_nodes.has(id),
 		"traffic_shown": not map_mode and not _traffic.is_empty(),
 		"traffic_pct": 0.0,
 		"state_marks": [],
@@ -998,21 +989,14 @@ func _node_overlay(id: String, node: Dictionary) -> Dictionary:
 # Builds node `id`'s control and adds it to the canvas: the card from _make_node and its input wiring.
 # The caller puts the overlay on it afterwards (_apply_node_overlay), exactly as on a kept card.
 func _build_graph_node(
-	id: String, node: Dictionary, disp: Dictionary, is_terminal: bool, overlay: Dictionary
+	id: String, node: Dictionary, disp: Dictionary, is_terminal: bool
 ) -> Control:
 	var ctrl: Control = _make_node(disp, is_terminal)
 	ctrl.position = node.get("pos", Vector2.ZERO)
 	ctrl.set_meta("graph_node_id", id)
-	# player-facing map is read-only; ghosted rendition parent nodes are read-only too (no
-	# select/drag/edit — they're the locked base behind the overlay being authored). The exception:
-	# a ghosted base FORK or ROUND is select-only, so the rendition can add overlay choices (fork) or
-	# channel overlays (round) to it. Other ghosted node types stay fully locked.
-	var ghosted: bool = overlay["ghosted"]
-	if not map_mode and not ghosted:
-		ctrl.gui_input.connect(_on_graph_node_gui_input.bind(id))
-	elif not map_mode and str(node.get("type", "")) in ["fork", "round"]:
-		ctrl.gui_input.connect(_on_ghost_node_gui_input.bind(id))
+	# The player-facing map is read-only.
 	if not map_mode:
+		ctrl.gui_input.connect(_on_graph_node_gui_input.bind(id))
 		ctrl.mouse_entered.connect(_set_hovered_node.bind(id))
 		ctrl.mouse_exited.connect(_clear_hovered_node.bind(id))
 	_canvas.add_child(ctrl)
@@ -1053,8 +1037,8 @@ func _apply_node_overlay(ctrl: Control, overlay: Dictionary, shared_inputs: int)
 
 
 # A node card's opacity under `overlay`. One value, with the precedence the overlays have always had:
-# route-recap dimming (0.35) over ± STATE focus dimming (0.3, only for a card with no chips of its own) over
-# rendition ghosting (0.4); fully opaque otherwise.
+# route-recap dimming (0.35) over ± STATE focus dimming (0.3, only for a card with no chips of its own);
+# fully opaque otherwise.
 static func overlay_alpha(overlay: Dictionary) -> float:
 	if bool(overlay.get("route_dimmed", false)):
 		return 0.35
@@ -1063,8 +1047,6 @@ static func overlay_alpha(overlay: Dictionary) -> float:
 		and (overlay.get("state_marks", []) as Array).is_empty()
 	):
 		return 0.3
-	if bool(overlay.get("ghosted", false)):
-		return 0.4
 	return 1.0
 
 
@@ -1076,16 +1058,14 @@ func _place_node_handles(
 	id: String, node: Dictionary, node_pos: Vector2, previous: Dictionary, shared_inputs: int
 ) -> bool:
 	# Everything _add_out_handles, _add_aftercare_handle and _make_handle read besides the position: the
-	# node's type and out-edges (a ghosted base node offers only open or anchored choices, or none) — taken
-	# from the node's content hash, which covers both and more — the id the handles are bound to, whether
-	# it is ghosted, and whether it sits in an aftercare sequence (no aftercare handle there).
+	# node's type and out-edges — taken from the node's content hash, which covers both and more — the id
+	# the handles are bound to, and whether it sits in an aftercare sequence (no aftercare handle there).
 	var signature: int = (
 		[
 			shared_inputs,
 			id,
 			# Not .get(id, default): GDScript would hash the node for the default every time.
 			_layout_node_hashes[id] if _layout_node_hashes.has(id) else node_content_hash(node),
-			_ghost_nodes.has(id),
 			_aftercare_set.has(id),
 		]
 		. hash()
@@ -1150,8 +1130,8 @@ func _frame_size(group: Dictionary) -> Vector2:
 
 # Tree-item shape _make_node expects, built from a graph node (type at top level; a fork's
 # sublabel reads paths.size(), which maps to its out-edge count). `badges` is the layout's author-only
-# [warning, is_start, is_finish, type_ordinal], or [] on the player map, which shows none of them. Built
-# only when a card is (re)built — whether one is needed is decided from the node's content hash.
+# [warning, is_start, is_finish, type_ordinal, is_sequel_start], or [] on the player map, which shows
+# none of them. Built only when a card is (re)built — whether one is needed is decided from the node's content hash.
 func _graph_display_item(n: Dictionary, badges: Array = []) -> Dictionary:
 	var d: Dictionary = (n.get("data", {}) as Dictionary).duplicate()
 	d["type"] = n.get("type", "round")
@@ -1162,6 +1142,7 @@ func _graph_display_item(n: Dictionary, badges: Array = []) -> Dictionary:
 		d["is_start"] = badges[1]
 		d["is_finish"] = badges[2]
 		d["type_ordinal"] = badges[3]
+		d["is_sequel_start"] = badges[4]
 	return d
 
 
@@ -1247,20 +1228,6 @@ func _on_graph_node_gui_input(event: InputEvent, node_id: String) -> void:
 	accept_event()
 
 
-# A ghosted base FORK or ROUND is select-only during rendition authoring: a left-click selects it (so the
-# side panel opens the rendition fork editor / channel-overlay editor) but never arms a drag or joins a
-# marquee — the locked base can't be moved or multi-edited. Out-handles still drive anchor/slot connects.
-func _on_ghost_node_gui_input(event: InputEvent, node_id: String) -> void:
-	if not (event is InputEventMouseButton):
-		return
-	var mb := event as InputEventMouseButton
-	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-		if _connect_mode:
-			return  # not a valid connect target — you attach overlay content, not the base
-		_set_selection([node_id])
-		accept_event()
-
-
 # Drives a node drag armed by _on_graph_node_gui_input. Global (not gui_input) so it keeps tracking
 # when the cursor leaves the node. Moves the WHOLE selection live; grid-snaps each on release. A
 # press with no motion collapses a kept multi-selection to the pressed node. No-op when no drag.
@@ -1324,29 +1291,15 @@ func _input(event: InputEvent) -> void:
 # holds, so anything new read here must be part of it.
 func _add_out_handles(node_id: String, node: Dictionary, node_pos: Vector2) -> Array:
 	var handles: Array = []
-	var ghost: bool = _ghost_nodes.has(node_id)
 	if node.get("type", "") == "fork":
 		var out: Array = node.get("out", [])
 		var count: int = maxi(1, out.size())
 		for ei in count:
-			# On a ghosted base fork, only an OPEN choice (blank `to`) — or one this overlay already
-			# filled (`_anchor`, so it can be re-pointed) — is draggable; base-wired choices stay locked.
-			if ghost:
-				var e: Dictionary = out[ei] if ei < out.size() else {}
-				if str(e.get("to", "")) != "" and not bool(e.get("_anchor", false)):
-					continue
 			var fx: float = NODE_WIDTH * float(ei + 1) / float(count + 1)
 			handles.append(
 				_make_handle(node_id, ei, node_pos + Vector2(fx, NODE_HEIGHT), UITheme.FORK_EDGE)
 			)
 		return handles
-	# A ghosted non-fork node only offers a handle when it's an ENDING: a rendition anchor extends a base
-	# ending, so mid-graph base nodes (which already continue) get no handle to drag from. An anchor edge
-	# already added by the overlay doesn't disqualify it — the handle stays so its anchor can be re-pointed.
-	if ghost:
-		for e: Dictionary in node.get("out", []):
-			if not bool(e.get("_anchor", false)):
-				return handles  # a real base continuation — not an ending
 	handles.append(
 		_make_handle(node_id, -1, node_pos + Vector2(NODE_WIDTH * 0.5, NODE_HEIGHT), UITheme.EDGE)
 	)
@@ -1902,6 +1855,21 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 		start_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(start_lbl)
 		row.move_child(start_lbl, 0)
+
+	# A sequel's STARTS FROM node: where a run continued from an ending of the earlier journey begins
+	# (JourneySequel). The same tag as START, marked ⏭ like CONTINUES FROM, so a branch that only a
+	# continued run reaches doesn't look like an orphan.
+	if item.get("is_sequel_start", false):
+		var sequel_start_lbl: Label = Label.new()
+		sequel_start_lbl.text = "⏭ START"
+		sequel_start_lbl.add_theme_color_override(
+			"font_color", MapStyle.on_node(UITheme.CYAN, journey_look)
+		)
+		sequel_start_lbl.add_theme_font_size_override("font_size", 11)
+		sequel_start_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		sequel_start_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(sequel_start_lbl)
+		row.move_child(sequel_start_lbl, 0)
 
 	# FINISH marker — the aftercare-sequence entry played by the FINISH button (off the main graph).
 	if item.get("is_finish", false):
@@ -3314,8 +3282,6 @@ func _finish_marquee() -> void:
 	var prev_cmts: Array = _selected_comments.duplicate()  # _set_selection clears it; keep for additive
 	var ids: Array = _selected_ids.duplicate() if _marquee_additive else []
 	for id: String in _node_ctrls:
-		if _ghost_nodes.has(id):
-			continue  # locked base node — never marquee-selectable
 		var c: Control = _node_ctrls[id]
 		var screen_rect: Rect2 = Rect2(_canvas.position + c.position * _zoom, c.size * _zoom)
 		if rect.intersects(screen_rect) and not ids.has(id):

@@ -50,6 +50,12 @@ var _run_rank: int = 0  # 1-based scoreboard rank of this run (0 = off-board)
 # Set when the run ended with "I came" ({title, round, total}, from GameLoop — the title is the hold text
 # written for that round, else the button label): shown instead of "JOURNEY COMPLETE"; nothing celebrates.
 var _gave_in: Dictionary = {}
+# "▶ CONTINUE TO …", one for each installed journey that continues the one just finished
+# (_add_continue_buttons). Revealed and made clickable with the back button.
+var _continue_btns: Array[Button] = []
+const MOST_CONTINUE_BUTTONS: int = 3
+# The installed journeys that continue the one just finished (SequelStart.installed_sequels_of), read once.
+var _sequels: Array = []
 
 # Reveal targets — the final values the count-up animations climb to.
 var _score_target: int = 0
@@ -94,6 +100,11 @@ func _ready() -> void:
 	_populate()
 	_back_btn.pressed.connect(_on_back_pressed)
 	_maybe_add_save_run_button()
+	_sequels = _sequels_to_offer()
+	_add_continue_buttons()
+	# A sequel that goes straight on never reaches here: GameLoop goes into it from the last node
+	# (GameLoop._go_straight_into). It comes here only when the player has a run saved in it, and is then
+	# offered ▶ CONTINUE TO like any sequel, which asks before replacing that run.
 	_open_the_cover_the_run_closed()
 	_play_reveal()
 
@@ -406,6 +417,9 @@ func _play_reveal() -> void:
 	for row: Node in _round_breakdown.get_children():
 		(row as CanvasItem).modulate.a = 0.0
 	_back_btn.disabled = true  # not clickable until the reveal finishes
+	for continue_btn: Button in _continue_btns:
+		continue_btn.modulate.a = 0.0
+		continue_btn.disabled = true
 
 	# Let the container layout settle (so scale pivots are correct) and give the
 	# scene-transition fade a moment to clear before the celebration begins.
@@ -520,6 +534,9 @@ func _play_reveal() -> void:
 	# 6. Back button.
 	_back_btn.disabled = false
 	create_tween().tween_property(_back_btn, "modulate:a", 1.0, 0.25)
+	for continue_btn: Button in _continue_btns:
+		continue_btn.disabled = false
+		create_tween().tween_property(continue_btn, "modulate:a", 1.0, 0.25)
 
 
 # Builds the confetti burst — a one-shot rain of theme-coloured squares fired
@@ -572,7 +589,91 @@ func _fmt(total_seconds: int) -> String:
 
 
 func _on_back_pressed() -> void:
+	_stop_taking_presses()
 	Transition.change_scene("res://scenes/journey_select/JourneySelect.tscn")
+
+
+# The screen is leaving. The fade that follows blocks the mouse but not the keyboard, so a second button
+# pressed during it would still act: start a sequel on the way to the catalogue, or start two.
+func _stop_taking_presses() -> void:
+	_back_btn.disabled = true
+	for continue_btn: Button in _continue_btns:
+		continue_btn.disabled = true
+
+
+# ── Continuing into a sequel ─────────────────────────────────────────────────
+# A journey that was played to its end hands over to the journeys that continue it: each installed
+# sequel gets a button above the back button, as the screen's main action. One press starts the sequel
+# with what its author chose to carry over from this run (SequelStart).
+
+
+# The installed sequels of the journey just finished that this screen offers, by title. None for a run
+# that ended with "I came" (it is not a finished run, so a sequel would start from an older one) or for a
+# journey with no id (a randomized run); a sequel this version of the app cannot play is left out (its
+# own page says why).
+func _sequels_to_offer() -> Array:
+	if not _gave_in.is_empty():
+		return []
+	var finished_id: String = str(GameState.Journey.get("journey_id", ""))
+	return SequelStart.installed_sequels_of(finished_id, SettingsService.get_journeys_dir()).filter(
+		func(sequel: Dictionary) -> bool:
+			return UpdateService.app_meets(str(sequel.get("min_version", "")))
+	)
+
+
+# Adds "▶ CONTINUE TO <sequel>" for each sequel this screen offers.
+func _add_continue_buttons() -> void:
+	var button_row: Node = _back_btn.get_parent()
+	for sequel: Dictionary in _sequels:
+		# The panel does not scroll, so only the first few sequels by title get a button; the rest
+		# are reached from the journey's page.
+		if _continue_btns.size() >= MOST_CONTINUE_BUTTONS:
+			break
+		var continue_btn: Button = Button.new()
+		continue_btn.text = tr("▶  CONTINUE TO %s") % str(sequel.get("title", "")).to_upper()
+		continue_btn.tooltip_text = "Start the next journey with what you finished this one with."
+		continue_btn.clip_text = true
+		HudStyle.style_card_button(
+			continue_btn, _look.apps_own_or(UITheme.CYAN, _look.accent), _look, 20, 14
+		)
+		continue_btn.pressed.connect(_on_continue_pressed.bind(sequel))
+		button_row.add_child(continue_btn)
+		button_row.move_child(continue_btn, _back_btn.get_index())  # above the back button
+		UISound.mute_button(continue_btn)  # starting the journey has its own sound
+		_continue_btns.append(continue_btn)
+
+
+# A continued run is a new run of the sequel, so it replaces a run saved there. Ask first, as the
+# sequel's own page does.
+func _on_continue_pressed(sequel: Dictionary) -> void:
+	if not JourneySaveService.has_save(str(sequel.get("folder_name", ""))):
+		_continue_into(sequel)
+		return
+	var dialog: ConfirmationDialog = ConfirmationDialog.new()
+	dialog.title = "Start a New Run?"
+	dialog.dialog_text = (
+		tr(
+			'You have a saved run for "%s". Continuing into it starts a new run and permanently deletes that save.'
+		)
+		% str(sequel.get("title", "this journey"))
+	)
+	dialog.ok_button_text = "DELETE SAVE & CONTINUE"
+	dialog.cancel_button_text = "CANCEL"
+	dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
+	dialog.confirmed.connect(_continue_into.bind(sequel))
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
+func _continue_into(sequel: Dictionary) -> void:
+	_stop_taking_presses()
+	if not SequelStart.start_continued(sequel):
+		# The sequel's file could not be read. Its page in the catalogue is where that is explained.
+		_on_back_pressed()
+		return
+	UISound.start_journey()
+	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")
 
 
 # Randomized runs are ephemeral (their temp folder is wiped on the next generate),

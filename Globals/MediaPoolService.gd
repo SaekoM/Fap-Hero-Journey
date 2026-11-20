@@ -178,6 +178,8 @@ func _notification(what: int) -> void:
 		if _pid > 0 and OS.is_process_running(_pid):
 			OS.kill(_pid)
 		_pid = -1
+		# A package being written on a thread (PackCopy) is stopped and its unfinished file deleted.
+		PackCopy.stop_all()
 
 
 # ── Binary resolution ────────────────────────────────────────────────────────

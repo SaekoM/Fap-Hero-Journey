@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-# Mini-games in the journey format: the node type, its save coercion, the version floor a journey that
-# places one needs, and the library travelling in a rendition.
+# Mini-games in the journey format: the node type, its save coercion, and the version floor a journey
+# that places one needs.
 
 
 func test_a_new_minigame_node_points_at_no_game_yet() -> void:
@@ -59,23 +59,3 @@ func test_a_dodge_in_an_encounter_counts_as_a_minigame() -> void:
 	var data: Dictionary = {"timeline": {"events": [attack]}}
 	var graph: Dictionary = {"nodes": {"a": {"type": "round", "data": data}}}
 	assert_bool(JourneyData.graph_has_minigames(graph)).is_true()
-
-
-# A rendition carries its own library, and needs the mini-game build once it places one.
-func test_a_rendition_round_trips_its_minigames() -> void:
-	var rendition: Dictionary = {
-		"name": "Extra",
-		"parent_id": "j_parent",
-		"nodes": {"m": {"type": "minigame", "data": {"game": "mg_safe"}, "out": []}},
-		"minigames": [{"id": "mg_safe", "kind": SafeCrackerGame.KIND, "name": "The Vault"}],
-	}
-	var disk: Dictionary = JourneyRendition.coerce_rendition(rendition)
-	assert_str(disk["MinVersion"]).is_equal(JourneyData.JOURNEY_MIN_APP_VERSION_MINIGAMES)
-	var back: Dictionary = JourneyRendition.parse_rendition(disk)
-	assert_int((back["minigames"] as Array).size()).is_equal(1)
-	assert_str(back["minigames"][0]["name"]).is_equal("The Vault")
-
-
-func test_a_rendition_without_minigames_keeps_the_standing_floor() -> void:
-	var disk: Dictionary = JourneyRendition.coerce_rendition({"name": "Plain", "nodes": {}})
-	assert_str(disk["MinVersion"]).is_equal(JourneyData.JOURNEY_MIN_APP_VERSION)

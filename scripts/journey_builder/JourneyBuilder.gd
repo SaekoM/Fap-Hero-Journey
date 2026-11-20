@@ -45,7 +45,6 @@ const CAUSE_SRC_UNREADABLE: String = "src_unreadable"
 const CAUSE_DST_UNWRITABLE: String = "dst_unwritable"
 const CAUSE_TRANSCODE_FAILED: String = "transcode_failed"
 const CAUSE_TRIM_INVALID: String = "trim_invalid"
-const CAUSE_ENCOUNTER_INVALID: String = "encounter_invalid"
 const CAUSE_UNKNOWN_COPY_ERROR: String = "unknown_copy_error"
 # Graph-editor structural causes (L4 validation).
 const CAUSE_NO_START: String = "no_start"
@@ -60,21 +59,6 @@ const CAUSE_SETTING_EMPTY: String = "setting_empty"
 const CAUSE_SETTING_UNUSED: String = "setting_unused"
 # Issues raised by the last presave pass that did NOT block it — reported once the save succeeds.
 var _pending_save_warnings: Array = []
-# A merge-back waiting for this editor's save to land: {folder, branch, remainder}. The child
-# rendition on disk still holds the branch until then, so discarding here loses nothing. Consumed —
-# and only then cleared — by _commit_pending_rendition_rewrite once the staging swap has succeeded;
-# a failed save keeps it, so a retry still commits it.
-var _pending_rendition_rewrite: Dictionary = {}
-# The top bar's VERSION dropdown (base + every rendition of it), built once the base is known; null
-# for a journey that has never been saved (nothing to switch to yet).
-var _version_select: OptionButton = null
-var _version_targets: Array = []  # index-aligned with the dropdown: {} for the base, else a summary
-# Something to do INSTEAD of returning to the catalogue once a save has landed — a version switch
-# that had to save first. Consumed by _finalize_save_success.
-var _after_save: Callable = Callable()
-# OPEN button for the child a just-finished extraction wrote, and that child's id.
-var _open_child_btn: Button = null
-var _open_child_id: String = ""
 const CAUSE_SETTING_MEDIA_MISSING: String = "setting_media_missing"
 # A mini-game's own picture is stored still, no larger than this.
 const GAME_IMAGE_CAP: Vector2i = Vector2i(1024, 1024)
@@ -102,24 +86,6 @@ const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 
 static var edit_journey: Dictionary = {}
 
-# When set before opening the builder, it starts in RENDITION mode: it loads this base journey with its
-# nodes ghosted/read-only and a save produces an overlay delta rather than a journey (base untouched).
-static var rendition_parent: Dictionary = {}
-
-# Set ALONGSIDE rendition_parent to EDIT an existing rendition (its summary dict) rather than author a
-# fresh one — the builder re-injects its saved delta on top of the ghosted base and re-saves in place.
-static var edit_rendition: Dictionary = {}
-
-# Set ALONGSIDE edit_journey by "merge into base": after the builder loads the base, it injects this node
-# (with a real edge from its former anchor) so the author lands on the base with the node re-added, unsaved.
-# {node_id, node, anchor, edge}
-static var merge_inject: Dictionary = {}
-
-# Set ALONGSIDE rendition_parent to author an overlay over ANOTHER rendition (sibling-dependency), not the
-# base: the ghosted parent becomes base ⊕ the ancestor chain, and the new overlay targets `parent_id`.
-# {start, nodes, parent_id, parent_name}. Empty = overlay the base directly.
-static var rendition_over: Dictionary = {}
-
 const SIDE_PANEL_WIDTH: int = 480
 
 # Journey metadata: stored as member vars since the side-panel editor widgets
@@ -140,11 +106,8 @@ var _journey_show_fork_counts: bool = true  # show the "N ROUNDS" tag on fork ch
 var _journey_show_loops_on_map: bool = false  # show Loop markers on the player's map (off = hide, the default)
 # Map backdrops: a STACK of location images drawn behind the graph (editor + in-game map) so nodes align
 # to places. Each entry is {path, offset, scale, opacity}; offset/scale are canvas-local (node) space, so
-# the same values drive both views. `_map_backdrops` are THIS journey's own (editable) layers.
+# the same values drive both views.
 var _map_backdrops: Array = []
-# When editing a rendition, the base's backdrops load here as LOCKED context (drawn beneath the editable
-# ones, never re-saved). Empty for a normal base journey.
-var _base_backdrops: Array = []
 var _backdrop_reposition_idx: int = -1  # editable-layer index currently in drag-to-move mode (-1 = none)
 var _backdrop_tex_cache: Dictionary = {}  # path -> ImageTexture, shared by the graph push + panel thumbs
 var _journey_map_fog: bool = false  # fog of war: reveal the map as the player discovers it (map must be enabled)
@@ -158,20 +121,25 @@ var _journey_flags: Array = []  # Array[Dictionary] — declared flags: name, la
 var _journey_finish_node: String = ""  # DEFAULT aftercare entry — played on "I came" by rounds with no aftercare link of their own (round/storyboard; optional)
 var _journey_finish_label: String = ""  # what the give-up button says; "" = JourneyData.DEFAULT_FINISH_LABEL
 var _journey_finish_hold_text: String = ""  # what its hold overlay says; "" = JourneyData.DEFAULT_FINISH_HOLD_TEXT
-# The journey this one continues and what it accepts from a finished run of it: {id, name, carry_over}
-# (JourneySequel). `id` is "" for a journey that continues nothing.
+# The journey this one continues, what it accepts from a finished run of it and where such a run starts:
+# {id, name, carry_over, straight_on, starts_from} (JourneySequel). `id` is "" for no link.
 var _journey_sequel_link: Dictionary = JourneySequel.no_link()
 # The journeys the CONTINUES FROM picker offers, read from disk the first time the picker is shown.
 var _sequel_candidates: Array = []
 var _sequel_candidates_read: bool = false
 # What the last press of the copy button did, shown once under it when the panel is rebuilt.
 var _sequel_copy_note: String = ""
+# The earlier journey's endings for STARTS FROM (JourneySequel.endings_of), read from its folder once
+# per folder: the panel is rebuilt on every change.
+var _sequel_endings: Array = []
+var _sequel_endings_folder: String = ""
+# The ending ▶ TEST AS CONTINUED plays from, kept while the panel is rebuilt.
+var _sequel_test_ending: String = ""
 var _journey_items: Array = []  # author-defined journey-scoped items (runtime snake-case dicts)
 var _journey_characters: Array = []  # storyboard cast (runtime dicts: id/name/portraits[]/placements[])
 var _journey_minigames: Array = []  # the mini-game library (MiniGameLibrary definitions)
-# The journey's style (JourneyStyle). {} = the app's own; in a rendition, {} = the parent's style.
+# The journey's style (JourneyStyle). {} = the app's own.
 var _journey_style: Dictionary = {}
-var _rendition_parent_style: Dictionary = {}  # what a rendition with no style of its own plays with
 # Reusable places: {id, name, backgrounds[{id,name,path}], bgm, bgm_volume}. Referenced by id from
 # storyboards, shops, checkpoints and forks so one backdrop and one theme are authored once.
 var _journey_settings: Array = []
@@ -183,6 +151,9 @@ var _journey_bgm_volume: float = 0.6
 # Folder the journey was loaded from when editing. If the journey is renamed,
 # the save writes a new folder; this lets us delete the stale original.
 var _original_journey_folder: String = ""
+# The journey's name when it was opened. While it is unchanged the journey saves back to the folder it
+# was opened from (_save_folder_name).
+var _name_when_opened: String = ""
 
 var _cover_path: String = ""
 var _cover_texture: ImageTexture = null  # cached so the journey-info view can re-show the preview without re-reading from disk
@@ -199,36 +170,6 @@ var _badge_cache_generation: int = 0  # bumped by _drop_badge_caches; part of th
 var _badge_warnings_signature: int = 0  # hash of every input the last warnings were computed from
 var _badge_warnings: Dictionary = {}  # those warnings, reused while the signature still matches
 var _badge_warnings_valid: bool = false  # false until the first computation
-
-# Rendition (overlay) authoring. True when editing an overlay of a base journey. `_rendition_parent_ids`
-# are the GHOSTED (read-only) base node ids; anything the author adds afterward is new/editable.
-var _rendition_mode: bool = false
-var _rendition_parent_id: String = ""  # the base's JourneyId → the overlay's ParentId
-var _rendition_parent_folder: String = ""
-var _rendition_parent_journey: Dictionary = {}  # the base's scanner dict — reloaded by "merge into base"
-var _rendition_parent_ids: Dictionary = {}  # base node id -> true
-var _rendition_slot_fills: Array = []  # [{node, field, channel, path}] — axis/vibe overlays on base rounds
-# Folders of the ancestor renditions this overlay composes over ([] when the parent is the base). A
-# test play recomposes base ⊕ ancestors ⊕ this rendition FROM DISK; the builder otherwise only holds
-# the composed graph, not where its layers came from.
-var _rendition_ancestor_folders: Array = []
-# The rendition_over handoff as received, so a test play can hand it straight back on exit and land
-# the author in this same editing session.
-var _rendition_over_snapshot: Dictionary = {}
-# The immediate parent's catalogue entry when that parent is itself a rendition ({} when it is the
-# base). A merge-back lands in the immediate parent, whichever kind it is.
-var _rendition_parent_summary: Dictionary = {}
-# Ids of the settings / characters that belong to the base (or the composed ancestor chain) while
-# authoring a rendition. Scenes can use them, but they are locked: a rendition only ADDS its own
-# (JourneyRendition's additive contract), and only those are written on save.
-var _rendition_parent_setting_ids: Dictionary = {}  # setting id -> true
-var _rendition_parent_character_ids: Dictionary = {}  # character id -> true
-var _rendition_parent_minigame_ids: Dictionary = {}  # mini-game definition id -> true (the base's)
-# The base's items while authoring a rendition (id -> the image the base gave it, "" for none). Locked
-# like its settings and cast, except that one with no image can be given one (ItemImages).
-var _rendition_parent_item_images: Dictionary = {}
-var _rendition_parent_counter_names: Dictionary = {}  # counter name -> true (counters key by name)
-var _rendition_parent_flag_names: Dictionary = {}  # flag name -> true (flags key by name)
 
 var _selected_graph_node_id: String = ""  # the lone selected node id, or "" when 0 or 2+ are selected
 var _selected_graph_node_ids: Array = []  # the full selection set (mirrors GraphView; drives group ops)
@@ -249,6 +190,13 @@ var _node_clipboard: Array = []
 var _clip_comments: Array = []  # sticky notes pinned to the copied nodes — travel with them on paste
 var _clip_comment: Dictionary = {}
 var _clip_kind: String = ""  # "" | "nodes" | "comment"
+# The id the default aftercare had when it was CUT with the nodes ("" otherwise): the pasted copy takes
+# its place as the default. Not for a copy, whose original is still the default, and forgotten once the
+# author picks a default (or none) themselves, so a paste never overrides that choice.
+var _clip_default_aftercare: String = ""
+# Whether the nodes on the clipboard were cut (moved) rather than copied: a cut round keeps its aftercare
+# link to a node outside the clipboard, a copied one starts unlinked.
+var _clip_was_cut: bool = false
 var _paste_count: int = 0
 const PASTE_OFFSET: Vector2 = Vector2(48, 48)
 
@@ -279,8 +227,7 @@ var _round_folder_counter: int = 0
 
 # Save-wide map of non-H.264 video source paths → {codec, duration}. Built once by
 # True when the last _build_transcode_plan decided to KEEP a video that isn't H.264 — the journey then
-# needs a newer app floor (JourneyData.JOURNEY_MIN_APP_VERSION_WIDE_CODECS). Only the full-journey save
-# sets it; a rendition takes the standing floor, since its own stamp runs through JourneyRendition.
+# needs a newer app floor (JourneyData.JOURNEY_MIN_APP_VERSION_WIDE_CODECS).
 #
 # With auto-transcode OFF nothing is probed at all, so this stays false and the floor stays put — the
 # same "the author takes responsibility" bargain that switch has always been.
@@ -352,25 +299,12 @@ func _ready() -> void:
 	_setup_toolbar_buttons()
 	_connect_signals()
 	_setup_graph_view()
-	if not rendition_parent.is_empty():
-		_enter_rendition_mode(rendition_parent)
-		if not edit_rendition.is_empty():
-			_load_rendition_delta(edit_rendition)
-			edit_rendition = {}
-		rendition_parent = {}
-		rendition_over = {}
-		if not merge_inject.is_empty():
-			_apply_merge_inject(merge_inject)  # a child's branch merging into THIS rendition
-			merge_inject = {}
-	elif not edit_journey.is_empty():
+	if not edit_journey.is_empty():
 		_original_journey_folder = edit_journey.get("folder", "")
 		_load_graph(edit_journey)
+		_name_when_opened = _journey_name.strip_edges()
 		edit_journey = {}
-		if not merge_inject.is_empty():
-			_apply_merge_inject(merge_inject)
-			merge_inject = {}
 	_side_renderer.show_journey_info_panel()
-	_build_version_switcher()
 	# Check for leftover staging folders from interrupted saves (crash, force-
 	# kill, power loss). They take disk space and the user has no way to know
 	# they exist otherwise — the dot prefix hides them from the catalogue.
@@ -406,13 +340,12 @@ func _setup_graph_view() -> void:
 	_graph.state_provider = _state_overlay  # ± STATE chips, recomputed each layout so edits show live
 	_graph.minigame_provider = _minigame_lookup  # mini-game nodes show their game's name
 	_graph.finish_id_provider = func() -> String: return _journey_finish_node  # badges the default aftercare
-	# Drag-to-reposition a backdrop layer writes its new offset back (mapping the combined-stack index to
-	# this journey's editable list) so the placement persists.
+	_graph.entry_points_provider = _sequel_start_nodes  # a sequel's STARTS FROM nodes begin journey too
+	# Drag-to-reposition a backdrop layer writes its new offset back so the placement persists.
 	_graph.backdrop_moved.connect(
 		func(idx: int, off: Vector2) -> void:
-			var ei: int = idx - _base_backdrops.size()
-			if ei >= 0 and ei < _map_backdrops.size():
-				(_map_backdrops[ei] as Dictionary)["offset"] = off
+			if idx >= 0 and idx < _map_backdrops.size():
+				(_map_backdrops[idx] as Dictionary)["offset"] = off
 	)
 	_graph.call_deferred("set_graph", _graph_model)
 	call_deferred("_push_backdrops")  # push any loaded backdrops once the graph exists
@@ -420,10 +353,8 @@ func _setup_graph_view() -> void:
 
 # Rebuilds the graph view from _graph_model. Called after a structural change.
 # {definition id: {name, kind}} for the canvas, from the live library.
-# The mini-game style this journey plays with: its own, or in a rendition with none of its own, its parent's.
+# The mini-game style this journey plays with.
 func journey_style_in_effect() -> Dictionary:
-	if _rendition_mode and _journey_style.is_empty():
-		return _rendition_parent_style
 	return _journey_style
 
 
@@ -475,6 +406,7 @@ func _node_warnings_signature() -> int:
 	var inputs: Array = [
 		_warning_inputs_of_model(_graph_model, node_hashes),
 		_journey_finish_node,
+		_sequel_start_nodes(),
 		_journey_settings,
 		_journey_items,
 		_journey_minigames,
@@ -539,7 +471,9 @@ func _collect_node_warnings() -> Dictionary:
 				details.append(str(it.get("detail", "Problem")))
 			warnings[id] = "\n".join(details)
 	# Structural (whole-graph) problems, attached to the offending node.
-	for gi: Dictionary in JourneyGraph.validate_graph(_graph_model, _journey_finish_node):
+	for gi: Dictionary in JourneyGraph.validate_graph(
+		_graph_model, _journey_finish_node, _sequel_start_nodes()
+	):
 		var sid: String = str(gi.get("id", ""))
 		if sid == "" or not nodes.has(sid):
 			continue  # journey-level (e.g. no_start) — surfaced at save, not per node
@@ -741,7 +675,7 @@ func _apply_theme() -> void:
 
 	UITheme.style_label(_title_lbl, UITheme.PURPLE_BRIGHT, 18, true)
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_lbl.clip_text = true  # never let the title (long in rendition mode) overflow into the buttons
+	_title_lbl.clip_text = true  # never let a long title overflow into the buttons
 
 	UITheme.style_button(_back_btn, UITheme.MAGENTA)
 	UITheme.style_button(_save_btn, UITheme.PURPLE_BRIGHT)
@@ -2178,35 +2112,6 @@ func _show_node_context_menu(node_id: String) -> void:
 		)
 		vbox.add_child(finish_b)
 
-	# Extract → rendition: from a base (any non-start node), or from a rendition (its OWN nodes, into a
-	# child that overlays this one). Merge → parent: an overlay node in rendition mode. A rendition's
-	# own node therefore offers both.
-	var own_node: bool = not _rendition_mode or not _rendition_parent_ids.has(node_id)
-	if own_node and not already_start:
-		var extract_b: Button = _ctx_menu_button(
-			"⑂ EXTRACT TO CHILD RENDITION" if _rendition_mode else "⑂ EXTRACT TO RENDITION",
-			UITheme.CYAN,
-			func() -> void:
-				popup.queue_free()
-				if not _selected_graph_node_ids.has(node_id):
-					_graph.select_graph_node(node_id)
-				_begin_extract_to_rendition()
-		)
-		vbox.add_child(extract_b)
-	if _rendition_mode and not _rendition_parent_ids.has(node_id):
-		var merge_b: Button = _ctx_menu_button(
-			(
-				"⤺ MERGE INTO PARENT RENDITION"
-				if not _rendition_parent_summary.is_empty()
-				else "⤺ MERGE INTO BASE"
-			),
-			UITheme.CYAN,
-			func() -> void:
-				popup.queue_free()
-				_begin_merge_to_base(node_id)
-		)
-		vbox.add_child(merge_b)
-
 	popup.reset_size()
 	popup.position = Vector2i(get_global_mouse_position())
 	popup.popup()
@@ -2224,10 +2129,12 @@ func _set_node_as_start(node_id: String) -> void:
 
 
 # Sets (or clears, if already set) `node_id` as the journey's DEFAULT aftercare entry — which alone is what
-# offers "I came" on rounds without a link of their own. Not undoable — it's a journey setting (like the
-# map toggle / the default dropdown), not a graph-structure change. The refresh re-badges the node and
+# offers "I came" on rounds without a link of their own. Undoable: undo restores the default with the
+# graph, since deleting, cutting and pasting its node change it too. The refresh re-badges the node and
 # re-evaluates reachability (aftercare is exempt from unreachable).
 func _toggle_node_as_finish(node_id: String) -> void:
+	_push_undo()
+	_clip_default_aftercare = ""  # the author has chosen; a later paste does not change it
 	if _journey_finish_node == node_id:
 		_journey_finish_node = ""
 		_refresh_graph()
@@ -2436,14 +2343,6 @@ func _frame_members() -> Array:
 		else:
 			members.append(_nodes_in_rect(g.get("rect", Rect2())))
 	return members
-
-
-# Which of the canvas's notes and frames go with `moved` ({node id: true}) when those nodes leave for
-# a rendition or come back to the base — JourneyExtract's rule over what the canvas shows.
-func _split_annotations(moved: Dictionary) -> Dictionary:
-	return JourneyExtract.split_annotations(
-		_graph_model.get("comments", []), _graph_model.get("groups", []), moved, _frame_members()
-	)
 
 
 # Node ids whose centre is inside `rect` — frame membership (mirrors GraphView._nodes_in_frame_rect).
@@ -3182,199 +3081,13 @@ func _leave_builder() -> void:
 	Transition.change_scene("res://scenes/main/Main.tscn")
 
 
-# ── Version switcher (base ↔ renditions, without the catalogue round-trip) ────
-
-
-# The base folder this editor belongs to: its own in base mode, the ghosted parent's in rendition
-# mode. "" for a journey that has never been saved.
-func _family_base_folder() -> String:
-	return _rendition_parent_folder if _rendition_mode else _original_journey_folder
-
-
-# A VERSION dropdown in the top bar: Base, then every rendition of this base (a stacked one says what
-# it sits on). Picking one reloads the builder into it — the same handoff the catalogue's EDIT uses,
-# minus the trip through the catalogue. Read fresh from disk each time it's built, so a rendition
-# extracted a moment ago is already there.
-func _build_version_switcher() -> void:
-	if is_instance_valid(_version_select):
-		_version_select.queue_free()
-		_version_select = null
-	_version_targets = []
-	var base_folder: String = _family_base_folder()
-	if base_folder.strip_edges() == "":
-		return
-	var family: Dictionary = JourneyScanner.scan_family(
-		SettingsService.get_journeys_dir(), base_folder, base_folder.get_file()
-	)
-	if family.is_empty():
-		return
-	var rends: Array = family.get("renditions", [])
-	if rends.is_empty() and not _rendition_mode:
-		return  # a lone base has nothing to switch to
-	var name_by_id: Dictionary = {}
-	for r: Dictionary in rends:
-		name_by_id[str(r.get("journey_id", ""))] = str(r.get("name", "Rendition"))
-
-	_version_select = OptionButton.new()
-	_version_select.focus_mode = Control.FOCUS_NONE
-	_version_select.tooltip_text = UITheme.wrap_tip(
-		"Switch between this journey and its renditions"
-	)
-	_version_select.custom_minimum_size = Vector2(220, 0)
-	UITheme.style_option_button(_version_select)
-	_version_select.add_item(tr("◆ Base — %s") % str(family.get("title", "journey")))
-	_version_targets.append({})
-	var current: int = 0 if not _rendition_mode else -1
-	for r: Dictionary in rends:
-		var label: String = "◇ " + str(r.get("name", "Rendition"))
-		var pid: String = str(r.get("parent_id", ""))
-		if name_by_id.has(pid):
-			label += "  — on %s" % str(name_by_id[pid])
-		_version_select.add_item(label)
-		_version_targets.append(r)
-		if _rendition_mode and str(r.get("journey_id", "")) == _journey_id:
-			current = _version_targets.size() - 1
-	if current < 0:
-		# This rendition hasn't been saved yet, so the scan doesn't know it. Show it as itself.
-		_version_select.add_item(
-			"◇ %s  (unsaved)" % (_journey_name if _journey_name != "" else "New rendition")
-		)
-		_version_targets.append({"_self": true})
-		current = _version_targets.size() - 1
-	_version_select.selected = current
-	_version_select.item_selected.connect(_on_version_picked)
-	_top_bar.add_child(_version_select)
-	_top_bar.move_child(_version_select, _title_lbl.get_index() + 1)
-
-
-func _on_version_picked(index: int) -> void:
-	if index < 0 or index >= _version_targets.size():
-		return
-	var target: Dictionary = _version_targets[index]
-	if bool(target.get("_self", false)):
-		return
-	if target.is_empty() and not _rendition_mode:
-		return  # already on the base
-	if (
-		not target.is_empty()
-		and _rendition_mode
-		and str(target.get("journey_id", "")) == _journey_id
-	):
-		return  # already here
-	if not _has_unsaved_changes():
-		_open_version(target)
-		return
-	# Put the dropdown back on the current version while the author decides; a chosen switch reloads
-	# the scene anyway, so the widget's state only matters if they cancel.
-	_reset_version_select_to_current()
-	_show_unsaved_prompt("switching", _open_version.bind(target))
-
-
-func _reset_version_select_to_current() -> void:
-	if not is_instance_valid(_version_select):
-		return
-	for i: int in _version_targets.size():
-		var t: Dictionary = _version_targets[i]
-		var is_current: bool = (
-			bool(t.get("_self", false))
-			or (t.is_empty() and not _rendition_mode)
-			or (
-				not t.is_empty() and _rendition_mode and str(t.get("journey_id", "")) == _journey_id
-			)
-		)
-		if is_current:
-			_version_select.selected = i
-			return
-
-
-# Reloads the builder into `target`: {} for the base, else a rendition summary from scan_family.
-# Exactly the handoff JourneySelect's EDIT builds, from a fresh read of the family so the base's
-# renditions list (and a stacked rendition's ancestor chain) are current.
-func _open_version(target: Dictionary) -> void:
-	var base_folder: String = _family_base_folder()
-	var family: Dictionary = JourneyScanner.scan_family(
-		SettingsService.get_journeys_dir(), base_folder, base_folder.get_file()
-	)
-	if family.is_empty():
-		_show_status("Couldn't read the base journey to switch versions.", true)
-		return
-	# The catalogue's EDIT button refuses a locked journey; this switch must too, or an unlocked
-	# rendition would be a way into its locked base, and a save here would write the base unlocked.
-	if target.is_empty():
-		if bool(family.get("locked", false)):
-			_reset_version_select_to_current()
-			_show_status("The base journey is locked by its creator, so it can't be opened.", true)
-			return
-		edit_journey = family
-		Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
-		return
-	# The summary as the fresh scan knows it (chain_folders come from the grouping, not the dropdown).
-	var summary: Dictionary = {}
-	for r: Dictionary in family.get("renditions", []):
-		if str(r.get("journey_id", "")) == str(target.get("journey_id", "")):
-			summary = r
-	if summary.is_empty():
-		_show_status("That rendition isn't on disk any more.", true)
-		return
-	if bool(summary.get("locked", false)):
-		_reset_version_select_to_current()
-		_show_status("That rendition is locked by its creator, so it can't be opened.", true)
-		return
-	var chain: Array = summary.get("chain_folders", [])
-	var ancestors: Array = chain.slice(0, maxi(0, chain.size() - 1))
-	var parent: Dictionary = {}
-	for r: Dictionary in family.get("renditions", []):
-		if str(r.get("journey_id", "")) == str(summary.get("parent_id", "")):
-			parent = r
-	rendition_over = JourneyScanner.rendition_over_handoff(family, ancestors, parent)
-	if not ancestors.is_empty() and rendition_over.is_empty():
-		_show_status(
-			"That rendition builds on another that didn't compose cleanly — fix the parent first.",
-			true
-		)
-		return
-	rendition_parent = family
-	edit_rendition = summary
-	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
-
-
-# After an extraction: an OPEN button beside the status line for the child it just wrote. Taking it
-# saves this journey first — the extraction isn't final until it's saved — then switches into the
-# child. Staying is the default; the button is only an offer.
-func _offer_open_child(child_id: String, child_name: String) -> void:
-	_open_child_id = child_id
-	if is_instance_valid(_open_child_btn):
-		_open_child_btn.queue_free()
-	_open_child_btn = Button.new()
-	_open_child_btn.text = tr("⤴ SAVE & OPEN “%s”") % child_name
-	_open_child_btn.focus_mode = Control.FOCUS_NONE
-	_open_child_btn.tooltip_text = UITheme.wrap_tip(
-		"Save this journey (finalizing the extraction), then open the new rendition"
-	)
-	UITheme.style_button(_open_child_btn, UITheme.CYAN)
-	_open_child_btn.pressed.connect(
-		func() -> void:
-			_after_save = _open_version.bind({"journey_id": _open_child_id})
-			_open_child_btn.queue_free()
-			_open_child_btn = null
-			_on_save_pressed()
-	)
-	_top_bar.add_child(_open_child_btn)
-	_top_bar.move_child(_open_child_btn, _save_btn.get_index())
-
-
 # Three ways out rather than two. An author who reached for BACK with an hour of work on screen should
 # not have to choose between losing it and cancelling to go and find the save button — so saving is one
 # of the answers, not a thing you must go back and do first.
 #
 # Not the shared _show_builder_confirm: that one is Cancel + a single action, and widening it would put
 # a third button on every other confirmation in this file.
-#
-# `verb` names what the author is about to do ("leaving", "switching"); `on_leave` is where a
-# discard goes and, after a successful save, where the save goes instead of the catalogue.
-func _show_unsaved_prompt(verb: String = "leaving", on_leave: Callable = Callable()) -> void:
-	if not on_leave.is_valid():
-		on_leave = _leave_builder
+func _show_unsaved_prompt() -> void:
 	var parts: Dictionary = UITheme.build_centered_modal(
 		"UNSAVED CHANGES", UITheme.AMBER, Vector2i(620, 300)
 	)
@@ -3384,7 +3097,7 @@ func _show_unsaved_prompt(verb: String = "leaving", on_leave: Callable = Callabl
 	var lbl: Label = Label.new()
 	lbl.text = (
 		tr("This journey has changes that aren't on disk yet. %s now discards them.")
-		% tr(verb.capitalize())
+		% tr("Leaving")
 	)
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3403,30 +3116,26 @@ func _show_unsaved_prompt(verb: String = "leaving", on_leave: Callable = Callabl
 	cancel_btn.pressed.connect(func() -> void: modal.queue_free())
 	row.add_child(cancel_btn)
 
-	var action: String = "SWITCH" if verb == "switching" else "LEAVE"
 	var discard_btn: Button = Button.new()
-	discard_btn.text = tr("DISCARD & ") + tr(action)
+	discard_btn.text = tr("DISCARD & ") + tr("LEAVE")
 	discard_btn.custom_minimum_size = Vector2(190, 0)
 	UITheme.style_button(discard_btn, UITheme.DANGER)
 	discard_btn.pressed.connect(
 		func() -> void:
 			modal.queue_free()
-			on_leave.call()
+			_leave_builder()
 	)
 	row.add_child(discard_btn)
 
 	var save_btn: Button = Button.new()
-	save_btn.text = tr("SAVE & ") + tr(action)
+	save_btn.text = tr("SAVE & ") + tr("LEAVE")
 	save_btn.custom_minimum_size = Vector2(190, 0)
 	UITheme.style_button(save_btn, UITheme.CYAN)
-	# A save that succeeds goes where the author was headed (the catalogue, or the chosen version);
-	# one that fails shows its own error and leaves the author in the builder with their work, which
-	# is the right outcome either way.
+	# A save that succeeds goes on to the catalogue; one that fails shows its own error and leaves the
+	# author in the builder with their work, which is the right outcome either way.
 	save_btn.pressed.connect(
 		func() -> void:
 			modal.queue_free()
-			if verb == "switching":
-				_after_save = on_leave
 			_on_save_pressed()
 	)
 	row.add_child(save_btn)
@@ -3435,14 +3144,11 @@ func _show_unsaved_prompt(verb: String = "leaving", on_leave: Callable = Callabl
 
 
 # Absolute path of this journey's folder on disk, or "" if it hasn't been saved
-# yet. Prefers the folder for the current (possibly renamed) name; falls back to
+# yet. Prefers the folder it saves to (_save_folder_name); falls back to
 # the folder it was loaded from.
 func _saved_journey_folder_abs() -> String:
-	var name: String = _journey_name.strip_edges()
-	if name != "":
-		var folder: String = (
-			SettingsService.get_journeys_dir() + "/" + JourneyData.sanitize_folder_name(name)
-		)
+	if _journey_name.strip_edges() != "":
+		var folder: String = SettingsService.get_journeys_dir() + "/" + _save_folder_name()
 		var abs: String = ProjectSettings.globalize_path(folder)
 		if DirAccess.dir_exists_absolute(abs):
 			return abs
@@ -3526,11 +3232,6 @@ func _on_viewport_files_dropped(files: PackedStringArray) -> void:
 # them into the node's funscript / axis / vib slots by suffix (the per-field DropZones only take one
 # file each). Otherwise, with nothing selected, accept a dropped image as the journey cover.
 func _handle_side_panel_drop(files: PackedStringArray) -> void:
-	# A ghosted base round is NEVER modified — its channel-overlay editor's own drop zone already routed
-	# this drop to slot-fills. Writing the scripts into the base node here would make its channels wrongly
-	# read as "in base" (and, worse, alter the locked base in memory).
-	if _rendition_parent_ids.has(_selected_graph_node_id):
-		return
 	var node: Dictionary = (_graph_model.get("nodes", {}) as Dictionary).get(
 		_selected_graph_node_id, {}
 	)
@@ -3708,14 +3409,12 @@ func _dup_backdrops(src: Array) -> Array:
 	return out
 
 
-# Builds the combined backdrop stack — locked base context first (bottom), then this journey's own editable
-# layers on top — with textures loaded, and pushes it to the graph. Called on load and on any set change.
+# Builds the backdrop stack with textures loaded, and pushes it to the graph. Called on load and on any
+# set change.
 func _push_backdrops() -> void:
 	if not is_instance_valid(_graph):
 		return
 	var combined: Array = []
-	for b: Dictionary in _base_backdrops:
-		combined.append(_backdrop_render_entry(b))
 	for b: Dictionary in _map_backdrops:
 		combined.append(_backdrop_render_entry(b))
 	_graph.set_backdrops(combined)
@@ -3763,17 +3462,13 @@ func _move_backdrop(i: int, dir: int) -> void:
 	_push_backdrops()
 
 
-# Live placement push for editable layer `i` (slider edits) — maps to its index in the combined stack
-# (base layers sit before it), reusing the loaded texture so a big image isn't reloaded each tick.
+# Live placement push for layer `i` (slider edits), reusing the loaded texture so a big image isn't
+# reloaded each tick.
 func _push_backdrop_transform(i: int) -> void:
 	if is_instance_valid(_graph) and i >= 0 and i < _map_backdrops.size():
 		var b: Dictionary = _map_backdrops[i]
 		_graph.set_backdrop_transform(
-			_base_backdrops.size() + i,
-			b["offset"],
-			float(b["scale"]),
-			float(b["opacity"]),
-			float(b.get("rotation", 0.0))
+			i, b["offset"], float(b["scale"]), float(b["opacity"]), float(b.get("rotation", 0.0))
 		)
 
 
@@ -3816,7 +3511,6 @@ func _load_graph(journey: Dictionary) -> void:
 	# Map backdrops: the scanner resolved each layer's image (media/<file>) + placement into map_backdrops.
 	_backdrop_tex_cache.clear()
 	_map_backdrops = _dup_backdrops(journey.get("map_backdrops", []))
-	_base_backdrops = []  # a base journey has no locked context; renditions set this in their start hook
 	_push_backdrops()  # no-op until the graph exists; _setup_graph_view re-pushes on first load
 	_journey_counters = (parsed.get("counters", []) as Array).duplicate(true)
 	_journey_flags = (parsed.get("flags", []) as Array).duplicate(true)
@@ -3867,10 +3561,8 @@ func _load_graph(journey: Dictionary) -> void:
 	_graph_model.merge(loaded, true)
 	# Every node in the form its editor would put it in, so clicking one writes nothing (see
 	# JourneyData.normalize_node_for_editor) — and the baseline below is taken from that form, so a click
-	# never reads as unsaved work. Not for a rendition's base: those nodes are ghosted, never opened in a
-	# full editor, and never saved by the rendition.
-	if not _rendition_mode:
-		_normalize_nodes_for_editor(_graph_model.get("nodes", {}))
+	# never reads as unsaved work.
+	_normalize_nodes_for_editor(_graph_model.get("nodes", {}))
 	_mark_clean()
 
 
@@ -3880,186 +3572,6 @@ static func _normalize_nodes_for_editor(nodes: Dictionary) -> void:
 		var node: Variant = nodes[id]
 		if node is Dictionary:
 			JourneyData.normalize_node_for_editor(node)
-
-
-# Enters rendition (overlay) mode: loads the base graph with all of its nodes GHOSTED (read-only), then
-# resets the journey-level identity so the overlay is its own artifact (its own name/id/folder). A save
-# produces an overlay delta — not a re-save of the base — and the base's files are never touched.
-# `rendition_over` (set when overlaying ANOTHER rendition) swaps the ghosted graph for base ⊕ the ancestor
-# chain and re-targets the ParentId, enabling sibling-dependency stacks; empty = overlay the base directly.
-func _enter_rendition_mode(base: Dictionary) -> void:
-	_rendition_mode = true
-	_load_graph(base)  # base graph + meta (identity/graph overridden below as needed)
-	var parent_title: String = str(base.get("title", "the base"))
-	if not rendition_over.is_empty():
-		# Ghost the COMPOSED base ⊕ ancestor-chain graph, and target that ancestor rendition's id. Mutate
-		# _graph_model IN PLACE — the deferred set_graph already captured this dict's reference, so a
-		# reassignment here would leave the canvas rendering the pre-composed base.
-		_graph_model.clear()
-		_graph_model["start"] = str(rendition_over.get("start", ""))
-		_graph_model["nodes"] = (rendition_over.get("nodes", {}) as Dictionary).duplicate(true)
-		# The chain's composed settings and cast, so a rendition-on-rendition can dress its scenes with
-		# an ancestor's places and people as well as the base's.
-		_journey_settings = (rendition_over.get("settings", _journey_settings) as Array).duplicate(
-			true
-		)
-		_journey_counters = (rendition_over.get("counters", _journey_counters) as Array).duplicate(
-			true
-		)
-		_journey_flags = (rendition_over.get("flags", _journey_flags) as Array).duplicate(true)
-		_journey_characters = (
-			(rendition_over.get("characters", _journey_characters) as Array).duplicate(true)
-		)
-		_journey_items = (rendition_over.get("items", _journey_items) as Array).duplicate(true)
-		_journey_minigames = (
-			(rendition_over.get("minigames", _journey_minigames) as Array).duplicate(true)
-		)
-		_rendition_parent_id = str(rendition_over.get("parent_id", ""))
-		parent_title = str(rendition_over.get("parent_name", parent_title))
-	else:
-		_rendition_parent_id = _journey_id  # the base's id becomes the overlay's ParentId
-	_rendition_parent_folder = str(base.get("folder", ""))
-	_rendition_parent_journey = base.duplicate(true)  # kept so a merge-back can reload it
-	_rendition_ancestor_folders = (rendition_over.get("chain_folders", []) as Array).duplicate()
-	_rendition_over_snapshot = rendition_over.duplicate(true)
-	_rendition_parent_summary = (rendition_over.get("parent_summary", {}) as Dictionary).duplicate(
-		true
-	)
-	_rendition_parent_ids = {}
-	_rendition_slot_fills = []
-	for id: String in _graph_model.get("nodes", {}):
-		_rendition_parent_ids[id] = true
-	# Every setting and character shown so far is the base's (or an ancestor's): usable, locked.
-	_rendition_parent_setting_ids = _ids_of(_journey_settings)
-	_rendition_parent_character_ids = _ids_of(_journey_characters)
-	_rendition_parent_minigame_ids = _ids_of(_journey_minigames)
-	_rendition_parent_counter_names = _ids_of(_journey_counters, "name")
-	_rendition_parent_flag_names = _ids_of(_journey_flags, "name")
-	_rendition_parent_item_images = _item_images_of(_journey_items)
-	# The style loaded so far is the parent's. The rendition starts with none of its own (see
-	# _load_rendition_delta for one it saved earlier).
-	_rendition_parent_style = JourneyStyle.normalize(
-		rendition_over.get("journey_style", _journey_style)
-	)
-	_journey_style = {}
-	# The base's notes and frames are the base author's. A rendition can't save them, so it doesn't
-	# show them — its own arrive with its delta (_load_rendition_delta).
-	_graph_model.erase("comments")
-	_graph_model.erase("groups")
-	# The overlay is a NEW artifact — never adopt the base's identity, description, cover, or save location.
-	_journey_id = ""
-	_journey_name = ""
-	_journey_desc = ""
-	_cover_path = ""
-	# A rendition starts with NO editable backdrops of its own; the base's load as LOCKED context (drawn
-	# beneath, view-only, never re-saved). A rendition-on-rendition uses the composed ancestor chain's set.
-	_map_backdrops = []
-	var base_bd: Array = base.get("map_backdrops", [])
-	if not rendition_over.is_empty():
-		base_bd = rendition_over.get("map_backdrops", base_bd)
-	_base_backdrops = _dup_backdrops(base_bd)
-	_original_journey_folder = ""
-	_graph.set_ghost_nodes(_rendition_parent_ids)  # the deferred set_graph reads this
-	_push_backdrops()
-	_show_rendition_banner(parent_title)
-	# A fresh overlay starts clean: _load_graph above took its baseline from the BASE, and resetting the
-	# identity here would otherwise read as unsaved work before the author had touched anything.
-	# _load_rendition_delta re-takes it when an existing delta is loaded on top.
-	_mark_clean()
-
-
-# Loads an existing rendition's delta ON TOP of the just-ghosted base (call right after
-# _enter_rendition_mode) so it can be edited and re-saved in place: injects its new nodes, rebuilds its
-# anchor edges (marked `_anchor` on the base nodes), repopulates its slot-fills, and adopts its identity
-# + folder so a save OVERWRITES it rather than minting a new overlay.
-func _load_rendition_delta(summary: Dictionary) -> void:
-	var folder: String = str(summary.get("folder", ""))
-	var delta: Dictionary = JourneyScanner.load_rendition_delta(folder)  # paths resolved to the rendition folder
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	# New overlay nodes (their canvas positions were saved in the Nodes block), in their editors' form like
-	# a loaded journey's (see _load_graph) — these are the rendition's own, opened in the full editors.
-	_normalize_nodes_for_editor(delta.get("nodes", {}))
-	for id: String in delta.get("nodes", {}):
-		nodes[id] = delta["nodes"][id]
-	# Anchors → `_anchor`-marked edges on the ghosted base nodes (re-extracted on save). An ending-extend
-	# is appended; a fork open-slot fill (has `slot`) re-fills that exact base choice in place so it lines
-	# up with the still-blank slot loaded from the base.
-	for a: Dictionary in delta.get("anchors", []):
-		var anchor_id: String = str(a.get("anchor", ""))
-		if not nodes.has(anchor_id):
-			continue
-		var anchor_node: Dictionary = nodes[anchor_id]
-		if not anchor_node.has("out"):
-			anchor_node["out"] = []
-		var anchor_out: Array = anchor_node["out"]
-		var edge: Dictionary = (a.get("edge", {}) as Dictionary).duplicate(true)
-		edge["_anchor"] = true
-		if a.has("slot") and int(a["slot"]) < anchor_out.size():
-			var slot: int = int(a["slot"])
-			var choice: Dictionary = anchor_out[slot]  # the base's own blank choice — keep its label/art
-			choice["to"] = str(edge.get("to", ""))
-			choice["_anchor"] = true
-			choice["_slot"] = slot
-		else:
-			anchor_out.append(edge)
-	# Its aftercare links onto the parent's rounds, marked so they re-extract on save.
-	_apply_overlay_aftercare_links(delta.get("aftercare_links", []))
-	# Channel overlays — paths are absolute after the resolve; the dialog edits them, save re-pools them.
-	_rendition_slot_fills = (delta.get("slot_fills", []) as Array).duplicate(true)
-	# The rendition's OWN places and people, after the locked base set it was shown with. Skipping an
-	# id the base already has is the compose rule (first wins), so a stale copy can never shadow it.
-	_journey_settings = JourneyData.merge_by_id(_journey_settings, delta.get("settings", []))
-	_journey_characters = JourneyData.merge_by_id(_journey_characters, delta.get("characters", []))
-	# Counters compose by NAME rather than id — that is what a counter is referenced by everywhere
-	# else, so a rendition redeclaring one the base already has is ignored, not duplicated.
-	_journey_counters = JourneyData.merge_by_id(
-		_journey_counters, delta.get("counters", []), "name"
-	)
-	_journey_flags = JourneyData.merge_by_id(_journey_flags, delta.get("flags", []), "name")
-	# Its own items after the base's, and any image it gave a base item that had none.
-	_journey_items = JourneyData.merge_by_id(_journey_items, delta.get("items", []))
-	_journey_minigames = JourneyData.merge_by_id(_journey_minigames, delta.get("minigames", []))
-	_journey_style = JourneyStyle.normalize(delta.get("journey_style", {}))
-	JourneyRendition.apply_item_images(_journey_items, delta.get("item_images", []))
-	# Its own notes and frames (the base's were dropped on entry — see _enter_rendition_mode).
-	_graph_model["comments"] = (delta.get("comments", []) as Array).duplicate(true)
-	_graph_model["groups"] = (delta.get("groups", []) as Array).duplicate(true)
-	# Adopt the rendition's own identity + folder so a re-save overwrites it in place.
-	_journey_id = str(summary.get("journey_id", ""))
-	_journey_name = str(summary.get("name", ""))
-	_journey_author = str(summary.get("author", ""))
-	_journey_desc = str(summary.get("description", ""))
-	_original_journey_folder = folder
-	# Load the rendition's own cover (if it has one) so a re-save preserves it.
-	var rc: String = str(summary.get("cover_path", ""))
-	if rc != "":
-		_cover_path = rc
-		_update_cover_preview()
-	# The rendition's OWN backdrop layers (base layers stay in _base_backdrops as locked context).
-	_map_backdrops = _dup_backdrops(delta.get("map_backdrops", []))
-	_push_backdrops()
-	_refresh_graph()
-	_mark_clean()
-
-
-# Marks rendition mode in the existing TopBar (rather than a floating banner, which overlapped the
-# toolbar): retints the title. Channel overlays are now added inline — click a ghosted base round to open
-# its channel-overlay editor and drop axis/vibe scripts — so there's no separate toolbar button.
-func _show_rendition_banner(base_title: String) -> void:
-	_title_lbl.text = tr("◆ RENDITION — overlaying %s   (dim = locked base)") % base_title
-	_title_lbl.add_theme_color_override("font_color", UITheme.CYAN)
-
-
-# Temporary guard while overlay authoring is built up in steps: block the normal save so it can never
-# re-write the base as a journey. Replaced by the real delta save in a later slice.
-func _show_rendition_save_todo() -> void:
-	var d: AcceptDialog = AcceptDialog.new()
-	d.title = "Rendition Saving — Coming Soon"
-	d.dialog_text = "Overlay authoring is being built in steps. Saving a rendition isn't wired up yet, so nothing was written — your base journey is untouched."
-	d.confirmed.connect(d.queue_free)
-	d.canceled.connect(d.queue_free)
-	add_child(d)
-	d.popup_centered()
 
 
 # Graph editor: the selection set changed (click / ctrl/shift-click / marquee / clear / programmatic).
@@ -4237,6 +3749,8 @@ func _delete_graph_node(node_id: String) -> void:
 				kept.append(e)
 		(nodes[id] as Dictionary)["out"] = kept
 	_drop_aftercare_links_to(doomed)
+	if doomed.has(_journey_finish_node):
+		_journey_finish_node = ""
 	if doomed.has(str(_graph_model.get("start", ""))):
 		_graph_model["start"] = (nodes.keys()[0] as String) if not nodes.is_empty() else ""
 	_deselect_node()
@@ -4255,10 +3769,7 @@ func _delete_selected_nodes() -> void:
 		return
 	_push_undo()
 	var nodes: Dictionary = _graph_model.get("nodes", {})
-	# Never delete a ghosted base node in rendition mode (they can't be selected either — belt-and-braces).
-	var doomed: Array = _selected_graph_node_ids.filter(
-		func(nid: String) -> bool: return not _rendition_parent_ids.has(nid)
-	)
+	var doomed: Array = _selected_graph_node_ids.duplicate()
 	# A Loop marker can't survive without its partner — pull the other half in too (dedup against the
 	# selection, e.g. when both halves were already marquee-selected).
 	for nid: String in doomed.duplicate():
@@ -4278,6 +3789,8 @@ func _delete_selected_nodes() -> void:
 				kept.append(e)
 		(nodes[id] as Dictionary)["out"] = kept
 	_drop_aftercare_links_to(doomed_set)
+	if doomed_set.has(_journey_finish_node):
+		_journey_finish_node = ""
 	if str(_graph_model.get("start", "")) in doomed:
 		_graph_model["start"] = (nodes.keys()[0] as String) if not nodes.is_empty() else ""
 	_remove_comments_by_index(_graph.get_selected_comments())  # marquee-selected notes go with the nodes
@@ -4319,9 +3832,7 @@ func _snapshot_selection() -> Array:
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var entries: Array = []
 	for id: String in _selected_graph_node_ids:
-		# Never copy/duplicate a ghosted base node (a fork can now be selected to add overlay choices, but
-		# it's still the locked base — copying it would spawn a rogue clone in the overlay).
-		if nodes.has(id) and not _rendition_parent_ids.has(id):
+		if nodes.has(id):
 			entries.append({"id": id, "node": (nodes[id] as Dictionary).duplicate(true)})
 	return entries
 
@@ -4360,6 +3871,8 @@ func _copy_selection() -> void:
 	elif not _selected_graph_node_ids.is_empty():
 		_node_clipboard = _snapshot_selection()
 		_clip_comments = _snapshot_pinned_comments()
+		_clip_default_aftercare = ""
+		_clip_was_cut = false
 		_clip_kind = "nodes"
 		_paste_count = 0
 		_show_status(
@@ -4385,6 +3898,8 @@ func _cut_selection() -> void:
 		var sel_ids: Array = _selected_graph_node_ids.duplicate()
 		_node_clipboard = _snapshot_selection()
 		_clip_comments = _snapshot_pinned_comments()
+		_clip_default_aftercare = _default_aftercare_in_selection()
+		_clip_was_cut = true
 		_clip_kind = "nodes"
 		_paste_count = 0
 		_delete_selected_nodes()  # pushes ONE undo snapshotting the nodes AND their pinned notes
@@ -4403,7 +3918,9 @@ func _paste_clipboard() -> void:
 			_paste_nodes(
 				_node_clipboard,
 				_view_paste_offset(_clip_positions(_node_clipboard)),
-				_clip_comments
+				_clip_comments,
+				_clip_default_aftercare,
+				_clip_was_cut
 			)
 		"comment":
 			var cpos: Vector2 = _clip_comment.get("pos", Vector2.ZERO)
@@ -4421,6 +3938,11 @@ func _duplicate_selection() -> void:
 			)
 	elif not _selected_graph_node_ids.is_empty():
 		_paste_nodes(_snapshot_selection(), PASTE_OFFSET, _snapshot_pinned_comments())
+
+
+# The default aftercare's id when it is among the selected nodes, else "".
+func _default_aftercare_in_selection() -> String:
+	return _journey_finish_node if _selected_graph_node_ids.has(_journey_finish_node) else ""
 
 
 # Top-left positions of a clipboard-shaped node list, used to find the group's bounds for centering.
@@ -4451,8 +3973,18 @@ func _view_paste_offset(positions: Array) -> Vector2:
 # Creates fresh nodes from a clipboard-shaped list, translated by `offset` (view-centred on paste, a
 # small nudge on duplicate). Edges between copied nodes are remapped to the new ids; an edge leaving
 # the copied set is dropped (regular node) or unwired (fork choice, so the fork keeps all its slots).
-# Pushes undo and selects the new nodes.
-func _paste_nodes(entries: Array, offset: Vector2, pinned_comments: Array = []) -> void:
+# A round's own aftercare link, kept on the node beside its edges, comes along the same way
+# (JourneyGraph.pasted_aftercare_link; `after_a_cut` keeps a link to aftercare that was not pasted with
+# it). `default_aftercare` is the id the journey's default aftercare had among the cut nodes ("" when it
+# wasn't): when the journey has no default by now, the pasted copy becomes it. Pushes undo and selects
+# the new nodes.
+func _paste_nodes(
+	entries: Array,
+	offset: Vector2,
+	pinned_comments: Array = [],
+	default_aftercare: String = "",
+	after_a_cut: bool = false
+) -> void:
 	if entries.is_empty():
 		return
 	_push_undo()
@@ -4496,9 +4028,25 @@ func _paste_nodes(entries: Array, offset: Vector2, pinned_comments: Array = []) 
 			"pos": GraphLayout.snap((src.get("pos", Vector2.ZERO) as Vector2) + offset),
 			"out": out_edges,
 		}
-		if str(_graph_model.get("start", "")) == "":
-			_graph_model["start"] = new_id
+		var aftercare_to: String = JourneyGraph.pasted_aftercare_link(
+			str(src.get(JourneyGraph.AFTERCARE_KEY, "")), old_to_new_id, nodes, after_a_cut
+		)
+		if aftercare_to != "":
+			JourneyGraph.set_aftercare_link(
+				nodes[new_id], aftercare_to, str(src.get(JourneyGraph.AFTERCARE_TEXT_KEY, ""))
+			)
 		pasted_ids.append(new_id)
+
+	if _journey_finish_node == "" and old_to_new_id.has(default_aftercare):
+		_journey_finish_node = str(old_to_new_id[default_aftercare])
+	# A journey with no start (everything was cut) starts at the first pasted node that is not aftercare:
+	# aftercare is where a run ends, never where it begins.
+	if str(_graph_model.get("start", "")) == "":
+		var aftercare: Dictionary = JourneyGraph.aftercare_ids(_graph_model, _journey_finish_node)
+		for pasted_id: String in pasted_ids:
+			if not aftercare.has(pasted_id):
+				_graph_model["start"] = pasted_id
+				break
 
 	# Re-create the notes that were pinned to the copied nodes, re-pinned to the new node ids and offset by
 	# the same amount so each note lands in the same spot beside its (pasted) node.
@@ -4575,42 +4123,6 @@ func _begin_connect_fork_edge(fork_id: String, edge_idx: int) -> void:
 	_side_renderer.show_graph_node_editor(fork_id)
 
 
-# Rendition authoring: appends an OVERLAY choice to a ghosted base fork — an extra option shown only when
-# this rendition is installed. It's an append-anchor ({_anchor}, no `_slot`), unconnected until the author
-# wires it.
-func _add_overlay_fork_choice(fork_id: String) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(fork_id):
-		return
-	var out: Array = (nodes[fork_id] as Dictionary).get("out", [])
-	_push_undo()
-	out.append({"to": "", "name": "", "image_path": "", "_anchor": true})
-	(nodes[fork_id] as Dictionary)["out"] = out
-	_refresh_graph()
-	_side_renderer.show_graph_node_editor(fork_id)
-	_show_status("Overlay choice added — name it, then connect it to a node.", false)
-
-
-# Removes an OVERLAY choice (an append-anchor) from a ghosted base fork. Never touches a base choice or a
-# filled base slot — those are base-owned. Overlay choices always sit AFTER the base's, so removing one
-# can't shift a filled slot's recorded index.
-func _remove_overlay_fork_choice(fork_id: String, edge_idx: int) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(fork_id):
-		return
-	var out: Array = (nodes[fork_id] as Dictionary).get("out", [])
-	if edge_idx < 0 or edge_idx >= out.size():
-		return
-	var edge: Dictionary = out[edge_idx]
-	if not bool(edge.get("_anchor", false)) or edge.has("_slot"):
-		return  # a base choice or a filled base slot — not an overlay choice
-	_push_undo()
-	out.remove_at(edge_idx)  # the choice's image stays pooled until Save prunes it (see the side panel)
-	_refresh_graph()
-	_side_renderer.show_graph_node_editor(fork_id)
-	_show_status("Overlay choice removed.", false)
-
-
 # Completes a click-to-connect: wires the armed source to `target_id` — either a fork choice's
 # out-edge (when _connecting_edge_idx >= 0) or a regular node's single out-edge. Rejects a
 # self-link or anything that would form a cycle (the runtime is a DAG). Re-selects the source.
@@ -4625,12 +4137,6 @@ func _finish_connect(target_id: String) -> void:
 		return
 	if edge_idx == GraphView.AFTERCARE_EDGE_IDX:
 		_finish_aftercare_link(source, target_id)
-		return
-	# Rendition ANCHOR: dragging from a ghosted base node attaches a new overlay path here. It's ADDITIVE
-	# (appended, never replacing the base's own edges) and the base is never re-saved, so it can't be
-	# corrupted. The delta save extracts these `_anchor` edges (later slice).
-	if _rendition_parent_ids.has(source):
-		_finish_anchor(source, target_id, edge_idx)
 		return
 	if target_id == source or not nodes.has(target_id):
 		_show_status("Connect cancelled (can't link a node to itself).", true)
@@ -4664,90 +4170,25 @@ func _finish_connect(target_id: String) -> void:
 	_graph.select_graph_node(source)
 
 
-# Attaches a rendition ANCHOR from a ghosted base node to a NEW overlay node. Additive — the base's own
-# structure is never rewritten on disk. Forms, by where the connect started (`edge_idx`):
-#  • edge_idx < 0 (a node's single out-handle): only a base ENDING may be anchored — a rendition EXTENDS
-#    an ending, never splices into mid-flow. One overlay path per ending, and re-dragging re-points it.
-#  • edge_idx ≥ 0 (a fork choice): if that out-edge is a VIRGIN base slot, FILL it in place (marked `_slot`
-#    so compose fills that reserved choice); if it's already an overlay anchor (an appended overlay choice
-#    or a re-point), just (re)point `to` — it stays an APPEND with no `_slot`, so compose adds an extra
-#    choice. A base-wired choice is off limits.
-# Refuses to anchor onto another base node (you attach overlay content, not re-wire the base) or to loop.
-func _finish_anchor(source: String, target_id: String, edge_idx: int = -1) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(target_id) or _rendition_parent_ids.has(target_id):
-		_show_status("Anchor to a NEW node — not the locked base.", true)
-		return
-	if target_id == source:
-		return
-	if JourneyGraph.reachable_ids(_graph_model, target_id).has(source):
-		_show_status("Can't anchor — that would create a loop.", true)
-		return
-	var crossing: String = _aftercare_crossing_text(source, target_id)
-	if crossing != "":
-		_show_status(crossing, true)
-		return
-	var out: Array = (nodes[source] as Dictionary).get("out", [])
-	# A fork choice handle. Two cases, distinguished by whether this out-edge is already an overlay anchor:
-	#  • a VIRGIN base open slot (not yet an anchor) → fill it IN PLACE and record `_slot` so compose fills
-	#    that exact reserved choice (keeps the fork's choice count).
-	#  • an OVERLAY choice (already `_anchor`: an appended option, or one re-pointed) → just (re)point `to`;
-	#    it stays an APPEND with no `_slot`, so compose adds it as an extra choice.
-	if edge_idx >= 0:
-		if edge_idx >= out.size():
-			return
-		var choice: Dictionary = out[edge_idx]
-		var was_anchor: bool = bool(choice.get("_anchor", false))
-		if str(choice.get("to", "")) != "" and not was_anchor:
-			_show_status("That fork choice is set by the base — pick an open slot.", true)
-			return
-		_push_undo()
-		choice["to"] = target_id
-		choice["_anchor"] = true
-		if not was_anchor:
-			choice["_slot"] = edge_idx  # first-time fill of a base open slot
-		_refresh_graph()
-		_show_status(
-			(
-				"Fork slot filled — this overlay path fills the open choice."
-				if choice.has("_slot")
-				else "Overlay choice connected."
-			),
-			false
-		)
-		return
-	# One overlay path per ending, but reassignable: a drag from an already-anchored ending RE-POINTS its
-	# existing anchor rather than adding a second. A non-anchor (base) edge means it isn't an ending.
-	var anchor_edge: Dictionary = {}
-	for e: Dictionary in out:
-		if bool(e.get("_anchor", false)):
-			anchor_edge = e
-		else:
-			_show_status(
-				"Anchor a base ENDING only — that node already continues in the base.", true
-			)
-			return
-	_push_undo()
-	if anchor_edge.is_empty():
-		out.append({"to": target_id, "_anchor": true})
-		(nodes[source] as Dictionary)["out"] = out
-		_refresh_graph()
-		_show_status("Anchor added — this overlay path attaches after the base node.", false)
-	else:
-		anchor_edge["to"] = target_id  # re-point the existing anchor to the new target
-		_refresh_graph()
-		_show_status("Anchor re-pointed to the new node.", false)
-
-
 # ── Aftercare links (a round's "I came" target) ──────────────────────────────
 
 
-# The nodes the main journey plays ({} without a valid start) — aftercare may not sit among them.
+# The nodes the main journey plays ({} without a valid start) — aftercare may not sit among them. A
+# sequel's STARTS FROM nodes begin it too.
 func _journey_node_ids() -> Dictionary:
-	var start: String = str(_graph_model.get("start", ""))
-	if not (_graph_model.get("nodes", {}) as Dictionary).has(start):
-		return {}
-	return JourneyGraph.reachable_ids(_graph_model, start)
+	return JourneyGraph.journey_ids(_graph_model, _sequel_start_nodes())
+
+
+# The nodes of this journey a continued run can begin at, other than START: the STARTS FROM rows' nodes
+# that still exist (JourneySequel). Empty for a journey that continues nothing.
+func _sequel_start_nodes() -> Array:
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var starts: Array = []
+	for row: Dictionary in JourneySequel.start_rows_of(_journey_sequel_link):
+		var start: String = str(row["start"])
+		if nodes.has(start) and not starts.has(start):
+			starts.append(start)
+	return starts
 
 
 # Why a regular edge source → target may not be drawn, or "" when it may. Aftercare sequences are the
@@ -4764,9 +4205,7 @@ func _aftercare_crossing_text(source: String, target_id: String) -> String:
 
 # Links `round_id`'s "I came" button to `target_id`, the entry of its own aftercare sequence (a round or
 # storyboard the journey doesn't play). The link offers "I came" in THIS round only — it never turns the
-# button on journey-wide; the journey toggle and the default aftercare do that. On a parent round during
-# rendition authoring the link is this rendition's overlay; the parent's own value is kept (marked) so
-# removing the overlay link restores it.
+# button on journey-wide; the journey toggle and the default aftercare do that.
 func _finish_aftercare_link(round_id: String, target_id: String) -> void:
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var round_node: Dictionary = nodes.get(round_id, {})
@@ -4784,8 +4223,6 @@ func _finish_aftercare_link(round_id: String, target_id: String) -> void:
 	if str(round_node.get(JourneyGraph.AFTERCARE_KEY, "")) == target_id:
 		return
 	_push_undo()
-	if _rendition_parent_ids.has(round_id):
-		JourneyGraph.mark_parent_aftercare(round_node)
 	# Re-pointing keeps the round's hold text — it's the author's words for this round, not for the target.
 	var text: String = str(round_node.get(JourneyGraph.AFTERCARE_TEXT_KEY, ""))
 	JourneyGraph.set_aftercare_link(round_node, target_id, text)
@@ -4794,16 +4231,10 @@ func _finish_aftercare_link(round_id: String, target_id: String) -> void:
 
 
 # Removes `round_id`'s own aftercare link, so "I came" there falls back to the journey's default (or is no
-# longer offered there, when the journey doesn't turn it on everywhere). On a
-# parent round during rendition authoring only this rendition's overlay link can go (the parent's returns).
+# longer offered there, when the journey doesn't turn it on everywhere).
 func _remove_aftercare_link(round_id: String) -> void:
 	var round_node: Dictionary = (_graph_model.get("nodes", {}) as Dictionary).get(round_id, {})
-	var removable: bool = (
-		round_node.has(JourneyGraph.AFTERCARE_PARENT_MARK)
-		if _rendition_parent_ids.has(round_id)
-		else round_node.has(JourneyGraph.AFTERCARE_KEY)
-	)
-	if not removable:
+	if not round_node.has(JourneyGraph.AFTERCARE_KEY):
 		return
 	_push_undo()
 	JourneyGraph.drop_aftercare_link(round_node)
@@ -4819,17 +4250,11 @@ func _remove_aftercare_link(round_id: String) -> void:
 
 
 # Sets the hold text `round_id`'s own aftercare link brings (blank = the journey's hold text). Typed live
-# from the side panel, so no undo step per keystroke — like the other text fields there. On a ghosted
-# parent round only this rendition's overlay link carries text it may edit.
+# from the side panel, so no undo step per keystroke — like the other text fields there.
 func _set_aftercare_text(round_id: String, text: String) -> void:
 	var round_node: Dictionary = (_graph_model.get("nodes", {}) as Dictionary).get(round_id, {})
 	var to: String = str(round_node.get(JourneyGraph.AFTERCARE_KEY, ""))
 	if to == "":
-		return
-	if (
-		_rendition_parent_ids.has(round_id)
-		and not round_node.has(JourneyGraph.AFTERCARE_PARENT_MARK)
-	):
 		return
 	JourneyGraph.set_aftercare_link(round_node, to, text)
 
@@ -4966,6 +4391,8 @@ func _graph_snapshot() -> Dictionary:
 		"nodes": (_graph_model.get("nodes", {}) as Dictionary).duplicate(true),
 		"comments": (_graph_model.get("comments", []) as Array).duplicate(true),
 		"groups": (_graph_model.get("groups", []) as Array).duplicate(true),
+		# Which node is the default aftercare: deleting, cutting and pasting that node change it.
+		"finish_node": _journey_finish_node,
 	}
 
 
@@ -5023,31 +4450,7 @@ func _undo() -> void:
 	var snap: Dictionary = _undo_stack.pop_back()
 	_redo_stack.append(_graph_snapshot())
 	_restore_graph_snapshot(snap)
-	# Reversing an EXTRACTION: the extracted nodes are now back in the base, so the rendition written at
-	# extract time is a duplicate — delete it (and its isolated saves). Redo can't recreate that file, so
-	# drop the redo future to avoid a broken re-apply that would lose the nodes.
-	if snap.has("_extract_folder"):
-		_delete_rendition_artifacts(str(snap["_extract_folder"]))
-		_redo_stack.clear()
-		_show_status("Undo — extracted rendition removed.", false)
-	else:
-		_show_status("Undo.", false)
-
-
-# Deletes a rendition's journey folder (by folder name) plus any isolated run-saves/scoreboard it spawned.
-# Used by extract-undo and could back a catalogue delete. Idempotent.
-func _delete_rendition_artifacts(rend_name: String) -> void:
-	var folder_name: String = JourneyData.sanitize_folder_name(rend_name)
-	if folder_name == "":
-		return
-	JourneyData.delete_dir_recursive(SettingsService.get_journeys_dir() + "/" + folder_name)
-	# A composed run keys its save/scoreboard under "<base>__rend_<rendition>"; a just-extracted rendition
-	# has never been played, but clean defensively in case it was.
-	var run_key: String = JourneyData.sanitize_folder_name(
-		JourneyData.sanitize_folder_name(str(_journey_name)) + "__rend_" + folder_name
-	)
-	JourneySaveService.delete_save(run_key)
-	ScoreboardService.clear(run_key)
+	_show_status("Undo.", false)
 
 
 # Ctrl+Y / Ctrl+Shift+Z — reapplies the most recently undone structure.
@@ -5072,6 +4475,7 @@ func _restore_graph_snapshot(snap: Dictionary) -> void:
 	_graph_model["nodes"] = (snap.get("nodes", {}) as Dictionary).duplicate(true)
 	_graph_model["comments"] = (snap.get("comments", []) as Array).duplicate(true)
 	_graph_model["groups"] = (snap.get("groups", []) as Array).duplicate(true)
+	_journey_finish_node = str(snap.get("finish_node", _journey_finish_node))
 	# Re-apply the selection, dropping any node the restore removed.
 	var survivors: Array = []
 	for id: String in _selected_graph_node_ids:
@@ -5081,6 +4485,8 @@ func _restore_graph_snapshot(snap: Dictionary) -> void:
 		_deselect_node()
 	else:
 		_graph.set_selection(survivors)
+	# An undo that changes only the default aftercare changes no node: redraw so its 🏁 badge moves.
+	_refresh_graph()
 
 
 # ---------------------------------------------------------------------------
@@ -5113,9 +4519,6 @@ func _on_save_pressed() -> void:
 	_drop_badge_caches()
 	if not saved:
 		_save_btn.disabled = false
-		# A destination queued for AFTER this save (a version switch) must not fire from some later,
-		# unrelated save.
-		_after_save = Callable()
 
 
 # Drops focus from whatever side-panel field holds it so its pending edit commits before the
@@ -5151,6 +4554,40 @@ func _save_and_test_from(item: Dictionary, _arr: Array) -> void:
 		_pending_test_location = {}
 
 
+# ▶ TEST AS CONTINUED (CONTINUES FROM): saves, then test-plays this journey as a run continued from the
+# earlier journey's `ending`, from the node STARTS FROM names for it (START when none). Unlike TEST FROM
+# HERE the counters take their starting values, as in a real continued run; the test seeds stand in for
+# what a finished run would carry over.
+func _save_and_test_as_continued(ending: String) -> void:
+	var start: String = JourneySequel.start_for_ending(_journey_sequel_link, ending)
+	if not (_graph_model.get("nodes", {}) as Dictionary).has(start):
+		start = ""
+	_save_btn.disabled = true
+	_reset_save_state()
+	_pending_test_location = {"node_id": start, "as_a_run": true}
+	_drop_badge_caches()  # same reason as in _on_save_pressed
+	var saved: bool = await _do_save()
+	_drop_badge_caches()
+	if not saved:
+		_save_btn.disabled = false
+		_pending_test_location = {}
+
+
+# The earlier journey's endings, [{id, title, open_choice}], read from `earlier` (one of the sequel
+# candidates) the first time they are asked for; [] for no journey or one that can't be read.
+func _sequel_endings_of(earlier: Dictionary) -> Array:
+	var folder: String = str(earlier.get("folder", ""))
+	if folder == "":
+		return []
+	if folder != _sequel_endings_folder:
+		var journey: Dictionary = JourneyScanner.parse_graph(
+			folder, str(earlier.get("folder_name", ""))
+		)
+		_sequel_endings = JourneySequel.endings_of(journey) if not journey.is_empty() else []
+		_sequel_endings_folder = folder
+	return _sequel_endings
+
+
 # Parses the just-saved journey into the runtime GRAPH, starts it in GameState, and
 # hands off to GameLoop in test mode. Called from _do_save after the staging swap, so
 # the on-disk journey is final and complete.
@@ -5160,6 +4597,7 @@ func _save_and_test_from(item: Dictionary, _arr: Array) -> void:
 # parse_graph keys the runtime graph by those ids, so we seek straight to it.
 func _launch_test_play(paths: Dictionary) -> void:
 	var seek_node: String = str(_pending_test_location.get("node_id", ""))
+	var as_a_run: bool = bool(_pending_test_location.get("as_a_run", false))
 	_pending_test_location = {}
 
 	var folder_name: String = (paths["final_abs_dir"] as String).get_file()
@@ -5170,58 +4608,19 @@ func _launch_test_play(paths: Dictionary) -> void:
 		_save_btn.disabled = false
 		return
 
-	_start_test_play(journey, seek_node, {})
+	_start_test_play(journey, seek_node, as_a_run)
 
 
-# Test-plays a RENDITION after its save. Composes base ⊕ ancestor chain ⊕ this rendition into one
-# play-ready journey — the same path the catalogue uses to play it — so the test exercises exactly
-# what a player would get, anchors and slot-fills included. The return payload re-enters RENDITION
-# editing on exit; the plain journey return would land the author on the base instead.
-func _launch_rendition_test_play(paths: Dictionary) -> void:
-	var seek_node: String = str(_pending_test_location.get("node_id", ""))
-	_pending_test_location = {}
-	var folder_name: String = (paths["final_abs_dir"] as String).get_file()
-	var rendition_folder: String = SettingsService.get_journeys_dir() + "/" + folder_name
-	var chain: Array = _rendition_ancestor_folders.duplicate()
-	chain.append(rendition_folder)
-	var base_name: String = str(
-		_rendition_parent_journey.get("folder_name", _rendition_parent_folder.get_file())
-	)
-	var journey: Dictionary = JourneyScanner.compose_play_journey(
-		_rendition_parent_folder, base_name, chain
-	)
-	if journey.is_empty() or not (journey.get("compose_errors", []) as Array).is_empty():
-		_show_status("Test play failed: the rendition didn't compose cleanly onto its base.", true)
-		_save_btn.disabled = false
-		return
-	_start_test_play(
-		journey,
-		seek_node,
-		{
-			"rendition_parent": _rendition_parent_journey,
-			"rendition_over": _rendition_over_snapshot,
-			# What _load_rendition_delta restores on the way back in, so the rendition's identity and
-			# name survive the round trip instead of coming back blank.
-			"edit_rendition":
-			{
-				"folder": rendition_folder,
-				"journey_id": _journey_id,
-				"name": _journey_name,
-				"author": _journey_author,
-				"description": _journey_desc,
-				"cover_path": _cover_path,
-			},
-		}
-	)
-
-
-# Starts `journey` in GameState, seeks to `seek_node`, and hands off to GameLoop in test mode.
-# `return_rendition` (may be {}) is the rendition-editing handoff GameLoop gives back on exit.
-func _start_test_play(journey: Dictionary, seek_node: String, return_rendition: Dictionary) -> void:
+# Starts `journey` in GameState, seeks to `seek_node`, and hands off to GameLoop in test mode. `as_a_run`
+# begins there as a real run does (counters at their starting values: ▶ TEST AS CONTINUED) rather than
+# jumping in with raw counters (TEST FROM HERE).
+func _start_test_play(journey: Dictionary, seek_node: String, as_a_run: bool = false) -> void:
 	GameState.StartJourney(journey)
 	# Seek the walker to the selected node (no-op fallback to the start if its id
 	# isn't in the graph). The DAG lets us jump without replaying fork decisions.
-	if seek_node != "":
+	if seek_node != "" and as_a_run:
+		GameState.BeginAtNode(seek_node)
+	elif seek_node != "":
 		GameState.SeekToNode(seek_node)
 
 	# Handshake metas read (and cleared) by GameLoop._ready. The return journey is the
@@ -5229,7 +4628,6 @@ func _start_test_play(journey: Dictionary, seek_node: String, return_rendition: 
 	# catalogue model for legacy journeys, which _load_graph migrates on reload.
 	GameState.set_meta("_test_mode", true)
 	GameState.set_meta("_test_return_journey", journey)
-	GameState.set_meta("_test_return_rendition", return_rendition)
 	GameState.set_meta("_test_seed_score", _test_seed_score)
 	GameState.set_meta("_test_seed_coins", _test_seed_coins)
 	GameState.set_meta("_test_seed_flags", _test_seed_flags)
@@ -5244,9 +4642,6 @@ func _start_test_play(journey: Dictionary, seek_node: String, return_rendition: 
 # folder cleanup is centralised here so the per-phase code stays focused on
 # its own responsibility.
 func _do_save() -> bool:
-	# Rendition mode saves an overlay delta to its own folder — never the base — via a separate path.
-	if _rendition_mode:
-		return await _save_rendition()
 	if not _validate_presave():
 		return false
 	if not _check_animated_images():
@@ -5274,677 +4669,17 @@ func _do_save() -> bool:
 
 	_swap_staging_into_place(paths)
 	_invalidate_existing_run_saves(paths)
-	_commit_pending_rendition_rewrite()
+	# The journey is now in the folder this save wrote, under its name as saved: a later save in this
+	# session (after a test play that could not start) continues from there.
+	_original_journey_folder = (
+		SettingsService.get_journeys_dir() + "/" + (paths["final_abs_dir"] as String).get_file()
+	)
+	_name_when_opened = _journey_name.strip_edges()
 	if not _pending_test_location.is_empty():
 		_launch_test_play(paths)
 	else:
 		_finalize_save_success()
 	return true
-
-
-# ── Extract to rendition (feature #3) ─────────────────────────────────────────
-
-
-# Feature #3 entry (from the selection panels): validate the current node selection, then confirm the
-# split. Extraction only makes sense on a SAVED base journey — the overlay needs the base's JourneyId as
-# its parent, and the base folder on disk to pool the extracted media from.
-func _begin_extract_to_rendition() -> void:
-	# From inside a rendition the child overlays THIS rendition: only its own nodes can leave — the
-	# ghosted parent's aren't this rendition's to give away.
-	if _rendition_mode:
-		for id: String in _selected_graph_node_ids:
-			if _rendition_parent_ids.has(id):
-				_show_status(
-					"Only this rendition's own nodes can be extracted — deselect the dimmed base nodes.",
-					true
-				)
-				return
-	if _journey_id.strip_edges() == "" or _original_journey_folder.strip_edges() == "":
-		_show_builder_message(
-			"SAVE FIRST",
-			(
-				"Extraction pulls the selected nodes into a SEPARATE rendition that overlays this %s — so it must be saved first (it becomes the new rendition's parent). Save, then extract."
-				% ("rendition" if _rendition_mode else "journey")
-			)
-		)
-		return
-	var result: Dictionary = JourneyExtract.extract_rendition(
-		_graph_model, _selected_graph_node_ids
-	)
-	var errors: Array = result.get("errors", [])
-	if not errors.is_empty():
-		_show_builder_message("CAN'T EXTRACT", _extract_error_text(errors))
-		return
-	_show_extract_confirm(result, _unique_extract_name())
-
-
-# Names the extracted overlay so its folder can't collide with the base's: "<base> — extract", bumped to
-# "…2", "…3" if that folder already exists.
-func _unique_extract_name() -> String:
-	var base_name: String = _journey_name.strip_edges()
-	if base_name == "":
-		base_name = "Journey"
-	var root: String = SettingsService.get_journeys_dir()
-	var stem: String = base_name + " — extract"
-	var candidate: String = stem
-	var n: int = 2
-	while DirAccess.dir_exists_absolute(
-		ProjectSettings.globalize_path(root + "/" + JourneyData.sanitize_folder_name(candidate))
-	):
-		candidate = "%s %d" % [stem, n]
-		n += 1
-	return candidate
-
-
-# A human message for an extraction JourneyExtract refused.
-func _extract_error_text(errors: Array) -> String:
-	match str((errors[0] as Dictionary).get("kind", "")):
-		"empty_selection":
-			return "Select the nodes you want to pull into a rendition first."
-		"selects_start":
-			return "The selection includes the journey's START node, which can't move to an overlay. Leave the start in the base."
-		"fork_underflow":
-			return "A fork would be left with fewer than 2 choices. Extract the whole fork, or leave it enough choices to stand on its own."
-		"no_anchor":
-			return "Nothing in the rest of the journey leads into the selection, so the rendition would have no attachment point. Select a branch that hangs off the base — not a disconnected island."
-		"missing_node":
-			return "The selection referenced a node that no longer exists. Reselect and try again."
-	return "This selection can't be extracted into a clean rendition."
-
-
-func _show_extract_confirm(result: Dictionary, rend_name: String) -> void:
-	var count: int = (result["rendition"]["nodes"] as Dictionary).size()
-	var parts: Dictionary = UITheme.build_centered_modal(
-		"EXTRACT TO RENDITION", UITheme.CYAN, Vector2i(560, 300)
-	)
-	var modal: Control = parts["modal"]
-	var vbox: VBoxContainer = parts["vbox"]
-	var lbl: Label = Label.new()
-	lbl.text = (
-		'Move %d selected node%s into a new rendition:\n\n"%s"\n\nThe rendition is saved now. This journey keeps the rest — Save it afterwards to finalize the base.'
-		% [count, "s" if count != 1 else "", rend_name]
-	)
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, false)
-	vbox.add_child(lbl)
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
-	vbox.add_child(row)
-	var cancel_btn: Button = Button.new()
-	cancel_btn.text = "CANCEL"
-	cancel_btn.custom_minimum_size = Vector2(140, 0)
-	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
-	cancel_btn.pressed.connect(func() -> void: modal.queue_free())
-	row.add_child(cancel_btn)
-	var go_btn: Button = Button.new()
-	go_btn.text = "⑂ EXTRACT"
-	go_btn.custom_minimum_size = Vector2(180, 0)
-	UITheme.style_button(go_btn, UITheme.CYAN)
-	go_btn.pressed.connect(
-		func() -> void:
-			modal.queue_free()
-			_do_extract(result, rend_name)
-	)
-	row.add_child(go_btn)
-	add_child(modal)
-
-
-# A plain message + OK modal, built dynamically like the other builder dialogs.
-func _show_builder_message(title: String, body: String) -> void:
-	var parts: Dictionary = UITheme.build_centered_modal(
-		title, UITheme.PURPLE_BRIGHT, Vector2i(560, 260)
-	)
-	var modal: Control = parts["modal"]
-	var vbox: VBoxContainer = parts["vbox"]
-	var lbl: Label = Label.new()
-	lbl.text = body
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, false)
-	vbox.add_child(lbl)
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_child(row)
-	var ok_btn: Button = Button.new()
-	ok_btn.text = "OK"
-	ok_btn.custom_minimum_size = Vector2(140, 0)
-	UITheme.style_button(ok_btn, UITheme.PURPLE_MID)
-	ok_btn.pressed.connect(func() -> void: modal.queue_free())
-	row.add_child(ok_btn)
-	add_child(modal)
-
-
-# Writes the extracted rendition to disk, then removes the extracted nodes from the base IN MEMORY (the
-# author Saves to finalize). Temporarily borrows the rendition-authoring state — the FINAL base as the
-# ghosted parent + the extracted nodes + the anchors injected onto the base — to drive _write_rendition_pack,
-# then restores base editing. On failure the base is left exactly as it was.
-func _do_extract(result: Dictionary, rend_name: String) -> void:
-	var base_graph: Dictionary = result["base"]
-	var delta: Dictionary = result["rendition"]
-	var extracted_count: int = (delta["nodes"] as Dictionary).size()
-	# Notes and frames go with the nodes they annotate (JourneyExtract.split_annotations); the rest stay
-	# with the base. Decided against the FULL canvas, before it's swapped for the transient one below.
-	var moved_ids: Dictionary = {}
-	for id: String in delta["nodes"] as Dictionary:
-		moved_ids[id] = true
-	var notes: Dictionary = _split_annotations(moved_ids)
-
-	# The pristine graph (JourneyExtract deep-copies, so _graph_model is untouched) — for undo + the
-	# state we restore afterwards. Extracting from INSIDE a rendition borrows the same machinery: the
-	# child's parent is this rendition, and this rendition's own state comes back untouched below.
-	var snap_graph: Dictionary = _graph_model
-	var snap_id: String = _journey_id
-	var snap_name: String = _journey_name
-	var snap_folder: String = _original_journey_folder
-	var snap_rendition: Dictionary = {
-		"mode": _rendition_mode,
-		"parent_id": _rendition_parent_id,
-		"parent_folder": _rendition_parent_folder,
-		"parent_ids": _rendition_parent_ids,
-		"setting_ids": _rendition_parent_setting_ids,
-		"character_ids": _rendition_parent_character_ids,
-		"minigame_ids": _rendition_parent_minigame_ids,
-		"counter_names": _rendition_parent_counter_names,
-		"flag_names": _rendition_parent_flag_names,
-		"item_images": _rendition_parent_item_images,
-		"slot_fills": _rendition_slot_fills,
-		"journey_style": _journey_style,
-	}
-
-	# Transient rendition-authoring graph: the final base (ghosted parent) + extracted nodes, with the
-	# anchors injected onto the base nodes so _extract_anchors picks them up.
-	var authoring: Dictionary = {}
-	for id: String in base_graph["nodes"] as Dictionary:
-		authoring[id] = (base_graph["nodes"][id] as Dictionary).duplicate(true)
-	for id: String in delta["nodes"] as Dictionary:
-		authoring[id] = (delta["nodes"][id] as Dictionary).duplicate(true)
-	for a: Dictionary in delta["anchors"] as Array:
-		var aid: String = str(a.get("anchor", ""))
-		if not authoring.has(aid):
-			continue
-		var an: Dictionary = authoring[aid]
-		if not an.has("out"):
-			an["out"] = []
-		var edge: Dictionary = (a.get("edge", {}) as Dictionary).duplicate(true)
-		edge["_anchor"] = true
-		var slot: int = int(a.get("slot", -1))
-		if slot >= 0 and slot < (an["out"] as Array).size():
-			# A base fork's open slot this rendition had filled: the child fills the same slot.
-			var choice: Dictionary = (an["out"] as Array)[slot]
-			choice["to"] = str(edge.get("to", ""))
-			choice["_anchor"] = true
-			choice["_slot"] = slot
-		else:
-			(an["out"] as Array).append(edge)
-
-	_reset_save_state()
-	_graph_model = {
-		"start": str(base_graph.get("start", "")),
-		"nodes": authoring,
-		"comments": notes["moved"]["comments"],
-		"groups": notes["moved"]["groups"],
-	}
-	# Base rounds whose aftercare was extracted keep it as the child's overlay link. Extracting from inside
-	# a rendition, that rendition's own links are part of the child's PARENT now — unmark them first so
-	# only the extracted ones save into the child.
-	for id: String in authoring:
-		(authoring[id] as Dictionary).erase(JourneyGraph.AFTERCARE_PARENT_MARK)
-	_apply_overlay_aftercare_links(delta.get("aftercare_links", []))
-	_rendition_mode = true
-	_rendition_parent_id = snap_id
-	_rendition_parent_folder = snap_folder
-	_rendition_parent_ids = {}
-	for id: String in base_graph["nodes"] as Dictionary:
-		_rendition_parent_ids[id] = true
-	# The extracted scenes keep using the base's places and people through the compose union, so none
-	# move: lock them all and the pack writes no Settings / Characters of its own.
-	_rendition_parent_setting_ids = _ids_of(_journey_settings)
-	_rendition_parent_character_ids = _ids_of(_journey_characters)
-	_rendition_parent_minigame_ids = _ids_of(_journey_minigames)
-	_rendition_parent_counter_names = _ids_of(_journey_counters, "name")
-	_rendition_parent_flag_names = _ids_of(_journey_flags, "name")
-	_rendition_parent_item_images = _item_images_of(_journey_items)
-	_rendition_slot_fills = []
-	_journey_style = {}  # the extracted pack plays with the style of what it was cut from
-	_journey_id = ""
-	_journey_name = rend_name
-	_original_journey_folder = ""
-
-	var ok: bool = not (await _write_rendition_pack()).is_empty()
-	var child_id: String = _journey_id  # the child's minted id, before this editor's own comes back
-
-	# Restore the editor's own state regardless of outcome — base editing, or this rendition's.
-	_rendition_mode = bool(snap_rendition["mode"])
-	_rendition_parent_ids = snap_rendition["parent_ids"]
-	_rendition_parent_setting_ids = snap_rendition["setting_ids"]
-	_rendition_parent_character_ids = snap_rendition["character_ids"]
-	_rendition_parent_minigame_ids = snap_rendition.get("minigame_ids", {})
-	_rendition_parent_counter_names = snap_rendition.get("counter_names", {})
-	_rendition_parent_flag_names = snap_rendition.get("flag_names", {})
-	_rendition_parent_item_images = snap_rendition.get("item_images", {})
-	_rendition_parent_id = str(snap_rendition["parent_id"])
-	_rendition_parent_folder = str(snap_rendition["parent_folder"])
-	_rendition_slot_fills = snap_rendition["slot_fills"]
-	_journey_style = snap_rendition["journey_style"]
-	_journey_id = snap_id
-	_journey_name = snap_name
-	_original_journey_folder = snap_folder
-	if not ok:
-		_graph_model = snap_graph  # write failed / cancelled — base untouched
-		_refresh_graph()
-		return
-	# Apply the base-node removal as an undoable step. Stamp the undo entry with the written rendition's
-	# folder so undoing the extraction also deletes it (the nodes come back to the base, so the rendition
-	# would otherwise be a duplicate) — see _undo.
-	_graph_model = snap_graph
-	_push_undo()
-	if not _undo_stack.is_empty():
-		(_undo_stack[-1] as Dictionary)["_extract_folder"] = rend_name
-	# Reduced base — with the notes and frames that stayed (the others left with the rendition).
-	_graph_model = {
-		"start": str(base_graph.get("start", "")),
-		"nodes": base_graph["nodes"],
-		"comments": notes["kept"]["comments"],
-		"groups": notes["kept"]["groups"],
-	}
-	_graph.clear_graph_selection()
-	_refresh_graph()
-	_build_version_switcher()  # the child is on disk now, so it belongs in the dropdown
-	_offer_open_child(child_id, rend_name)
-	_show_status(
-		(
-			'Extracted %d node%s into rendition "%s". Save this %s to finalize.'
-			% [
-				extracted_count,
-				"s" if extracted_count != 1 else "",
-				rend_name,
-				"rendition" if _rendition_mode else "journey",
-			]
-		),
-		false
-	)
-
-
-# ── Merge an overlay node back into the base (extract recovery) ───────────────
-
-
-# Right-click "Merge into Base" on an overlay node while authoring a rendition: move that node AND its whole
-# overlay branch (every rendition node reachable from it) out of the rendition and into the base in one go.
-# The node must be a BOUNDARY node — one attached directly to the base — so its branch re-attaches to the
-# base through a real anchor edge. Every node keeps its edges intact, so fork default/timeout indices survive
-# the move untouched. Confirms, then hands off to _do_merge_to_base.
-func _begin_merge_to_base(node_id: String) -> void:
-	if not _rendition_mode or _rendition_parent_ids.has(node_id):
-		return
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(node_id):
-		return
-	if _original_journey_folder.strip_edges() == "":
-		_show_builder_message(
-			"SAVE FIRST",
-			"Save this rendition before merging a branch back — the merge rewrites the rendition on disk."
-		)
-		return
-	# The node must be anchored directly to a base node, so its branch has a clean base attachment point.
-	if not _has_base_anchor(node_id):
-		_show_builder_message(
-			"CAN'T MERGE",
-			"This node isn't attached directly to the base. Merge from the node that hangs off the base — it brings this whole branch with it."
-		)
-		return
-	var branch: Dictionary = _collect_overlay_subtree(node_id)
-	var count: int = branch.size()
-	var target: String = (
-		"the parent rendition" if not _rendition_parent_summary.is_empty() else "the base"
-	)
-	var body: String = (
-		"Move this node back into %s?" % target
-		if count <= 1
-		else "Move this node and its whole branch (%d nodes) back into %s?" % [count, target]
-	)
-	_show_builder_confirm(
-		"MERGE INTO PARENT",
-		(
-			body
-			+ (
-				"\n\n%s opens with the branch re-added for you to Save. This rendition keeps the branch until that save lands, so discarding loses nothing."
-				% target.capitalize()
-			)
-		),
-		"⤺ MERGE",
-		func() -> void: _do_merge_to_base(node_id)
-	)
-
-
-# True if a base node anchors `node_id` directly (a base node with an `_anchor` edge pointing at it, or a
-# base round whose overlay aftercare link starts there).
-func _has_base_anchor(node_id: String) -> bool:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for link: Dictionary in _extract_aftercare_links():
-		if str(link["to"]) == node_id:
-			return true
-	for bid: String in _rendition_parent_ids:
-		if not nodes.has(bid):
-			continue
-		for e: Variant in (nodes[bid] as Dictionary).get("out", []):
-			if (
-				e is Dictionary
-				and bool((e as Dictionary).get("_anchor", false))
-				and str((e as Dictionary).get("to", "")) == node_id
-			):
-				return true
-	return false
-
-
-# Every overlay node reachable from `root` (root included), stopping at base nodes. Cycle-safe. These are the
-# rendition nodes that move to the base together as one branch.
-func _collect_overlay_subtree(root: String) -> Dictionary:
-	var seen: Dictionary = {}
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	var stack: Array = [root]
-	while not stack.is_empty():
-		var cur: String = str(stack.pop_back())
-		if seen.has(cur) or not nodes.has(cur) or _rendition_parent_ids.has(cur):
-			continue
-		seen[cur] = true
-		for e: Variant in (nodes[cur] as Dictionary).get("out", []):
-			if e is Dictionary:
-				var to: String = str((e as Dictionary).get("to", ""))
-				if to != "" and not seen.has(to) and not _rendition_parent_ids.has(to):
-					stack.append(to)
-	return seen
-
-
-func _do_merge_to_base(node_id: String) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(node_id):
-		return
-	# Merging opens the parent in the editor and saves into it, which a locked parent does not allow.
-	var parent_to_merge_into: Dictionary = (
-		_rendition_parent_journey
-		if _rendition_parent_summary.is_empty()
-		else _rendition_parent_summary
-	)
-	if bool(parent_to_merge_into.get("locked", false)):
-		_show_status("The journey this would merge into is locked by its creator.", true)
-		return
-	# 1) The whole overlay branch moves to the base. Each node keeps ALL its edges as-is — edges to base
-	#    nodes and edges to other branch nodes are all valid base edges now, so nothing is stripped and fork
-	#    default/timeout indices stay correct.
-	var branch: Dictionary = _collect_overlay_subtree(node_id)
-	var node_injections: Array = []
-	for sid: String in branch:
-		node_injections.append({"id": sid, "node": (nodes[sid] as Dictionary).duplicate(true)})
-
-	# 2) Every base→branch anchor becomes a real base edge that reattaches the branch. A slot anchor fills the
-	#    base fork's open slot in place; everything else appends.
-	var edge_injections: Array = []
-	for bid: String in _rendition_parent_ids:
-		if not nodes.has(bid):
-			continue
-		for e: Variant in (nodes[bid] as Dictionary).get("out", []):
-			if (
-				e is Dictionary
-				and bool((e as Dictionary).get("_anchor", false))
-				and branch.has(str((e as Dictionary).get("to", "")))
-			):
-				var be: Dictionary = (e as Dictionary).duplicate(true)
-				var slot: int = int(be.get("_slot", -1))
-				be.erase("_anchor")
-				be.erase("_slot")
-				edge_injections.append({"anchor": bid, "edge": be, "slot": slot})
-	# Overlay aftercare links onto the branch become the parent's own links the same way.
-	var aftercare_injections: Array = []
-	for link: Dictionary in _extract_aftercare_links():
-		if branch.has(str(link["to"])):
-			aftercare_injections.append(link)
-
-	# 3) What the branch brings along. Settings and characters the rendition added and the branch uses
-	#    move to the base — it would otherwise reference places and people it doesn't have. One that
-	#    another rendition node still uses stays in the rendition as well; the compose union tolerates
-	#    the duplicate (base first). Notes and frames split by the extraction rule.
-	var branch_nodes: Dictionary = {}
-	var rest_nodes: Dictionary = {}
-	for nid: String in nodes:
-		if branch.has(nid):
-			branch_nodes[nid] = nodes[nid]
-		elif not _rendition_parent_ids.has(nid):
-			rest_nodes[nid] = nodes[nid]
-	var settings_move: Dictionary = _entries_moving_with(
-		_rendition_owned_settings(), branch_nodes, rest_nodes, JourneyData.setting_reference_count
-	)
-	var cast_move: Dictionary = _entries_moving_with(
-		_rendition_owned_characters(),
-		branch_nodes,
-		rest_nodes,
-		JourneyData.character_reference_count
-	)
-	var notes: Dictionary = _split_annotations(branch)
-	var remainder: Dictionary = {
-		"drop_setting_ids": settings_move["drop_ids"],
-		"drop_character_ids": cast_move["drop_ids"],
-		"comments": _serialize_comments(notes["kept"]["comments"]),
-		"groups": _serialize_groups(notes["kept"]["groups"]),
-	}
-
-	# 4) The rendition is deliberately NOT rewritten here. It used to be: the branch was cut from the
-	#    rendition's journey.json at this point and then lived only in the parent editor's memory until
-	#    the author saved — so Back → Discard in that window threw away the only copy. The rewrite now
-	#    rides along with the injection and is committed by the parent's save AFTER the parent is
-	#    durably on disk (_commit_pending_rendition_rewrite). Until then the rendition is untouched,
-	#    and discarding the parent genuinely means the merge never happened.
-
-	# 5) Reload the builder editing the IMMEDIATE PARENT — the base, or the rendition this one overlays —
-	#    injecting the branch + its now-real edges (fresh scene, so all rendition chrome resets cleanly).
-	#    The parent is the one ancestor every anchor is guaranteed to reach; merging again from there
-	#    climbs further in safe steps.
-	if _rendition_parent_summary.is_empty():
-		edit_journey = _rendition_parent_journey
-	else:
-		var chain: Array = _rendition_ancestor_folders.duplicate()
-		chain.pop_back()  # the parent's OWN ancestors — it is the last entry of ours
-		var grand: Dictionary = {}
-		for r: Dictionary in _rendition_parent_journey.get("renditions", []):
-			if str(r.get("journey_id", "")) == str(_rendition_parent_summary.get("parent_id", "")):
-				grand = r
-		rendition_parent = _rendition_parent_journey
-		rendition_over = JourneyScanner.rendition_over_handoff(
-			_rendition_parent_journey, chain, grand
-		)
-		edit_rendition = _rendition_parent_summary
-	merge_inject = {
-		"nodes": node_injections,
-		"edges": edge_injections,
-		"aftercare_links": aftercare_injections,
-		"settings": settings_move["entries"],
-		"characters": cast_move["entries"],
-		# A moving mini-game node takes its definition with it, or the base would hold a node pointing
-		# at a game it doesn't have.
-		"minigames": _minigames_used_by(branch_nodes, _rendition_owned_minigames()),
-		"comments": notes["moved"]["comments"],
-		"groups": notes["moved"]["groups"],
-		# What the parent's save cuts from this rendition once it has landed (see above).
-		"rendition_folder": _original_journey_folder,
-		"rendition_branch": branch,
-		"rendition_remainder": remainder,
-	}
-	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
-
-
-# Injects a merged-back branch into the freshly-loaded base graph (consumed by _ready when merge_inject is
-# set): adds every branch node, then reattaches it by writing each base edge onto its source node — a slot
-# edge fills the base fork's open slot in place, others append. The nodes' media paths still point at the
-# rendition folder, so the base Save pools them across.
-func _apply_merge_inject(inj: Dictionary) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for entry: Variant in inj.get("nodes", []):
-		if not (entry is Dictionary):
-			continue
-		var nid: String = str((entry as Dictionary).get("id", ""))
-		if nid == "" or nodes.has(nid):
-			continue
-		nodes[nid] = ((entry as Dictionary).get("node", {}) as Dictionary).duplicate(true)
-	for attach: Variant in inj.get("edges", []):
-		if not (attach is Dictionary):
-			continue
-		var src: String = str((attach as Dictionary).get("anchor", ""))
-		if not nodes.has(src):
-			continue
-		var b: Dictionary = nodes[src]
-		if not b.has("out"):
-			b["out"] = []
-		var out_arr: Array = b["out"]
-		var edge: Dictionary = ((attach as Dictionary).get("edge", {}) as Dictionary).duplicate(
-			true
-		)
-		var slot: int = int((attach as Dictionary).get("slot", -1))
-		if _rendition_mode and _rendition_parent_ids.has(src):
-			# Landing in a parent RENDITION whose ghosted node this attaches to: it stays an anchor of
-			# that rendition, marked the way _load_rendition_delta marks them so its save extracts it.
-			if slot >= 0 and slot < out_arr.size():
-				var choice: Dictionary = out_arr[slot]  # the base's own blank slot — keep its label/art
-				choice["to"] = str(edge.get("to", ""))
-				choice["_anchor"] = true
-				choice["_slot"] = slot
-			else:
-				edge["_anchor"] = true
-				out_arr.append(edge)
-		elif slot >= 0 and slot < out_arr.size():
-			out_arr[slot] = edge  # fill the base fork's open slot in place
-		else:
-			out_arr.append(edge)
-	# Aftercare links onto the branch: plain links in a base, still overlay links (marked) when the
-	# round they sit on is a ghosted node of a parent rendition.
-	for link: Variant in inj.get("aftercare_links", []):
-		if not (link is Dictionary):
-			continue
-		var round_id: String = str((link as Dictionary).get("node", ""))
-		if _rendition_mode and _rendition_parent_ids.has(round_id):
-			_apply_overlay_aftercare_links([link])
-		elif nodes.has(round_id):
-			JourneyGraph.set_aftercare_link(
-				nodes[round_id],
-				str((link as Dictionary).get("to", "")),
-				str((link as Dictionary).get("text", ""))
-			)
-	# The branch's own places, people, notes and frames come with it (see _do_merge_to_base). A setting
-	# or character the base already has by id is the base's — the rendition's copy is dropped.
-	_journey_settings = JourneyData.merge_by_id(_journey_settings, inj.get("settings", []))
-	_journey_characters = JourneyData.merge_by_id(_journey_characters, inj.get("characters", []))
-	_journey_items = JourneyData.merge_by_id(_journey_items, inj.get("items", []))
-	_journey_minigames = JourneyData.merge_by_id(_journey_minigames, inj.get("minigames", []))
-	JourneyRendition.apply_item_images(_journey_items, inj.get("item_images", []))
-	if not _graph_model.has("comments"):
-		_graph_model["comments"] = []
-	(_graph_model["comments"] as Array).append_array(inj.get("comments", []))
-	if not _graph_model.has("groups"):
-		_graph_model["groups"] = []
-	(_graph_model["groups"] as Array).append_array(inj.get("groups", []))
-	# The child rendition still holds this branch on disk. Remember what to cut from it once this
-	# editor's save lands.
-	_pending_rendition_rewrite = {
-		"folder": str(inj.get("rendition_folder", "")),
-		"branch": inj.get("rendition_branch", {}),
-		"remainder": inj.get("rendition_remainder", {}),
-	}
-	_show_status(
-		(
-			"Merged from rendition — Save this %s to finalize. The rendition keeps the branch until then, so discarding loses nothing."
-			% ("rendition" if _rendition_mode else "journey")
-		),
-		false
-	)
-
-
-# Rewrites the rendition's journey.json (at its own folder) without the merged branch — a structural edit
-# only, so no media is re-pooled (the nodes' files linger for the base Save). Removes every branch node and
-# every anchor that attached one; nothing needs re-anchoring because the whole branch moves together. Never
-# deletes the folder even if it empties, so those files survive; an empty rendition can be removed from the
-# catalogue. Returns false on read/parse/write failure (caller leaves everything unchanged).
-# `remainder` (from _do_merge_to_base) is what the rendition keeps of its own settings, cast, notes
-# and frames once the branch has left.
-#
-# `folder` is passed in rather than read from _original_journey_folder because this runs from the
-# PARENT's save, after the builder stopped editing the child.
-func _rewrite_rendition_without_subtree(
-	branch: Dictionary, remainder: Dictionary, folder: String
-) -> bool:
-	if folder == "":
-		return false
-	var json_path: String = folder + "/journey.json"
-	# Through JourneySeal, like every read and write of a journey's file.
-	var data: Dictionary = JourneySeal.read_file(json_path)["data"]
-	if data.is_empty():
-		return false
-	var new_nodes: Array = []
-	for n: Variant in data.get("Nodes", []):
-		if n is Dictionary and branch.has(str((n as Dictionary).get("id", ""))):
-			continue
-		new_nodes.append(n)
-	data["Nodes"] = new_nodes
-	# Drop every anchor that attached a branch node (each becomes a real base edge on the injection side).
-	var new_anchors: Array = []
-	for a: Variant in data.get("Anchors", []):
-		var drop: bool = false
-		if a is Dictionary:
-			var edge: Dictionary = (a as Dictionary).get("Edge", {})
-			drop = branch.has(str(edge.get("to", "")))
-		if not drop:
-			new_anchors.append(a)
-	data["Anchors"] = new_anchors
-	# Likewise every aftercare link onto a branch node — the parent now holds it as a plain link.
-	var new_links: Array = []
-	for l: Variant in data.get("AftercareLinks", []):
-		if not (l is Dictionary and branch.has(str((l as Dictionary).get("To", "")))):
-			new_links.append(l)
-	data["AftercareLinks"] = new_links
-	# The branch's own places / people left with it unless another rendition node still uses them; its
-	# notes and frames are replaced by the ones that stayed (decided on the full canvas at merge time).
-	if not remainder.is_empty():
-		data["Settings"] = JourneyData.without_ids(
-			data.get("Settings", []), remainder.get("drop_setting_ids", []), "Id"
-		)
-		data["Characters"] = JourneyData.without_ids(
-			data.get("Characters", []), remainder.get("drop_character_ids", []), "Id"
-		)
-		data["Comments"] = remainder.get("comments", [])
-		data["Groups"] = remainder.get("groups", [])
-	return JourneySeal.write_file(json_path, data)
-
-
-# Second half of a merge-back, run only once the parent is durably on disk: cuts the merged branch
-# out of the child rendition's journey.json. Ordered AFTER the staging swap on purpose — if this step
-# fails, the branch exists in both parent and child, which an author can tidy by hand. The other
-# order could lose it, which is the bug this replaces.
-func _commit_pending_rendition_rewrite() -> void:
-	if _pending_rendition_rewrite.is_empty():
-		return
-	var folder: String = str(_pending_rendition_rewrite.get("folder", ""))
-	var branch: Dictionary = _pending_rendition_rewrite.get("branch", {})
-	var remainder: Dictionary = _pending_rendition_rewrite.get("remainder", {})
-	_pending_rendition_rewrite = {}
-	if _rewrite_rendition_without_subtree(branch, remainder, folder):
-		return
-	# Not fatal — the parent is saved and holds the branch — but the author has to know the child
-	# still has it too, or the next play of the child shows the branch twice.
-	push_warning(
-		(
-			"JourneyBuilder: merged branch saved, but it could not be removed from the rendition at %s"
-			% folder
-		)
-	)
-	(
-		_pending_save_warnings
-		. append(
-			{
-				"item": "Rendition",
-				"detail":
-				"the merged branch is saved here but couldn't be removed from the rendition, so it now exists in both — delete it from the rendition by hand",
-			}
-		)
-	)
 
 
 # A plain confirm modal (OK / Cancel), built dynamically like the other builder dialogs.
@@ -6033,114 +4768,6 @@ func _show_builder_prompt(
 	# and a prompt opened from a dropdown item would otherwise lose it to the dropdown as its popup
 	# closes, leaving the author to click into the field first.
 	edit.grab_focus.call_deferred()
-
-
-# A manual rendition Save: write the overlay to disk, then finalize (return to the catalogue) like any
-# other save. Extraction instead calls _write_rendition_pack directly and STAYS in the builder.
-func _save_rendition() -> bool:
-	var paths: Dictionary = await _write_rendition_pack()
-	if paths.is_empty():
-		return false
-	_commit_pending_rendition_rewrite()  # a child's branch merged into this rendition
-	# The same fork the base save takes. This used to finalize unconditionally, so "test from here"
-	# on a rendition saved it and returned to the catalogue — there was no way to test one at all.
-	if not _pending_test_location.is_empty():
-		_launch_rendition_test_play(paths)
-	else:
-		_finalize_save_success()
-	return true
-
-
-# Writes the rendition overlay to disk: pools ONLY the new nodes' media into a fresh rendition folder,
-# extracts the anchor edges from the ghosted base nodes, pools their card images, and writes a
-# Type:"rendition" journey.json (the delta). The base is never touched — its nodes are skipped in pooling
-# and it's never re-written. Mirrors _do_save's staging → write → swap, but assembles a rendition. Does
-# NOT navigate away, so both the manual Save and the extract flow can reuse it.
-func _write_rendition_pack() -> Dictionary:
-	if not _validate_rendition_presave():
-		return {}
-	# The two pre-staging gates the base save runs, which this path never did. Without the transcode
-	# plan no single-segment cut is ever scheduled, so a trimmed round's video was copied at full
-	# length while its funscript was cut — the "renditions don't clip video" reports. Codec-
-	# independent: multi-segment cuts always bake and so looked fine, single trims never did.
-	if not _check_animated_images():
-		return {}
-	if not _build_transcode_plan():
-		return {}
-	var paths: Dictionary = _setup_save_folders()  # folder named after the rendition (_journey_name)
-	var modal: Control = _create_save_progress_modal_if_needed()
-	var pooled: Dictionary = await _pool_graph_nodes(paths, modal, _rendition_parent_ids)  # skip the base
-	if not bool(pooled["ok"]):
-		if modal:
-			modal.queue_free()
-		JourneyData.delete_dir_recursive(paths["abs_dir"])
-		return {}
-	# Overlay anchors: extract them off the ghosted base nodes, then pool any fork-choice card image they
-	# carry — the base fork is skipped by the pool above, so its overlay edges' images are pooled here.
-	var anchors: Array = await _pool_anchor_images(_extract_anchors(), paths, modal)
-	# Only the rendition's OWN places and people are written — the base's it was shown with stay the
-	# base's (additive only). Their media pools into this folder exactly as a base save pools them.
-	var settings: Array = await _pool_settings_for_save(_rendition_owned_settings(), paths, modal)
-	var characters: Array = await _pool_characters_for_save(
-		_rendition_owned_characters(), paths, modal
-	)
-	var items: Array = _pool_items_for_save(_rendition_owned_items(), paths["abs_dir"])
-	var item_images: Array = _rendition_item_image_fills(paths["abs_dir"])
-	# Only the rendition's own games: a base game's pictures stay in the base's folder.
-	var minigames: Array = await _store_minigame_images_for_save(
-		_rendition_owned_minigames(), paths, modal
-	)
-	# The rendition's own style and its files; with none it plays with its parent's, files and all.
-	var style_for_save: Dictionary = await _store_style_files_for_save(_journey_style, paths, modal)
-	if modal:
-		modal.queue_free()
-	if _save_aborted:
-		JourneyData.delete_dir_recursive(paths["abs_dir"])
-		return {}
-
-	var rendition: Dictionary = {
-		"journey_id": _journey_id,  # "" → coerce_rendition mints the overlay's own id
-		"name": paths["journey_name"],
-		"author": _journey_author.strip_edges(),
-		"description": _journey_desc.strip_edges(),
-		"parent_id": _rendition_parent_id,
-		"parent_min_version": "",
-		"nodes": pooled["nodes"],
-		"anchors": anchors,
-		"slot_fills": _pool_slot_fills(paths["abs_dir"]),  # channel scripts pooled after the nodes above
-		"aftercare_links": _extract_aftercare_links(),
-		"settings": settings,
-		"characters": characters,
-		"counters": _rendition_owned_counters(),
-		"flags": _rendition_owned_flags(),
-		"items": items,
-		"minigames": minigames,
-		"journey_style": style_for_save,
-		"item_images": item_images,
-	}
-	var data: Dictionary = JourneyRendition.coerce_rendition(rendition)
-	# The rendition's OWN backdrop layers (pooled into its media/) — the base's stay in the base and are
-	# NOT re-saved here; compose stacks them at play time.
-	data["MapBackdrops"] = _save_map_backdrops(paths["abs_media_dir"], paths["copied_images"])
-	# Its own notes and frames, editor-only like the base's; the base's are never on this canvas.
-	data["Comments"] = _serialize_comments(_graph_model.get("comments", []))
-	data["Groups"] = _serialize_groups(_graph_model.get("groups", []))
-	_journey_id = str(data.get("JourneyId", ""))  # remember the minted id for a re-save
-	if not _write_journey_json(paths, data):
-		JourneyData.delete_dir_recursive(paths["abs_dir"])
-		return {}
-	_swap_staging_into_place(paths)
-	return paths
-
-
-# {id: true} over a list of id-bearing dicts (settings, characters) — or {name: true} for counters,
-# which are keyed by name.
-func _ids_of(list: Array, key: String = "id") -> Dictionary:
-	var ids: Dictionary = {}
-	for e: Variant in list:
-		if e is Dictionary and str((e as Dictionary).get(key, "")) != "":
-			ids[str((e as Dictionary).get(key, ""))] = true
-	return ids
 
 
 # The mini-game library as saved: each game's pictures stored in this save's folder and its paths made
@@ -6343,8 +4970,7 @@ func journey_images_for_games() -> Array:
 
 
 # Custom items as saved: each icon (and an override's scripts) pooled into `abs_dir`, so the Items
-# block carries relative pooled paths rather than the author's source paths. Shared by the base save
-# and a rendition's (which passes only its own items).
+# block carries relative pooled paths rather than the author's source paths.
 func _pool_items_for_save(items: Array, abs_dir: String) -> Array:
 	var out: Array = []
 	for it: Variant in items:
@@ -6354,453 +4980,14 @@ func _pool_items_for_save(items: Array, abs_dir: String) -> Array:
 		var img_src: String = str(saved_item.get("image", ""))
 		if img_src != "":
 			saved_item["image"] = _pool_small_file(img_src, abs_dir)
+		# The sound an item makes when used travels with the journey like its icon. Left as the author's
+		# own path, it played on the author's computer and nowhere else.
+		var sound_src: String = str(saved_item.get("sound", ""))
+		if sound_src != "":
+			saved_item["sound"] = _pool_small_file(sound_src, abs_dir)
 		if str(saved_item.get("category", "")) == "override":
 			saved_item["scripts"] = _pool_override_scripts(saved_item.get("scripts", {}), abs_dir)
 		out.append(saved_item)
-	return out
-
-
-# {id: image} over a list of items — what the base gave each one, captured as a rendition opens.
-func _item_images_of(items: Array) -> Dictionary:
-	var images: Dictionary = {}
-	for it: Variant in items:
-		if it is Dictionary and str((it as Dictionary).get("id", "")) != "":
-			images[str((it as Dictionary)["id"])] = str((it as Dictionary).get("image", ""))
-	return images
-
-
-# The items a rendition added itself — everything outside the locked base set.
-func _rendition_owned_items() -> Array:
-	var out: Array = []
-	for it: Variant in _journey_items:
-		if (
-			it is Dictionary
-			and not _rendition_parent_item_images.has(str((it as Dictionary).get("id", "")))
-		):
-			out.append(it)
-	return out
-
-
-# The images this rendition gave base items that had none ([{item, path}], pooled into `abs_dir`).
-func _rendition_item_image_fills(abs_dir: String) -> Array:
-	var fills: Array = []
-	for it: Variant in _journey_items:
-		if not (it is Dictionary):
-			continue
-		var item_id: String = str((it as Dictionary).get("id", ""))
-		var image: String = str((it as Dictionary).get("image", ""))
-		if not _rendition_parent_item_images.has(item_id) or image == "":
-			continue
-		if str(_rendition_parent_item_images[item_id]) != "":
-			continue  # the base chose this item's art; a rendition can't replace it
-		fills.append({"item": item_id, "path": _pool_small_file(image, abs_dir)})
-	return fills
-
-
-# Whether `item_id` is the base's while authoring a rendition (locked but for a missing image).
-func is_rendition_base_item(item_id: String) -> bool:
-	return _rendition_mode and _rendition_parent_item_images.has(item_id)
-
-
-# Whether the base gave this item no image, so the rendition may.
-func rendition_base_item_lacks_image(item_id: String) -> bool:
-	return str(_rendition_parent_item_images.get(item_id, "x")) == ""
-
-
-# The settings a rendition added itself — everything outside the locked base set. While editing a
-# base the lock set is empty, so this is simply every setting.
-func _rendition_owned_settings() -> Array:
-	var out: Array = []
-	for s: Variant in _journey_settings:
-		if (
-			s is Dictionary
-			and not _rendition_parent_setting_ids.has(str((s as Dictionary).get("id", "")))
-		):
-			out.append(s)
-	return out
-
-
-# The flags a rendition declared itself — same rule as its counters: it can name a new one, it cannot
-# rewrite the base's, which every other rendition on that base shares.
-func _rendition_owned_flags() -> Array:
-	var out: Array = []
-	for f: Variant in _journey_flags:
-		if (
-			f is Dictionary
-			and not _rendition_parent_flag_names.has(str((f as Dictionary).get("name", "")))
-		):
-			out.append(f)
-	return out
-
-
-# The counters a rendition declared itself. A rendition can give a NEW counter its bounds; it cannot
-# change the base's, which would edit the base through the back door and break every other rendition
-# stacked on it.
-func _rendition_owned_counters() -> Array:
-	var out: Array = []
-	for c: Variant in _journey_counters:
-		if (
-			c is Dictionary
-			and not _rendition_parent_counter_names.has(str((c as Dictionary).get("name", "")))
-		):
-			out.append(c)
-	return out
-
-
-func _rendition_owned_minigames() -> Array:
-	var out: Array = []
-	for definition: Variant in _journey_minigames:
-		if (
-			definition is Dictionary
-			and not _rendition_parent_minigame_ids.has(
-				str((definition as Dictionary).get("id", ""))
-			)
-		):
-			out.append(definition)
-	return out
-
-
-# The definitions in `library` that any mini-game node or boss encounter in `nodes` ({id: node}) plays.
-func _minigames_used_by(nodes: Dictionary, library: Array) -> Array:
-	var used: Dictionary = {}
-	for node: Variant in nodes.values():
-		if not (node is Dictionary):
-			continue
-		var data: Dictionary = (node as Dictionary).get("data", {})
-		if str((node as Dictionary).get("type", "")) == "minigame":
-			used[str(data.get("game", ""))] = true
-		for game: Variant in RoundTimeline.qte_games_on_node(data):
-			used[str(game)] = true
-	return library.filter(
-		func(definition: Dictionary) -> bool: return used.has(str(definition.get("id", "")))
-	)
-
-
-func _rendition_owned_characters() -> Array:
-	var out: Array = []
-	for c: Variant in _journey_characters:
-		if (
-			c is Dictionary
-			and not _rendition_parent_character_ids.has(str((c as Dictionary).get("id", "")))
-		):
-			out.append(c)
-	return out
-
-
-# Of the rendition's own `entries` (settings or characters), those a moving branch uses, and which of
-# them the rendition can let go of because nothing left in it (`rest_nodes`) still uses them.
-# `count_refs` is the matching JourneyData.*_reference_count. Returns {entries: [...], drop_ids: [...]}.
-func _entries_moving_with(
-	entries: Array, branch_nodes: Dictionary, rest_nodes: Dictionary, count_refs: Callable
-) -> Dictionary:
-	var moving: Array = []
-	var drop_ids: Array = []
-	for e: Dictionary in entries:
-		var id: String = str(e.get("id", ""))
-		if int(count_refs.call(branch_nodes, id)) == 0:
-			continue
-		moving.append(e.duplicate(true))
-		if int(count_refs.call(rest_nodes, id)) == 0:
-			drop_ids.append(id)
-	return {"entries": moving, "drop_ids": drop_ids}
-
-
-# The anchors an overlay adds: every `_anchor`-marked out-edge on a ghosted base node, as
-# {anchor: <base id>, edge: {to, …}} with the authoring marker stripped.
-func _extract_anchors() -> Array:
-	var anchors: Array = []
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for id: String in _rendition_parent_ids:
-		if not nodes.has(id):
-			continue
-		for e: Variant in (nodes[id] as Dictionary).get("out", []):
-			if not (e is Dictionary and bool((e as Dictionary).get("_anchor", false))):
-				continue
-			var ed: Dictionary = e
-			if ed.has("_slot"):
-				# Fork open-slot fill: needs a real target (an unfilled slot isn't a real anchor). Carries
-				# only the destination + slot index; the base owns the choice's label/image.
-				if str(ed.get("to", "")) == "":
-					continue
-				anchors.append(
-					{"anchor": id, "edge": {"to": str(ed.get("to", ""))}, "slot": int(ed["_slot"])}
-				)
-			else:
-				# Ending-extend or an overlay fork choice: the full edge travels (its name/image_path are
-				# the rendition's own; the card image is pooled by _pool_anchor_images before writing). An
-				# empty `to` on an overlay fork choice is a valid "ends the run" choice, exactly as in the
-				# base editor — kept, not dropped.
-				var edge: Dictionary = ed.duplicate(true)
-				edge.erase("_anchor")
-				anchors.append({"anchor": id, "edge": edge})
-	return anchors
-
-
-# The aftercare links this rendition set on its parent's rounds — the ones carrying the parent-value
-# mark (see _finish_aftercare_link). Links on the rendition's OWN rounds travel inside its nodes.
-func _extract_aftercare_links() -> Array:
-	var links: Array = []
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for id: String in _rendition_parent_ids:
-		var n: Dictionary = nodes.get(id, {})
-		var to: String = JourneyGraph.aftercare_of(_graph_model, id)
-		if n.has(JourneyGraph.AFTERCARE_PARENT_MARK) and to != "":
-			links.append(
-				{"node": id, "to": to, "text": JourneyGraph.aftercare_text_of(_graph_model, id)}
-			)
-	return links
-
-
-# Marks `links` ([{node, to}]) onto the ghosted parent rounds of a rendition being authored, remembering
-# each parent value so the overlay link can be removed again and is re-extracted on save.
-func _apply_overlay_aftercare_links(links: Array) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for link: Variant in links:
-		if not (link is Dictionary):
-			continue
-		var n: Dictionary = nodes.get(str((link as Dictionary).get("node", "")), {})
-		if n.is_empty():
-			continue
-		JourneyGraph.mark_parent_aftercare(n)
-		JourneyGraph.set_aftercare_link(
-			n, str((link as Dictionary).get("to", "")), str((link as Dictionary).get("text", ""))
-		)
-
-
-# Pools the card image on any overlay fork-choice anchor edge into the rendition's media folder, then
-# rewrites that edge's absolute image_path to the pooled rel. The base fork these choices attach to is
-# skipped by _pool_graph_nodes, so — unlike a native fork's choices — their images are pooled here.
-# Anchors without an image (ending-extends, slot fills) pass through untouched. Sets _save_aborted on a
-# copy failure (the caller wipes staging), mirroring the node pooling.
-func _pool_anchor_images(anchors: Array, paths: Dictionary, modal: Control) -> Array:
-	var abs_dir: String = paths["abs_dir"]
-	var abs_media_dir: String = paths["abs_media_dir"]
-	var copied_images: Dictionary = paths["copied_images"]
-	for ai in anchors.size():
-		var edge: Dictionary = (anchors[ai] as Dictionary).get("edge", {})
-		if str(edge.get("image_path", "")) == "":
-			continue
-		var rel: String = await _store_journey_image(
-			str(edge["image_path"]),
-			abs_dir,
-			abs_media_dir,
-			"anchor_%d_cover" % ai,
-			copied_images,
-			JourneyData.ANIM_CAP_FORK,
-			modal
-		)
-		edge["image_path"] = rel
-		if _save_aborted:
-			break
-	return anchors
-
-
-# Presave for renditions. Requires a name + at least one new node/overlay so an empty rendition can't be
-# saved, then INHERITS the base editor's validation (per-node content + structural checks) via
-# _collect_rendition_presave_issues — a rendition is a distributable journey, so it's held to the same bar.
-func _validate_rendition_presave() -> bool:
-	if _journey_name.strip_edges() == "":
-		_show_status("Name the rendition in the Journey Info panel before saving.", true)
-		return false
-	var new_nodes: int = 0
-	for id: String in _graph_model.get("nodes", {}):
-		if not _rendition_parent_ids.has(id):
-			new_nodes += 1
-	if new_nodes == 0 and _rendition_slot_fills.is_empty():
-		_show_status("Add a new node or a channel overlay before saving.", true)
-		return false
-	var issues: Array = _collect_rendition_presave_issues()
-	if issues.is_empty():
-		return true
-	_show_save_error_modal(
-		"CANNOT SAVE RENDITION",
-		(
-			"Found %d issue%s in this rendition. Fix the items below and try again."
-			% [issues.size(), "s" if issues.size() != 1 else ""]
-		),
-		issues
-	)
-	return false
-
-
-# Inherits the base editor's validation, but SCOPED to the overlay. Per-node content checks run on the
-# rendition's OWN nodes only — the base's media was validated when the base was saved, and re-checking it
-# here is both wrong (they're the base author's files) and fragile: a channel-only overlay adds no nodes,
-# so re-checking the base would block it for a base clip that isn't the rendition's problem. Structural
-# checks run on the whole composed graph, but since the base is a valid DAG, only overlay-introduced
-# problems (unreachable overlay node, dangling/cyclic overlay edge) can surface; no_start is inherited.
-func _collect_rendition_presave_issues() -> Array:
-	_badge_pass_active = false  # a save is never answered from the badge cache (see _save_source_exists)
-	var issues: Array = []
-	_collect_minigame_image_issues(issues, _rendition_owned_minigames())
-	_collect_style_file_issues(issues, _journey_style)
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	var ordinals: Dictionary = JourneyGraph.type_ordinals(nodes)
-	for id: String in nodes:
-		if _rendition_parent_ids.has(id):
-			continue  # ghosted base node — already validated at base save
-		var n: Dictionary = nodes[id]
-		var data: Dictionary = n.get("data", {})
-		var ordinal: int = int(ordinals.get(id, 0))
-		match str(n.get("type", "")):
-			"round":
-				_save_check_round(data, "Round %d" % ordinal, issues)
-				_save_check_encounter(data, "Round %d" % ordinal, issues)
-			"storyboard":
-				_save_check_storyboard(data, "Storyboard %d" % ordinal, issues)
-			"fork":
-				_save_check_fork_graph(n, "Fork %d" % ordinal, issues)
-			"minigame":
-				_save_check_minigame(data, "Mini-game %d" % ordinal, issues)
-		# Any node type can carry a setting, so this sits outside the match.
-		_save_check_settings(
-			n, "%s %d" % [str(n.get("type", "Node")).capitalize(), ordinal], issues
-		)
-	for gi: Dictionary in JourneyGraph.validate_graph(_graph_model, _journey_finish_node):
-		if str(gi.get("kind", "")) == "no_start":
-			continue  # the rendition inherits the base's start through its anchors
-		var m: Dictionary = _structural_issue_to_presave(gi)
-		if not m.is_empty():
-			issues.append(m)
-	return issues
-
-
-# ── Channel overlays (slot-fills on base rounds) ─────────────────────────────
-
-
-# Routes a batch of dropped funscripts onto a ghosted base ROUND's EMPTY channels (the inline replacement
-# for the old CHANNEL OVERLAYS modal — called from the channel-overlay side-panel editor). Each script's
-# axis/vibe is inferred from its filename suffix; an empty slot gets a slot_fill; a slot the base or the
-# rendition already fills is skipped. Refreshes the editor and reports what landed.
-func _route_channel_scripts(round_id: String, paths: PackedStringArray) -> void:
-	var added: Array = []
-	var skipped: int = 0
-	for path: String in paths:
-		var field: String
-		var channel: String
-		var vib: String = ImportScanner.detect_vib_channel(path)
-		if vib != "":
-			field = "vib_scripts"
-			channel = vib
-		else:
-			var axis: String = ImportScanner.detect_funscript_axis(path)
-			if axis == "L0":  # main stroke — the base owns it; not an overlay channel
-				skipped += 1
-				continue
-			field = "axis_scripts"
-			channel = axis
-		if _channel_slot_occupied(round_id, field, channel):
-			skipped += 1
-			continue
-		_rendition_slot_fills.append(
-			{"node": round_id, "field": field, "channel": channel, "path": path}
-		)
-		added.append(channel)
-	_side_renderer.show_graph_node_editor(round_id)
-	if added.is_empty() and skipped == 0:
-		_show_status(
-			"No axis/vibe scripts recognised — check filename suffixes (_L1, _R1, _vib1…).", true
-		)
-	elif added.is_empty():
-		_show_status("Nothing added — those channels are already filled (base or overlay).", true)
-	else:
-		var msg: String = (
-			"Overlaid %d channel%s: %s"
-			% [added.size(), "s" if added.size() != 1 else "", ", ".join(added)]
-		)
-		if skipped > 0:
-			msg += "  ·  %d skipped" % skipped
-		_show_status(msg, false)
-
-
-# True when a base round's channel slot can't take an overlay — the base already fills it, or the rendition
-# already slot-filled it this session.
-func _channel_slot_occupied(round_id: String, field: String, channel: String) -> bool:
-	var data: Dictionary = (_graph_model.get("nodes", {}).get(round_id, {}) as Dictionary).get(
-		"data", {}
-	)
-	if (data.get(field, {}) as Dictionary).has(channel):
-		return true
-	return _find_slot_fill(round_id, field, channel) >= 0
-
-
-# Removes a channel overlay (slot-fill) from a base round and refreshes its editor.
-func _remove_slot_fill(round_id: String, field: String, channel: String) -> void:
-	var idx: int = _find_slot_fill(round_id, field, channel)
-	if idx >= 0:
-		_rendition_slot_fills.remove_at(idx)
-		_side_renderer.show_graph_node_editor(round_id)
-
-
-# Removes ALL channel overlays this rendition added to `round_id` (the "wrong scripts" bulk escape hatch).
-func _clear_round_slot_fills(round_id: String) -> void:
-	var kept: Array = []
-	for sf: Dictionary in _rendition_slot_fills:
-		if str(sf.get("node", "")) != round_id:
-			kept.append(sf)
-	_rendition_slot_fills = kept
-	_side_renderer.show_graph_node_editor(round_id)
-	_show_status("Cleared this round's channel overlays.", false)
-
-
-func _find_slot_fill(round_id: String, field: String, channel: String) -> int:
-	for i: int in _rendition_slot_fills.size():
-		var sf: Dictionary = _rendition_slot_fills[i]
-		if (
-			str(sf.get("node", "")) == round_id
-			and str(sf.get("field", "")) == field
-			and str(sf.get("channel", "")) == channel
-		):
-			return i
-	return -1
-
-
-# Precise single-channel attach (the ＋ on a channel row): a file picker whose result fills that exact
-# channel regardless of the file's name. Refreshes the round's channel-overlay editor.
-func _pick_slot_fill_script(round_id: String, field: String, channel: String) -> void:
-	var dialog: FileDialog = FileDialog.new()
-	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	dialog.access = FileDialog.ACCESS_FILESYSTEM
-	dialog.title = tr("Attach %s Script") % channel
-	dialog.add_filter("*.funscript", "Funscript")
-	SettingsService.remember_browse_dir(dialog)
-	dialog.file_selected.connect(
-		func(path: String) -> void:
-			dialog.queue_free()
-			if not _channel_slot_occupied(round_id, field, channel):
-				_rendition_slot_fills.append(
-					{"node": round_id, "field": field, "channel": channel, "path": path}
-				)
-			_side_renderer.show_graph_node_editor(round_id)
-	)
-	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered_ratio(0.6)
-
-
-# Pools each channel-overlay script into the rendition's content/ (deduped against the nodes already
-# pooled this save) and returns the slot_fills with pooled rel paths for the delta. Call AFTER
-# _pool_graph_nodes so the pool map is live.
-func _pool_slot_fills(abs_dir: String) -> Array:
-	var out: Array = []
-	for sf: Dictionary in _rendition_slot_fills:
-		var src: String = str(sf.get("path", ""))
-		if src == "":
-			continue
-		var rel: String = str(_pool_funscript(src, abs_dir).get("rel", ""))
-		if rel == "":
-			continue
-		(
-			out
-			. append(
-				{
-					"node": str(sf.get("node", "")),
-					"field": str(sf.get("field", "")),
-					"channel": str(sf.get("channel", "")),
-					"path": rel,
-				}
-			)
-		)
 	return out
 
 
@@ -6931,10 +5118,6 @@ func _build_transcode_plan() -> bool:
 		var node: Dictionary = _graph_model["nodes"][nid]
 		if str(node.get("type", "")) != "round":
 			continue
-		# A rendition pools only its own nodes; probing the ghosted base's videos as well would cost the
-		# author a wait for encodes that never run.
-		if _rendition_mode and _rendition_parent_ids.has(nid):
-			continue
 		var data: Dictionary = node.get("data", {})
 		var src: String = str(data.get("video_path", ""))
 		if src != "":
@@ -7051,10 +5234,21 @@ func _build_transcode_plan() -> bool:
 #     final_abs_dir:       String  - OS-absolute final target for the swap
 #     copied_images:       Dict    - dedup map shared with _save_all_items
 #   }
+# The journeys-folder name this journey saves to. A journey saves back to the folder it was opened
+# from, whatever that folder is called: an imported copy's is "… copy", and a name may map to another
+# journey's folder. Only a rename moves it, to a folder named after the new name, where the presave check
+# stops it replacing another journey.
+func _save_folder_name() -> String:
+	var name: String = _journey_name.strip_edges()
+	if _original_journey_folder != "" and name == _name_when_opened:
+		return _original_journey_folder.get_file()
+	return JourneyData.sanitize_folder_name(name)
+
+
 func _setup_save_folders() -> Dictionary:
 	var journey_name: String = _journey_name.strip_edges()
 	var journeys_root: String = SettingsService.get_journeys_dir()
-	var folder_name: String = JourneyData.sanitize_folder_name(journey_name)
+	var folder_name: String = _save_folder_name()
 	var final_journey_dir: String = journeys_root + "/" + folder_name
 	var final_abs_dir: String = ProjectSettings.globalize_path(final_journey_dir)
 
@@ -7127,9 +5321,8 @@ func _create_save_progress_modal_if_needed() -> Control:
 	return modal
 
 
-# Copies this journey's OWN backdrop layers into media/map_<n>.<ext> (static images, deduped) and returns
-# their on-disk meta [{Image, X, Y, Scale, Opacity}]. Base context layers (_base_backdrops) are NOT saved —
-# they live in the base journey. Used by both the base save and the rendition delta save.
+# Copies this journey's backdrop layers into media/map_<n>.<ext> (static images, deduped) and returns
+# their on-disk meta [{Image, X, Y, Scale, Opacity}].
 func _save_map_backdrops(abs_media_dir: String, copied_images: Dictionary) -> Array:
 	var meta: Array = []
 	for i: int in _map_backdrops.size():
@@ -7183,7 +5376,6 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 	# carries a relative pooled path rather than the author's absolute source path.
 	var items_for_save: Array = _pool_items_for_save(_journey_items, abs_dir)
 
-	# Cast and settings pool through the helpers a rendition save shares (it writes only its own).
 	var characters_for_save: Array = await _pool_characters_for_save(
 		_journey_characters, paths, modal
 	)
@@ -7323,11 +5515,10 @@ func _pool_settings_for_save(settings: Array, paths: Dictionary, modal: Control)
 	return out
 
 
-# Pools every non-skipped node's media into the staging content/media dirs, returning
-# {"ok": bool, "nodes": {id:{type,data,out,pos?}}}. Shared by the journey save and the rendition save
-# (which passes the ghosted base node ids as skip_ids). ok=false ⇒ a transcode/copy failed and the error
+# Pools every node's media into the staging content/media dirs, returning
+# {"ok": bool, "nodes": {id:{type,data,out,pos?}}}. ok=false ⇒ a transcode/copy failed and the error
 # modal was already shown.
-func _pool_graph_nodes(paths: Dictionary, modal: Control, skip_ids: Dictionary = {}) -> Dictionary:
+func _pool_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 	var abs_dir: String = paths["abs_dir"]
 	var abs_media_dir: String = paths["abs_media_dir"]
 	var copied_images: Dictionary = paths["copied_images"]
@@ -7342,13 +5533,11 @@ func _pool_graph_nodes(paths: Dictionary, modal: Control, skip_ids: Dictionary =
 	# Round count drives the transcode modal's "Round x / N" label.
 	var total_rounds: int = 0
 	for id: String in nodes_in:
-		if not skip_ids.has(id) and str((nodes_in[id] as Dictionary).get("type", "")) == "round":
+		if str((nodes_in[id] as Dictionary).get("type", "")) == "round":
 			total_rounds += 1
 	var round_seen: int = 0
 
 	for id: String in nodes_in:
-		if skip_ids.has(id):
-			continue
 		if _save_aborted:
 			break
 		var node: Dictionary = nodes_in[id]
@@ -7947,8 +6136,8 @@ func _continue_release_history(meta: Dictionary, staging_abs: String, final_abs:
 # find the journey where the first save put it, or its release records would be lost.
 #
 # A journey from before ids has none in the builder and none on disk; it is still the journey it was
-# opened from, and it may have been exported (the export gives the PACKAGE an id, and writes a release
-# record here).
+# opened from, and it may have been exported by an older build, which gave only the PACKAGE an id and
+# wrote a release record here. (A release now writes the id into the journey's own file too.)
 func _folder_this_save_continues(final_abs: String) -> String:
 	if _original_journey_folder.strip_edges() != "":
 		var opened_abs: String = ProjectSettings.globalize_path(_original_journey_folder)
@@ -8068,11 +6257,6 @@ func _finalize_save_success() -> void:
 
 	_show_status(message, false)
 	await get_tree().create_timer(hold).timeout
-	if _after_save.is_valid():
-		var go: Callable = _after_save
-		_after_save = Callable()
-		go.call()
-		return
 	Transition.change_scene("res://scenes/journey_select/JourneySelect.tscn")
 
 
@@ -8750,11 +6934,12 @@ func _collect_journey_meta_issues(issues: Array) -> void:
 			)
 		)
 	else:
-		# Rename-collision guard. If the sanitized name maps to a folder that
-		# already exists AND it's not the journey we're editing, the swap at
-		# the end of save would wipe that other journey's data. Refuse here.
-		var sanitized_jn: String = JourneyData.sanitize_folder_name(jn)
-		var target_journey_dir: String = SettingsService.get_journeys_dir() + "/" + sanitized_jn
+		# Rename-collision guard. If the folder this save goes to already exists AND it's not the
+		# journey we're editing, the swap at the end of save would wipe that other journey's data.
+		# Refuse here. (Unrenamed, a journey saves to its own folder: _save_folder_name.)
+		var target_journey_dir: String = (
+			SettingsService.get_journeys_dir() + "/" + _save_folder_name()
+		)
 		var target_abs: String = ProjectSettings.globalize_path(target_journey_dir)
 		var original_abs: String = ""
 		if _original_journey_folder != "":
@@ -9026,7 +7211,9 @@ func _collect_presave_issues_graph() -> Array:
 	# start, an edge to a deleted node, a cycle (the DAG walk would loop forever), or an unreachable
 	# node. Unreachable nodes block so a saved journey never carries media that's never played (a
 	# storage concern): the author must wire the orphan into the flow or delete it before saving.
-	for gi: Dictionary in JourneyGraph.validate_graph(_graph_model, _journey_finish_node):
+	for gi: Dictionary in JourneyGraph.validate_graph(
+		_graph_model, _journey_finish_node, _sequel_start_nodes()
+	):
 		var m: Dictionary = _structural_issue_to_presave(gi)
 		if not m.is_empty():
 			# validate_graph carries the offending node's id (empty for no_start) — thread it
@@ -9038,8 +7225,7 @@ func _collect_presave_issues_graph() -> Array:
 	return issues
 
 
-# Maps one JourneyGraph.validate_graph issue to a presave-issue dict (shared by the base + rendition
-# collectors). Returns {} for an unknown kind.
+# Maps one JourneyGraph.validate_graph issue to a presave-issue dict. Returns {} for an unknown kind.
 func _structural_issue_to_presave(gi: Dictionary) -> Dictionary:
 	match str(gi.get("kind", "")):
 		"no_start":
@@ -9125,40 +7311,6 @@ func _graph_issue_label(node_id: String) -> String:
 		"loop_end":
 			return "A Loop End"
 	return "A node"
-
-
-# Boss ENCOUNTER validation, run through the timeline's own validate() — the same call that drives the
-# encounter editor's warnings, so what the editor flags is exactly what blocks the save rather than two
-# rules drifting apart.
-#
-# The round's LENGTH is passed when known. An unsaved round has none, and validate() then skips the
-# checks that need it (overlapping attacks, events past the end) while still catching the content
-# problems — an attack with no funscript, an empty cue, an effect window applying nothing. Guessing a
-# length would produce confident, wrong complaints.
-func _save_check_encounter(data: Dictionary, ctx: String, issues: Array) -> void:
-	# Only a BOSS round plays its encounter (GameLoop._load_round_timeline), so a timeline left behind on
-	# a round switched back to normal/effect is dormant data — it must not block the save.
-	if str(data.get("round_type", "normal")) != "boss":
-		return
-	var raw: Variant = data.get("timeline", {})
-	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
-		return
-	var length_ms: int = int(data.get("length_ms", 0))
-	var found: Array = RoundTimeline.validate(raw as Dictionary, length_ms)
-	found.append_array(RoundTimeline.qte_issues(raw as Dictionary, _journey_minigames, length_ms))
-	for issue: Dictionary in found:
-		(
-			issues
-			. append(
-				{
-					"cause": CAUSE_ENCOUNTER_INVALID,
-					"item": "%s — encounter" % ctx,
-					"detail": str(issue.get("message", "")),
-					"hint":
-					"Open the round's BUILD ENCOUNTER editor; the block is highlighted there.",
-				}
-			)
-		)
 
 
 # Graph fork authoring checks (3c-ii): a fork's choices are its out-edges. Mirrors the tree's
