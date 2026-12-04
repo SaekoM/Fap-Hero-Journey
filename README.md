@@ -24,6 +24,7 @@ A Godot 4.6 application for creating and playing structured, interactive fap-her
 - **Buttplug / Intiface Central** — linear (stroker) and vibrator devices; auto-connect option
 - **Serial T-code** — SR6, OSR2, and compatible devices over serial (configurable port + baud)
 - **Multi-axis T-code** — secondary axes L1, L2, R0, R1, R2 driven by per-axis funscripts
+- **Funlink** — players such as [RustyFunPlayer](https://github.com/FapLandPartyDev/RustyFunPlayer) find the game on their own and receive the same T-code output as a serial device, over the OFS WebSocket API ([Funlink](https://github.com/FapLandPartyDev/funlink))
 - **Ease-in / ease-out** — smooth ramp from neutral at round start and on pause/stop (linear devices only; vibrators respond immediately)
 - **Position clamp** — hard min/max range applied to all output, adjustable in Options
 - **Storyboard filler** — keeps the device active during cutscenes with a configurable alternating stroke
