@@ -2166,6 +2166,16 @@ public partial class FunscriptPlayer : Node
             bp.SendVibrateChannel(route.Index, route.Channel, intensity);
     }
 
+    // The devices changed while a round plays (an Intiface device came back, perhaps under another
+    // number, or left): the routing is worked out again now, where it otherwise waits for the next pause
+    // or round. Nothing to do while nothing plays: the next Play resolves it anyway.
+    public void ResolveOutputAgain()
+    {
+        _outputResolved = false;
+        if (_playing)
+            ResolveOutput();
+    }
+
     private void ResolveOutput()
     {
         if (_outputResolved)

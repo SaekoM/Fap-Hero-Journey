@@ -20,10 +20,8 @@ const NOT_A_REPLACE: int = -1
 const MODAL_MIN_WIDTH: int = 980
 const MODAL_MIN_HEIGHT: int = 600
 const MODAL_COVER_W: int = 280
-# The carousel's column is wider than the plain cover's: it shows the art full-bleed, so the width IS the
-# picture. Fixed rather than shaped to each cover, so the page doesn't resize as you step through parts.
-const MODAL_CAROUSEL_SHARE: float = 0.40
-const MODAL_CAROUSEL_MAX_W: int = 680
+# A part with no cover of its own shows the first part's, muted, so it reads as borrowed.
+const BORROWED_COVER_TINT: Color = Color(0.55, 0.55, 0.62, 1.0)
 const BORDER_WIDTH: int = 3
 
 # Journeys root is configurable via Options → Journey Storage Location.
@@ -114,10 +112,16 @@ static var _broken_seals_told: Array = []
 var _import_queue: Array[String] = []
 # The catalogue's series (JourneySeries): one card each. Rebuilt with every _sort_and_populate.
 var _series: Array = []
-# The series whose page is open ({} when none), and the carousel of its parts in the cover area. The
-# carousel is shown only for a series of more than one part.
+# Every draft there is (JourneyDraft summaries), read once for each time the catalogue is shown and again
+# after one is deleted or restored (_forget_drafts): the grid is rebuilt on every keystroke of a search.
+var _draft_summaries: Array = []
+var _draft_summaries_read: bool = false
+# How many drafts have a card of their own, whatever the filters show: for the header's count.
+var _draft_card_count: int = 0
+# The series whose page is open ({} when none), and the tabs for its parts under the title. The tabs are
+# shown only for a series of more than one part.
 var _current_series: Dictionary = {}
-var _carousel: SeriesCarousel = null
+var _part_tabs: SeriesTabs = null
 # What happened to the saved run and high scores of each journey a multi-journey zip replaced, told
 # together once the whole zip has been gone through ("Name: what happened").
 var _zip_progress_notes: PackedStringArray = PackedStringArray()
@@ -307,16 +311,15 @@ func _apply_layout() -> void:
 	_modal_layout.add_theme_constant_override("separation", 20)
 
 	_cover_img.size_flags_vertical = Control.SIZE_EXPAND_FILL  # width is set proportionally in _apply_modal_size
-	_carousel = SeriesCarousel.new()
-	_carousel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_carousel.visible = false
-	_carousel.selected_changed.connect(_on_series_part_picked)
+	_part_tabs = SeriesTabs.new()
+	_part_tabs.visible = false
+	_part_tabs.selected_changed.connect(_on_series_part_picked)
+	_part_tabs.dress_tab = _dress_part_tab
 	# ← / → step the parts, but not while a dialog or the release screen is over the page.
-	_carousel.may_take_keys = func() -> bool:
+	_part_tabs.may_take_keys = func() -> bool:
 		return _open_modal_count == 0 and not is_instance_valid(_release_screen)
-	_modal_layout.add_child(_carousel)
-	_modal_layout.move_child(_carousel, _cover_img.get_index() + 1)
-	_apply_modal_size()  # ran above before the carousel existed; it takes the cover's width from here
+	_details_col.add_child(_part_tabs)
+	_details_col.move_child(_part_tabs, _modal_author.get_index() + 1)
 
 	_details_col.add_theme_constant_override("separation", 10)
 	_details_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -694,8 +697,302 @@ func _on_edit_pressed() -> void:
 	if bool(_current_journey.get("locked", false)):
 		_show_locked_message()
 		return
-	JourneyBuilder.edit_journey = _current_journey
+	var draft_id: String = JourneyDraft.id_for_folder(str(_current_journey.get("folder_name", "")))
+	# A draft that can't be read is not offered: the builder opens the saved journey and sets it aside.
+	if not JourneyDraft.read(draft_id).is_empty() or JourneyDraft.has_backups(draft_id):
+		_ask_which_to_open(_current_journey, draft_id)
+		return
+	_open_in_the_builder(_current_journey, "")
+
+
+# Opens `journey` in the builder: as saved, or with its draft `draft_id` on top ("" for none).
+func _open_in_the_builder(journey: Dictionary, draft_id: String) -> void:
+	JourneyBuilder.edit_journey = journey
+	JourneyBuilder.draft_to_open = draft_id
 	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
+
+
+# EDIT on a journey that has a draft: the draft, or the journey as saved. Opening the saved journey does
+# not destroy the draft: the builder sets it aside among its backups.
+#
+# It is also asked when there is no draft but earlier ones are kept (the saved journey was opened instead,
+# or the work was undone back to it): they can still be restored, until a save removes them.
+func _ask_which_to_open(journey: Dictionary, draft_id: String) -> void:
+	var record: Dictionary = JourneyDraft.read(draft_id)
+	var buttons: Array = []
+	var body: String = ""
+	if record.is_empty():
+		body = tr("This journey has no draft now, but earlier drafts of it are kept.")
+	else:
+		var written: String = JourneyDraft.when_text(int(record.get("SavedAt", 0)))
+		body = tr("This journey has a draft: unsaved work from %s.") % written
+		var journey_file: String = str(journey.get("folder", "")).path_join("journey.json")
+		if JourneyDraft.base_has_changed(record, JourneyDraft.stamp_of(journey_file)):
+			body += (
+				"\n\n"
+				+ tr(
+					"The saved journey has changed since the draft was written. Files the draft names inside it may be gone, and will show as missing."
+				)
+			)
+		body += "\n\n" + tr("Opening the saved journey keeps the draft as a backup.")
+		buttons.append(
+			{
+				"text": "OPEN DRAFT",
+				"accent": UITheme.CYAN,
+				"on_press": func() -> void: _open_draft_in_the_builder(journey, record, draft_id),
+			}
+		)
+	if JourneyDraft.has_backups(draft_id):
+		buttons.append(
+			{
+				"text": "EARLIER DRAFTS",
+				"accent": UITheme.PURPLE_MID,
+				"on_press": func() -> void: _show_earlier_drafts(draft_id, journey),
+			}
+		)
+	buttons.append(
+		{
+			"text": "OPEN SAVED",
+			"accent": UITheme.PURPLE_MID,
+			"on_press": func() -> void: _open_in_the_builder(journey, ""),
+		}
+	)
+	# The way to be rid of a draft without opening it: the saved journey is left as it is.
+	var journey_title: String = str(journey.get("title", ""))
+	(
+		buttons
+		. append(
+			{
+				"text": "DELETE DRAFT",
+				"accent": UITheme.DANGER,
+				"on_press": _confirm_deleting_draft.bind(draft_id, journey_title, true),
+			}
+		)
+	)
+	buttons.append({"text": "CANCEL", "accent": UITheme.PURPLE_MID})
+	_themed_modal("Open the Draft?", body, buttons)
+
+
+# Opens the draft whose record is `record` in the builder, over `journey` ({} for a journey never saved).
+# One written by a newer FHJ can't be opened by this one, and is left as it is.
+func _open_draft_in_the_builder(journey: Dictionary, record: Dictionary, draft_id: String) -> void:
+	if JourneyDraft.is_from_a_newer_app(record):
+		_show_message(
+			"Can't Open the Draft",
+			"This draft was written by a newer version of FHJ. Update FHJ to open it."
+		)
+		return
+	_open_in_the_builder(journey, draft_id)
+
+
+# ── Drafts in the catalogue (JourneyDraft; DRAFTS_DESIGN.md 3.6) ─────────────
+
+
+func _drafts() -> Array:
+	if not _draft_summaries_read:
+		_draft_summaries = JourneyDraft.list()
+		_draft_summaries_read = true
+	return _draft_summaries
+
+
+# A draft was deleted or restored, or a journey was: the drafts are read again when next asked for.
+func _forget_drafts() -> void:
+	_draft_summaries_read = false
+
+
+# The drafts that get a card of their own (JourneyDraft.cards_among).
+func _draft_cards() -> Array:
+	var installed: Array = []
+	for journey: Dictionary in _journeys:
+		installed.append(str(journey.get("folder_name", "")))
+	return JourneyDraft.cards_among(_drafts(), installed)
+
+
+# A draft in the shape the search and the filters read a journey in: {title, difficulty, tags}.
+func _draft_as_a_journey(draft: Dictionary) -> Dictionary:
+	var difficulty_idx: int = int(draft.get("difficulty_idx", -1))
+	var difficulty: String = ""
+	if difficulty_idx >= 0 and difficulty_idx < JourneyData.DIFFICULTIES.size():
+		difficulty = JourneyData.DIFFICULTIES[difficulty_idx]
+	return {
+		"title": _name_of_draft(draft),
+		"difficulty": difficulty,
+		"tags": draft.get("tags", []),
+	}
+
+
+# What a draft is called: its journey's name, or "Untitled draft" while it has none. The one name it is
+# shown under, sorted by and found by in a search.
+func _name_of_draft(draft: Dictionary) -> String:
+	var journey_name: String = str(draft.get("name", "")).strip_edges()
+	return journey_name if journey_name != "" else tr("Untitled draft")
+
+
+# A draft's cover, when it is a file the card can draw: "" for none, for one inside a journey that is no
+# longer installed, and for an animated one (a GIF becomes a still picture only when the journey is saved).
+func _cover_of_draft(draft: Dictionary) -> String:
+	var cover: String = str(draft.get("cover", ""))
+	if cover == "" or cover.get_extension().to_lower() == "gif":
+		return ""
+	return cover if FileAccess.file_exists(cover) else ""
+
+
+# A draft's card was clicked. It has no page like a journey's: nothing to play, no scores, nothing to
+# export. Only what can be done with unsaved work.
+func _show_draft_page(draft: Dictionary) -> void:
+	UISound.journey()
+	var draft_id: String = str(draft.get("draft_id", ""))
+	var name_shown: String = _name_of_draft(draft)
+	var body: String = (
+		tr("A journey that has not been saved yet.")
+		if bool(draft.get("is_new", false))
+		else tr(
+			"A draft of a journey that is no longer installed. Files it used from that journey will show as missing."
+		)
+	)
+	body += (
+		"\n\n"
+		+ (
+			tr("%d nodes  ·  edited %s")
+			% [
+				int(draft.get("node_count", 0)),
+				JourneyDraft.when_text(int(draft.get("saved_at", 0)))
+			]
+		)
+	)
+	var buttons: Array = [
+		{
+			"text": "CONTINUE EDITING",
+			"accent": UITheme.CYAN,
+			"on_press": _continue_draft.bind(draft_id),
+		}
+	]
+	if JourneyDraft.has_backups(draft_id):
+		buttons.append(
+			{
+				"text": "EARLIER DRAFTS",
+				"accent": UITheme.PURPLE_MID,
+				"on_press": func() -> void: _show_earlier_drafts(draft_id, {}),
+			}
+		)
+	buttons.append(
+		{
+			"text": "DELETE DRAFT",
+			"accent": UITheme.DANGER,
+			"on_press": func() -> void: _confirm_deleting_draft(draft_id, name_shown),
+		}
+	)
+	buttons.append({"text": "CLOSE", "accent": UITheme.PURPLE_MID})
+	_themed_modal(tr("Draft: %s") % name_shown, body, buttons)
+
+
+# CONTINUE EDITING on a draft's card: opens it in the builder, as a journey never saved.
+func _continue_draft(draft_id: String) -> void:
+	_open_draft_in_the_builder({}, JourneyDraft.read(draft_id), draft_id)
+
+
+# DELETE DRAFT, asked a second time. `of_a_saved_journey`: the draft is unsaved work on a journey that is
+# saved, which stays as it is; otherwise the draft is all there is of the journey.
+func _confirm_deleting_draft(
+	draft_id: String, name_shown: String, of_a_saved_journey: bool = false
+) -> void:
+	var what_goes: String = (
+		tr(
+			'Your unsaved work on "%s" is deleted, with its earlier drafts. This cannot be undone. The saved journey, its scores and your video and script files are not touched.'
+		)
+		if of_a_saved_journey
+		else tr(
+			'"%s" and its earlier drafts are deleted. This cannot be undone. Your video and script files are not touched.'
+		)
+	)
+	_themed_modal(
+		"Delete the Draft?",
+		what_goes % name_shown,
+		[
+			{
+				"text": "DELETE DRAFT",
+				"accent": UITheme.DANGER,
+				"on_press": _delete_draft.bind(draft_id),
+			},
+			{"text": "CANCEL", "accent": UITheme.PURPLE_MID},
+		]
+	)
+
+
+func _delete_draft(draft_id: String) -> void:
+	JourneyDraft.delete(draft_id)
+	_forget_drafts()
+	_sort_and_populate()
+	# A journey's page is open when its own draft was deleted: its EDIT button no longer says DRAFT.
+	if not _current_journey.is_empty():
+		_refresh_edit_lock()
+
+
+# The earlier drafts kept behind a draft (its backups), newest first, each with OPEN: that one becomes the
+# draft and opens in the builder, over `journey` ({} for a journey never saved). The draft it replaces is
+# kept as the newest of them, so this can be taken back.
+func _show_earlier_drafts(draft_id: String, journey: Dictionary) -> void:
+	var made: Dictionary = _make_modal_overlay(520)
+	var column: VBoxContainer = made["body"]
+	var overlay: Node = made["overlay"]
+
+	var heading: Label = Label.new()
+	_style_label(heading, UITheme.PURPLE_BRIGHT, 18)
+	heading.text = "Earlier Drafts"
+	column.add_child(heading)
+
+	var note: Label = Label.new()
+	_style_label(note, UITheme.WHITE_SOFT, 13)
+	note.text = tr(
+		"Opening one makes it the draft. The draft it replaces is kept as the newest of these."
+	)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+	column.add_child(note)
+
+	for backup: Dictionary in JourneyDraft.backups_of(draft_id):
+		var slot: int = int(backup["slot"])
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var written: Label = Label.new()
+		_style_label(written, UITheme.WHITE_SOFT, 13)
+		written.text = (
+			tr("%s  ·  %d nodes")
+			% [JourneyDraft.when_text(int(backup["saved_at"])), int(backup["node_count"])]
+		)
+		written.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(written)
+		var open_btn: Button = Button.new()
+		open_btn.text = "OPEN"
+		_style_button(open_btn, UITheme.CYAN)
+		open_btn.pressed.connect(
+			func() -> void:
+				overlay.queue_free()
+				_restore_and_open(draft_id, slot, journey)
+		)
+		row.add_child(open_btn)
+		column.add_child(row)
+
+	var close_row: HBoxContainer = HBoxContainer.new()
+	close_row.alignment = BoxContainer.ALIGNMENT_END
+	var close_btn: Button = Button.new()
+	close_btn.text = "CLOSE"
+	_style_button(close_btn, UITheme.PURPLE_MID)
+	close_btn.pressed.connect(func() -> void: overlay.queue_free())
+	close_row.add_child(close_btn)
+	column.add_child(close_row)
+
+
+func _restore_and_open(draft_id: String, slot: int, journey: Dictionary) -> void:
+	var record: Dictionary = JourneyDraft.read(draft_id, slot)
+	if JourneyDraft.is_from_a_newer_app(record):
+		_open_draft_in_the_builder(journey, record, draft_id)  # says why it can't, restoring nothing
+		return
+	if not JourneyDraft.restore(draft_id, slot):
+		_show_message("Can't Restore", "That earlier draft could not be read.")
+		return
+	_forget_drafts()
+	_open_in_the_builder(journey, draft_id)
 
 
 # The lock stops the recipient of a locked export (or a paid split's scripts half) opening it in the
@@ -842,6 +1139,9 @@ func _on_delete_pressed() -> void:
 			"\n\n⚠ %s built on this journey will be deleted too. They can't be converted without it:\n%s"
 			% [_rendition_count_text(rends), _rendition_name_list(rends)]
 		)
+	var draft_id: String = JourneyDraft.id_for_folder(str(_current_journey.get("folder_name", "")))
+	if JourneyDraft.has_draft(draft_id) or JourneyDraft.has_backups(draft_id):
+		body += "\n\nIts draft, your unsaved work on it, is deleted too."
 	var dialog: ConfirmationDialog = ConfirmationDialog.new()
 	dialog.title = "Delete Journey"
 	dialog.dialog_text = body
@@ -871,6 +1171,9 @@ func _confirm_delete() -> void:
 	ScoreboardService.clear(_current_journey.get("folder_name", ""))
 	# The record of the player's last finished run, which a sequel continues from, goes with the journey.
 	JourneySaveService.delete_carryover(str(_current_journey.get("journey_id", "")))
+	# So does its draft: left behind it would turn up as a draft card naming files that are gone.
+	JourneyDraft.delete(JourneyDraft.id_for_folder(base_folder_name))
+	_forget_drafts()
 	_journeys.erase(_current_journey)
 	_current_journey = {}
 	_current_series = {}
@@ -2367,45 +2670,71 @@ func _sort_and_populate() -> void:
 	_set_active_sort()
 	# One card per series (a journey and the sequels that continue it). A series is shown when any of its
 	# parts matches the search and filters, and its page then opens on the first part that matched. The
-	# sort goes by each series' first part.
+	# sort goes by each series' first part's name, and by the length and actions its card shows: those of
+	# the longest way through its parts.
 	_series = JourneySeries.series_of(_journeys)
-	var filtered: Array = []  # [{series, open_at}]
+	var filtered: Array = []  # [{series, open_at}], and {draft} for a draft's card
 	for series: Dictionary in _series:
 		var parts: Array = series["parts"]
 		for index: int in parts.size():
 			if _passes_filter(parts[index]):
 				filtered.append({"series": series, "open_at": index})
 				break
+	# Drafts with a card of their own: of a journey never saved, or of one no longer installed. They
+	# sort by name among the journeys, and come last under the other sorts, having no length or actions.
+	var draft_cards: Array = _draft_cards()
+	_draft_card_count = draft_cards.size()
+	var draft_entries: Array = []
+	for draft: Dictionary in draft_cards:
+		if _passes_filter(_draft_as_a_journey(draft)):
+			draft_entries.append({"draft": draft})
+	draft_entries.sort_custom(
+		func(a: Dictionary, b: Dictionary) -> bool:
+			return _title_of_entry(a).naturalnocasecmp_to(_title_of_entry(b)) < 0
+	)
 	var asc: bool = _sort_asc
 	match _sort_field:
 		"name":
+			filtered.append_array(draft_entries)
+			draft_entries = []
 			filtered.sort_custom(
 				func(a: Dictionary, b: Dictionary) -> bool:
-					var cmp: int = (str(_root_of(a)["title"])).naturalnocasecmp_to(
-						str(_root_of(b)["title"])
-					)
+					var cmp: int = _title_of_entry(a).naturalnocasecmp_to(_title_of_entry(b))
 					return cmp < 0 if asc else cmp > 0
 			)
 		"duration":
 			filtered.sort_custom(
 				func(a: Dictionary, b: Dictionary) -> bool:
-					var va: int = _root_of(a)["total_length_ms"]
-					var vb: int = _root_of(b)["total_length_ms"]
+					var va: int = _longest_route_of(a)["length_ms"]
+					var vb: int = _longest_route_of(b)["length_ms"]
 					return va < vb if asc else va > vb
 			)
 		"actions":
 			filtered.sort_custom(
 				func(a: Dictionary, b: Dictionary) -> bool:
-					var va: int = _root_of(a)["total_actions"]
-					var vb: int = _root_of(b)["total_actions"]
+					var va: int = _longest_route_of(a)["actions"]
+					var vb: int = _longest_route_of(b)["actions"]
 					return va < vb if asc else va > vb
 			)
+	filtered.append_array(draft_entries)
 	_populate_grid(filtered)
 
 
 # The first part of the series a grid entry ({series, open_at}) stands for.
 func _root_of(entry: Dictionary) -> Dictionary:
 	return (entry["series"] as Dictionary)["root"]
+
+
+# What a grid entry is called: its series' first part's title, or its draft's name.
+func _title_of_entry(entry: Dictionary) -> String:
+	if entry.has("draft"):
+		return _name_of_draft(entry["draft"])
+	return str(_root_of(entry)["title"])
+
+
+# The totals of the longest way through the series a grid entry stands for: {rounds, length_ms, actions}.
+func _longest_route_of(entry: Dictionary) -> Dictionary:
+	return (entry["series"] as Dictionary)["longest_route"]
 
 
 # Returns true when journey `j` matches the current search text, difficulty
@@ -2435,29 +2764,71 @@ func _populate_grid(entries: Array) -> void:
 	# A filter that matched nothing, as opposed to a catalogue that is simply empty: the empty one gets
 	# the link card below, and this label is anchored across the whole grid area, so showing both would
 	# stack them on top of each other.
-	var filtering: bool = entries.size() != _series.size()
+	var filtering: bool = entries.size() != _series.size() + _draft_card_count
 	_empty_lbl.text = "No journeys match your filter."
 	_empty_lbl.visible = entries.is_empty() and filtering
 
-	# Header count — the journeys in the catalogue (every part of a series counts), or "shown OF total"
-	# while filtering.
+	# Header count — the journeys' cards in the catalogue (a series is one, however many parts it has),
+	# or "shown OF total" while filtering; then the drafts, which are not journeys yet.
 	if _count_label != null:
-		var total: int = _journeys.size()
-		var shown: int = 0
-		for entry: Dictionary in entries:
-			shown += ((entry["series"] as Dictionary)["parts"] as Array).size()
-		_count_label.text = (
+		var total: int = _series.size()
+		var shown: int = (
+			entries.filter(func(entry: Dictionary) -> bool: return not entry.has("draft")).size()
+		)
+		var count_text: String = (
 			(tr("%d JOURNEY") % total if total == 1 else tr("%d JOURNEYS") % total)
 			if shown == total
 			else tr("%d OF %d") % [shown, total]
 		)
+		if _draft_card_count > 0:
+			count_text += (
+				"  ·  "
+				+ (
+					tr("%d DRAFT") % _draft_card_count
+					if _draft_card_count == 1
+					else tr("%d DRAFTS") % _draft_card_count
+				)
+			)
+		_count_label.text = count_text
 
+	var with_a_draft: Dictionary = JourneyDraft.folders_with_a_draft(_drafts())
 	var idx: int = 0
 	for entry: Dictionary in entries:
-		var series: Dictionary = entry["series"]
 		var card: PanelContainer = JourneyCardScene.instantiate()
 		_grid.add_child(card)
-		card.setup(series["root"], (series["parts"] as Array).size())
+		if entry.has("draft"):
+			var draft: Dictionary = entry["draft"]
+			card.setup_draft(
+				draft, str(_draft_as_a_journey(draft)["difficulty"]), _cover_of_draft(draft)
+			)
+			card.selected.connect(_show_draft_page.bind(draft))
+			card.animate_in(min(idx, 16) * 0.022)
+			idx += 1
+			continue
+		var series: Dictionary = entry["series"]
+		# The card is the first part's; when another part is what matched, it says which.
+		var matched: int = int(entry["open_at"])
+		var match_note: String = JourneySeries.match_note(series, matched)
+		var has_draft: bool = (series["parts"] as Array).any(
+			func(part: Dictionary) -> bool:
+				return with_a_draft.has(str(part.get("folder_name", "")))
+		)
+		card.setup(
+			series["root"],
+			(series["parts"] as Array).size(),
+			series["longest_route"],
+			match_note,
+			has_draft
+		)
+		if match_note != "":
+			card.tooltip_text = (
+				tr("Matches %s")
+				% JourneySeries.tab_label(
+					int((series["depths"] as Array)[matched]),
+					str(((series["parts"] as Array)[matched] as Dictionary).get("title", "")),
+					JourneySeries.MARK_NONE
+				)
+			)
 		card.selected.connect(_on_series_selected.bind(series, int(entry["open_at"])))
 		# Staggered fade/scale-in so the catalogue builds in. The per-card delay
 		# is capped so a large catalogue still finishes quickly.
@@ -2501,45 +2872,79 @@ func _on_series_selected(series: Dictionary, open_at: int) -> void:
 	_current_series = series
 	_current_journey = (series["parts"] as Array)[open_at]
 	_populate_modal(_current_journey)
-	_refresh_series_carousel(open_at)
+	_refresh_series_tabs(open_at)
 	# The search box (or a button) would otherwise keep the keyboard, and ← / → would never reach the
-	# carousel.
+	# tabs.
 	get_viewport().gui_release_focus()
 	_open_modal()
 
 
-# Shows the carousel of the open series' parts, centred on `selected`, or the plain cover for a series of
-# one. A part with no cover of its own shows the first part's, muted.
-func _refresh_series_carousel(selected: int) -> void:
+# Shows a tab for each part of the open series, `selected` the one shown, or none for a series of one.
+# Each tab says whether the player has finished that part or can continue into it now. The finished runs
+# are looked up here, once for each time the tabs are shown, not on every step between them.
+func _refresh_series_tabs(selected: int) -> void:
 	var parts: Array = _current_series.get("parts", [])
 	if parts.size() <= 1:
-		_carousel.visible = false
-		_carousel.set_entries([], 0)
-		_cover_img.visible = true
+		_part_tabs.visible = false
+		_part_tabs.set_parts([], 0)
 		return
+	var finished_ids: Dictionary = {}
+	var title_of_id: Dictionary = {}
+	for part: Dictionary in parts:
+		var id: String = str(part.get("journey_id", ""))
+		if id == "":
+			continue  # nothing continues a journey with no id, and it keeps no finished run
+		title_of_id[id] = str(part.get("title", ""))
+		# Read, not only found: the check ▶ CONTINUE FROM makes, so the mark never promises what the
+		# button then doesn't offer (a record this version can't read).
+		if not JourneySaveService.read_carryover(id).is_empty():
+			finished_ids[id] = true
+	# The first part may continue a journey that isn't installed any more, whose finished run is kept.
+	var missing_earlier: String = str((_root_link_of(parts)).get("id", ""))
+	if missing_earlier != "" and not title_of_id.has(missing_earlier):
+		if not JourneySaveService.read_carryover(missing_earlier).is_empty():
+			finished_ids[missing_earlier] = true
+	var marks: Array = JourneySeries.part_marks(parts, finished_ids)
 	var depths: Array = _current_series["depths"]
-	var first_cover: String = str((parts[0] as Dictionary).get("cover_path", ""))
-	var entries: Array = []
+	var tabs: Array = []
 	for index: int in parts.size():
 		var part: Dictionary = parts[index]
-		var own_cover: String = str(part.get("cover_path", ""))
+		var title: String = str(part.get("title", ""))
+		var link: Dictionary = part.get("sequel_link", {})
+		# The earlier part's title; the name the link recorded when that part isn't installed.
+		var earlier_title: String = str(
+			title_of_id.get(str(link.get("id", "")), link.get("name", ""))
+		)
 		(
-			entries
+			tabs
 			. append(
 				{
-					"label":
-					"%s · %s" % [JourneySeries.part_label(int(depths[index])), str(part["title"])],
-					"cover_path": own_cover if own_cover != "" else first_cover,
-					"dimmed": own_cover == "",
+					"label": JourneySeries.tab_label(int(depths[index]), title, str(marks[index])),
+					"tooltip": JourneySeries.tab_tooltip(title, str(marks[index]), earlier_title),
 				}
 			)
 		)
-	_carousel.set_entries(entries, selected)
-	_cover_img.visible = false
-	_carousel.visible = true
+	_part_tabs.set_parts(tabs, selected)
+	_part_tabs.visible = true
 
 
-# The carousel centred another part: the page shows that part.
+# The link of a series' first part: {} for a Part 1, which continues nothing.
+func _root_link_of(parts: Array) -> Dictionary:
+	if parts.is_empty() or not (parts[0] is Dictionary):
+		return {}
+	return (parts[0] as Dictionary).get("sequel_link", {})
+
+
+# One of the series' tabs, dressed like the page's buttons: the selected one in the colour of the page's
+# main button, the others in that of its lesser ones. The selected tab is held down, which fills it in.
+func _dress_part_tab(tab: Button, is_selected: bool) -> void:
+	if is_selected:
+		_style_page_button(tab, UITheme.PURPLE_BRIGHT, _page_look.accent)
+	else:
+		_style_page_button(tab, UITheme.PURPLE_MID, _page_look.second)
+
+
+# Another tab was picked: the page shows that part.
 func _on_series_part_picked(index: int) -> void:
 	var parts: Array = _current_series.get("parts", [])
 	if index < 0 or index >= parts.size() or is_same(parts[index], _current_journey):
@@ -2606,10 +3011,6 @@ func _apply_modal_size() -> void:
 	# The cover grows with the modal (a share of its width), floored at the old size and capped so the
 	# details column still has room.
 	_cover_img.custom_minimum_size = Vector2(clampi(int(w * 0.34), MODAL_COVER_W, 560), 0)
-	if _carousel != null:
-		_carousel.custom_minimum_size = Vector2(
-			clampi(int(w * MODAL_CAROUSEL_SHARE), MODAL_COVER_W, MODAL_CAROUSEL_MAX_W), 0
-		)
 	# Move the modal's centre-anchor left by half the reserved width so the pair is balanced on screen.
 	var shift: float = 0.5 - (reserve * 0.5) / maxf(1.0, vp.x)
 	_modal_panel.anchor_left = shift
@@ -2618,6 +3019,7 @@ func _apply_modal_size() -> void:
 
 func _populate_modal(journey: Dictionary) -> void:
 	_dress_page()
+	_part_tabs.restyle()  # the tabs follow the style of the part shown, like the page's buttons
 	_modal_title.text = journey.get("title", "Unknown")
 	_modal_author.text = _author_and_revision_line(journey)
 
@@ -2644,7 +3046,7 @@ func _populate_modal(journey: Dictionary) -> void:
 
 	_set_modal_desc(str(journey.get("description", "")))
 
-	_set_modal_cover(str(journey.get("cover_path", "")))
+	_show_cover_of(journey)
 
 	# Stats and the round, fork and shop list.
 	_update_node_view(journey)
@@ -2828,6 +3230,17 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 		assisted_lbl.add_theme_font_size_override("font_size", 11)
 		row.add_child(assisted_lbl)
 
+	# Rounds played again after a device dropped: a second go at what the round asked.
+	var restarted: String = ScoreboardService.restarted_mark(int(run.get("restarts", 0)))
+	if restarted != "":
+		var restarted_lbl: Label = Label.new()
+		restarted_lbl.text = restarted
+		restarted_lbl.add_theme_color_override(
+			"font_color", _page_look.quiet_words(UITheme.TEXT_HINT)
+		)
+		restarted_lbl.add_theme_font_size_override("font_size", 11)
+		row.add_child(restarted_lbl)
+
 	var date_lbl: Label = Label.new()
 	date_lbl.text = _format_short_date(str(run.get("date", "")))
 	date_lbl.custom_minimum_size = Vector2(56, 0)
@@ -2951,6 +3364,52 @@ func _update_node_view(journey: Dictionary) -> void:
 		journey.get("forks", []),
 		0
 	)
+	var names_the_endings: bool = not _earlier_endings_are_a_secret(journey)
+	for continued: Dictionary in journey.get("continued_starts", []):
+		_add_continued_start_to_list(_round_list, continued, names_the_endings)
+
+
+# Whether the endings of the journey that `journey` continues are not to be named on its page: the earlier
+# journey keeps its nodes a mystery (mystery preview) and the player has not finished it yet. Not when it
+# isn't installed: there is no telling what it hides.
+func _earlier_endings_are_a_secret(journey: Dictionary) -> bool:
+	var link: Dictionary = journey.get("sequel_link", {})
+	var earlier: Dictionary = JourneySequel.earlier_part(link, _journeys)
+	if earlier.is_empty() or not bool(earlier.get("mystery_preview", false)):
+		return false
+	return JourneySaveService.read_carryover(str(link.get("id", ""))).is_empty()
+
+
+# A sequel's other place to begin (STARTS FROM): a heading naming the earlier journey's endings that lead
+# there (`names_the_endings`; else only that there is one), then what a run continued from them plays,
+# numbered from the top like the journey's own start.
+func _add_continued_start_to_list(
+	list: VBoxContainer, continued: Dictionary, names_the_endings: bool = true
+) -> void:
+	var endings: PackedStringArray = PackedStringArray()
+	for ending: Variant in continued.get("endings", []):
+		if str(ending) != "":
+			endings.append(str(ending).to_upper())
+	var heading: Label = Label.new()
+	if not names_the_endings:
+		heading.text = tr("⏭  CONTINUED FROM AN ENDING")
+	elif endings.is_empty():
+		heading.text = tr("⏭  CONTINUED FROM THE EARLIER JOURNEY")
+	else:
+		heading.text = tr("⏭  CONTINUED FROM: %s") % " / ".join(endings)
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	heading.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+	heading.add_theme_color_override("font_color", _page_look.accent_words(UITheme.MAGENTA))
+	heading.add_theme_font_size_override("font_size", 11)
+	list.add_child(_maybe_blur(heading, str(continued.get("start", ""))))
+	_add_seq_to_list(
+		list,
+		continued.get("rounds", []),
+		continued.get("shops", []),
+		continued.get("storyboards", []),
+		continued.get("forks", []),
+		1
+	)
 
 
 # ── Mystery preview: per-node reveal + frosted blur ──────────────────────────
@@ -3030,6 +3489,19 @@ func _chain_of(rendition: Dictionary) -> Array:
 	return [folder] if folder != "" else []
 
 
+# Shows `journey`'s cover on the page. A part of a series with no cover of its own shows the first
+# part's, muted, so it reads as borrowed rather than as the same picture.
+func _show_cover_of(journey: Dictionary) -> void:
+	var cover_path: String = str(journey.get("cover_path", ""))
+	var borrowed: bool = false
+	var parts: Array = _current_series.get("parts", [])
+	if cover_path == "" and JourneySeries.index_of(_current_series, journey) > 0:
+		cover_path = str((parts[0] as Dictionary).get("cover_path", ""))
+		borrowed = cover_path != ""
+	_set_modal_cover(cover_path)
+	_cover_img.modulate = BORROWED_COVER_TINT if borrowed else Color.WHITE
+
+
 # Sets the detail-modal cover image from a cover_path (blank / unreadable → no cover).
 func _set_modal_cover(cover_path: String) -> void:
 	var img: Image = JourneyData.load_image_smart(cover_path)
@@ -3043,7 +3515,7 @@ func _set_modal_desc(desc: String) -> void:
 
 
 # Under the description, the journey this one continues when it is not installed, in plain words. An
-# installed earlier part and the journey's sequels are parts of its series, shown in the carousel.
+# installed earlier part and the journey's sequels are parts of its series, shown as its tabs.
 func _refresh_earlier_part_note(journey: Dictionary) -> void:
 	if _earlier_part_note != null:
 		_earlier_part_note.queue_free()
@@ -3070,6 +3542,11 @@ func _refresh_edit_lock() -> void:
 	var locked: bool = bool(_current_journey.get("locked", false))
 	_edit_btn.text = "🔒 LOCKED" if locked else _edit_btn_base_text
 	_edit_btn.tooltip_text = "🔒 Locked by its creator — can't be edited" if locked else ""
+	# Unsaved work on this journey is kept as a draft: the button says so, and asks which to open.
+	var draft_id: String = JourneyDraft.id_for_folder(str(_current_journey.get("folder_name", "")))
+	if not locked and not JourneyDraft.read(draft_id).is_empty():
+		_edit_btn.text = tr(_edit_btn_base_text) + tr("  ·  DRAFT")
+		_edit_btn.tooltip_text = tr("This journey has a draft: unsaved work you can go on with.")
 
 
 const OLD_RENDITIONS_NOTICE: String = "OldRenditionsNotice"
@@ -3237,6 +3714,10 @@ func _on_resume_pressed() -> void:
 	# A run that began as a continuation stays one after a checkpoint, for the scoreboard.
 	if bool(save_data.get("continued", false)):
 		GameState.set_meta("_continued_run", true)
+	# So do the rounds it restarted before the save.
+	var restarts_before_the_save: int = int(save_data.get("restarts", 0))
+	if restarts_before_the_save > 0:
+		GameState.set_meta("_restarts_so_far", restarts_before_the_save)
 	# Restore the log of what was played and its round names, so the end screen lists the whole run.
 	# The names are numbered along the log, so a save from before the log was kept restores neither:
 	# its end screen lists the rounds played after the resume, each under its own name.
@@ -3501,7 +3982,7 @@ func _rescan_keeping_the_open_journey() -> void:
 			var at: int = JourneySeries.index_of(series, journey)
 			if at >= 0:
 				_current_series = series
-				_refresh_series_carousel(at)
+				_refresh_series_tabs(at)
 		break
 
 
@@ -3530,7 +4011,7 @@ func _refresh_continue_button() -> void:
 	var earlier: Dictionary = JourneySequel.earlier_part(link, _journeys)
 	_continue_btn = Button.new()
 	_continue_btn.text = (
-		"▶  CONTINUE FROM %s" % str(earlier.get("title", link.get("name", ""))).to_upper()
+		tr("▶  CONTINUE FROM %s") % str(earlier.get("title", link.get("name", ""))).to_upper()
 	)
 	_continue_btn.tooltip_text = "Start this journey with what you finished the earlier one with. Your run is marked CONTINUED on the scoreboard."
 	_style_page_button(_continue_btn, UITheme.CYAN, _page_look.accent)
@@ -3575,7 +4056,16 @@ func _on_continue_pressed() -> void:
 # loads ("_carried_start"). A start, not a resume: the START node is entered as on any fresh run, and
 # the score, items and effects begin clean before the carried ones are added.
 func _start_continued_run() -> void:
-	if not SequelStart.start_continued(_current_journey):
+	# The earlier journey as installed, so a finished run of another revision still finds its ending.
+	var earlier: Dictionary = JourneySequel.earlier_part(
+		_current_journey.get("sequel_link", {}), _journeys
+	)
+	var earlier_graph: Dictionary = {}
+	if not earlier.is_empty():
+		earlier_graph = JourneyScanner.parse_graph(
+			str(earlier.get("folder", "")), str(earlier.get("folder_name", ""))
+		)
+	if not SequelStart.start_continued(_current_journey, earlier_graph):
 		_show_message("Can't Start", "This journey's file could not be read.")
 		return
 	UISound.start_journey()

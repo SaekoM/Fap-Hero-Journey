@@ -150,6 +150,13 @@ var finish_id_provider: Callable = Callable()  # builder hook → the FINISH aft
 # Builder hook → the other nodes a run can begin at (a sequel's STARTS FROM nodes): what they lead to is
 # journey, not an island, on the journey/aftercare divide. Called each layout (editor only).
 var entry_points_provider: Callable = Callable()
+# Builder hook → the nodes that are new or changed since the last save, {node_id: CHANGE_ADDED or
+# CHANGE_CHANGED}, marked on their top edge (the change view). {} while its marks are off. Called each
+# layout (editor only).
+var change_provider: Callable = Callable()
+const CHANGE_ADDED: String = "added"
+const CHANGE_CHANGED: String = "changed"
+var _node_changes: Dictionary = {}  # node_id -> its change mark; pulled per layout
 # Traffic heatmap (audit Monte-Carlo results): {nodes: {id: pct}, edges: {"id:ei": pct}}.
 # Non-empty → editor edges are tinted/thickened by traffic share and nodes get a % chip.
 # Never rendered in map_mode (player map / image export). Set via set_traffic({}) to clear.
@@ -497,6 +504,9 @@ func _layout_graph() -> void:
 		warning_provider.call() if (not map_mode and warning_provider.is_valid()) else {}
 	)
 	t_warnings = Time.get_ticks_usec() - t_warnings
+	_node_changes = (
+		change_provider.call() if (not map_mode and change_provider.is_valid()) else {}
+	)
 	if minigame_provider.is_valid():
 		minigame_lookup = minigame_provider.call()
 	var finish_node_id: String = (
@@ -631,7 +641,7 @@ func _layout_graph() -> void:
 		var n: Dictionary = nodes[id]
 		_current_layout_node_id = id  # read by _make_node to mark the selected node
 		# Author-only badges (never on the player map):
-		# [warning, is_start, is_finish, type_ordinal, is_sequel_start].
+		# [warning, is_start, is_finish, type_ordinal, is_sequel_start, change_mark].
 		var badges: Array = []
 		if not map_mode:
 			badges = [
@@ -640,6 +650,7 @@ func _layout_graph() -> void:
 				finish_node_id != "" and id == finish_node_id,
 				int(ord_map.get(id, 0)),
 				entry_points.has(id),
+				str(_node_changes.get(id, "")),
 			]
 		var is_terminal: bool = JourneyGraph.is_end(_graph_model, id)
 		var overlay: Dictionary = _node_overlay(id, n)
@@ -1130,7 +1141,7 @@ func _frame_size(group: Dictionary) -> Vector2:
 
 # Tree-item shape _make_node expects, built from a graph node (type at top level; a fork's
 # sublabel reads paths.size(), which maps to its out-edge count). `badges` is the layout's author-only
-# [warning, is_start, is_finish, type_ordinal, is_sequel_start], or [] on the player map, which shows
+# [warning, is_start, is_finish, type_ordinal, is_sequel_start, change_mark], or [] on the player map, which shows
 # none of them. Built only when a card is (re)built — whether one is needed is decided from the node's content hash.
 func _graph_display_item(n: Dictionary, badges: Array = []) -> Dictionary:
 	var d: Dictionary = (n.get("data", {}) as Dictionary).duplicate()
@@ -1143,6 +1154,7 @@ func _graph_display_item(n: Dictionary, badges: Array = []) -> Dictionary:
 		d["is_finish"] = badges[2]
 		d["type_ordinal"] = badges[3]
 		d["is_sequel_start"] = badges[4]
+		d["change_mark"] = badges[5]
 	return d
 
 
@@ -1941,6 +1953,13 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 # on the node's top edge (_add_marker_badges), its tip shown on hover.
 func _node_markers(item: Dictionary) -> Array:
 	var markers: Array = []
+	# The change view's mark (the builder's change_provider): on any type of node, and first, so it is
+	# always in the same place.
+	match str(item.get("change_mark", "")):
+		CHANGE_ADDED:
+			markers.append({"glyph": "＋", "tip": "New since the last save."})
+		CHANGE_CHANGED:
+			markers.append({"glyph": "●", "tip": "Changed since the last save."})
 	match str(item.get("type", "round")):
 		"round":
 			if item.get("is_warmup", false):

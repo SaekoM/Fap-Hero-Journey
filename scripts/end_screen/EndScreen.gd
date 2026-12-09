@@ -132,6 +132,11 @@ func _populate() -> void:
 	_journey_lbl.text = (journey.get("title", "Journey") as String).to_upper()
 	if GameState.MiniGameAssisted:
 		_journey_lbl.text += "  ·  ASSISTED"
+	var restarts: int = int(GameState.get_meta("_run_restarts", 0))
+	if GameState.has_meta("_run_restarts"):
+		GameState.remove_meta("_run_restarts")
+	if restarts > 0:
+		_journey_lbl.text += "  ·  " + ScoreboardService.restarted_mark(restarts)
 
 	# Use the actual played rounds from the log (fork paths may differ from
 	# the catalogue's top-level round list).
@@ -668,7 +673,8 @@ func _on_continue_pressed(sequel: Dictionary) -> void:
 
 func _continue_into(sequel: Dictionary) -> void:
 	_stop_taking_presses()
-	if not SequelStart.start_continued(sequel):
+	# The journey just finished is the earlier one, as installed.
+	if not SequelStart.start_continued(sequel, GameState.Journey):
 		# The sequel's file could not be read. Its page in the catalogue is where that is explained.
 		_on_back_pressed()
 		return

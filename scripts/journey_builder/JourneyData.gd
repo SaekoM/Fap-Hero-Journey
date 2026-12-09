@@ -1610,6 +1610,10 @@ const OLDER_BUILDS_FORK_CHOICES: int = 4
 # The floor a journey needs once it places a game added in 0.9.4 (MiniGameLibrary.KINDS_FROM_0_9_4).
 const JOURNEY_MIN_APP_VERSION_0_9_4_GAMES: String = "0.9.4"
 
+# The floor a sequel needs once a continued run can begin somewhere START does not lead to (JourneySequel
+# .begins_beyond_start). An older build starts every run at START, so that part of it could never be played.
+const JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS: String = "0.9.4"
+
 
 # The MinVersion a save should stamp: the highest floor any of the journey's content needs, or "" for
 # the standing one. Each floor is newer than the one before it, so the newest that applies wins.
@@ -1617,8 +1621,11 @@ static func content_min_version(
 	keeps_wide_codecs: bool,
 	places_minigames: bool,
 	needs_newer_build: bool = false,
-	places_0_9_4_games: bool = false
+	places_0_9_4_games: bool = false,
+	begins_beyond_start: bool = false
 ) -> String:
+	if begins_beyond_start:
+		return JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS
 	if places_0_9_4_games:
 		return JOURNEY_MIN_APP_VERSION_0_9_4_GAMES
 	if needs_newer_build:
@@ -3279,6 +3286,26 @@ static func items_given_by_node(node: Dictionary, item_ids: Array) -> Array:
 		if id != "" and item_ids.has(id) and not out.has(id):
 			out.append(id)
 	return out
+
+
+# The name its author gave a node, or "" when they gave none (graph_node_label then calls it "(unnamed)", as it
+# calls every other unnamed node of its type). A loop marker has none.
+static func graph_node_own_name(
+	nodes: Dictionary, node_id: String, minigames: Array = []
+) -> String:
+	if not nodes.has(node_id):
+		return ""
+	var node: Dictionary = nodes[node_id]
+	var data: Dictionary = node.get("data", {})
+	match str(node.get("type", "")):
+		"round", "storyboard", "checkpoint":
+			return str(data.get("name", "")).strip_edges()
+		"shop", "fork":
+			return str(data.get("title", "")).strip_edges()
+		"minigame":
+			var game: Dictionary = MiniGameLibrary.find(minigames, str(data.get("game", "")))
+			return str(game.get("name", "")).strip_edges()
+	return ""
 
 
 # What the builder's panels call a node, such as in a fork choice's LEADS TO. Always something an author can read:

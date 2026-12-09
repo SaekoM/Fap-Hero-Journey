@@ -66,6 +66,9 @@ const DEFAULT_SERIAL_INTERP_FACTOR: float = 1.6
 # such an id (a Buttplug linear) or the sentinel "serial". Serial stays a single T-code device
 # and is NOT part of the per-actuator mapping (Buttplug-only, by design).
 const DEFAULT_STROKE_TARGET: String = ""
+# Whether a round pauses by itself when the stroker disconnects (DEVICE_REMEDIATION_DESIGN.md 3.4). Off,
+# the round plays on and a banner names the device.
+const DEFAULT_PAUSE_ON_STROKER_DROP: bool = true
 const DEFAULT_VIBRATION_ROUTES: Dictionary = {}  # { actuator_id: "vibe1"|"vibe2"|"stroke" }
 const DEFAULT_CONSTRICT_ROUTES: Dictionary = {}  # { actuator_id: true }
 
@@ -212,8 +215,14 @@ func get_resolution_index() -> int:
 	return int(_config.get_value("display", "resolution_index", DEFAULT_RESOLUTION_INDEX))
 
 
+# The Intiface server's address, or the default when none is set. Options saves its address field as it is,
+# so a field left empty is saved empty: read back as "", connecting at launch and reconnecting after a drop
+# had nothing to connect to, while Options' own CONNECT fell back to the default (seen 2026-12-04).
 func get_intiface_address() -> String:
-	return str(_config.get_value("intiface", "address", DEFAULT_INTIFACE_ADDRESS))
+	var address: String = (
+		str(_config.get_value("intiface", "address", DEFAULT_INTIFACE_ADDRESS)).strip_edges()
+	)
+	return address if address != "" else DEFAULT_INTIFACE_ADDRESS
 
 
 func get_intiface_auto_connect() -> bool:
@@ -362,6 +371,12 @@ func set_serial_interp_factor(value: float) -> void:
 # ── Device routing ──
 func get_stroke_target() -> String:
 	return str(_config.get_value("routing", "stroke_target", DEFAULT_STROKE_TARGET))
+
+
+func get_pause_on_stroker_drop() -> bool:
+	return bool(
+		_config.get_value("routing", "pause_on_stroker_drop", DEFAULT_PAUSE_ON_STROKER_DROP)
+	)
 
 
 func get_vibration_routes() -> Dictionary:
@@ -792,6 +807,10 @@ func set_device_profile(profile_id: String) -> void:
 # ── Device routing ──
 func set_stroke_target(value: String) -> void:
 	_config.set_value("routing", "stroke_target", value)
+
+
+func set_pause_on_stroker_drop(value: bool) -> void:
+	_config.set_value("routing", "pause_on_stroker_drop", value)
 
 
 func set_vibration_routes(value: Dictionary) -> void:

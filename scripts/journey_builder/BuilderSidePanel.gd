@@ -1129,7 +1129,10 @@ func _add_starts_from_group(box: VBoxContainer, link: Dictionary) -> void:
 			var shown: Label = Label.new()
 			shown.text = (
 				"%s  →  %s"
-				% [str(row["ending_title"]), _start_choice_label(start_choices, str(row["start"]))]
+				% [
+					JourneySequel.row_label(row),
+					_start_choice_label(start_choices, str(row["start"]))
+				]
 			)
 			shown.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			shown.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
@@ -1153,7 +1156,7 @@ func _add_starts_from_group(box: VBoxContainer, link: Dictionary) -> void:
 			continue
 		var gone_row: HBoxContainer = HBoxContainer.new()
 		var gone: Label = Label.new()
-		gone.text = "%s  (no longer in the earlier journey)" % str(row["ending_title"])
+		gone.text = "%s  (no longer in the earlier journey)" % JourneySequel.row_label(row)
 		gone.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		gone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		gone.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
@@ -1163,7 +1166,9 @@ func _add_starts_from_group(box: VBoxContainer, link: Dictionary) -> void:
 		var remove_btn: Button = UITheme.make_icon_btn("✕", false, UITheme.ERROR_SOFT)
 		remove_btn.tooltip_text = "Remove this row"
 		var gone_ending: String = str(row["ending"])
-		remove_btn.pressed.connect(func() -> void: _set_start_for_ending(gone_ending, "", ""))
+		remove_btn.pressed.connect(
+			func() -> void: _set_start_for_ending(gone_ending, "", false, "")
+		)
 		gone_row.add_child(remove_btn)
 		box.add_child(gone_row)
 	if not endings.is_empty():
@@ -1176,8 +1181,9 @@ func _add_start_row(
 ) -> void:
 	var ending_id: String = str(ending["id"])
 	var ending_title: String = str(ending["title"])
+	var open_choice: bool = bool(ending.get("open_choice", false))
 	var title: Label = Label.new()
-	title.text = ending_title
+	title.text = JourneySequel.ending_label(ending_title, open_choice)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
 	title.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
@@ -1201,17 +1207,20 @@ func _add_start_row(
 	UITheme.style_option_button(picker)
 	picker.item_selected.connect(
 		func(index: int) -> void:
-			_set_start_for_ending(ending_id, ending_title, str(choice_ids[index]))
+			_set_start_for_ending(ending_id, ending_title, open_choice, str(choice_ids[index]))
 	)
 	box.add_child(picker)
 
 
 # Sets where a run continued from `ending` begins ("" = START) and redraws: the canvas, since a node a
 # run begins at is part of the journey for the save checks, and this panel.
-func _set_start_for_ending(ending: String, ending_title: String, start: String) -> void:
+func _set_start_for_ending(
+	ending: String, ending_title: String, open_choice: bool, start: String
+) -> void:
 	_owner._journey_sequel_link = JourneySequel.with_start(
-		_owner._journey_sequel_link, ending, ending_title, start
+		_owner._journey_sequel_link, ending, ending_title, start, open_choice
 	)
+	_owner._forget_the_audit()  # the places a run begins changed: the audit may be of one that is gone
 	_owner._refresh_graph()
 	show_journey_info_panel()
 
@@ -1225,14 +1234,16 @@ func _add_test_as_continued(box: VBoxContainer, endings: Array) -> void:
 		. add_child(
 			_side_field_label(
 				"TEST AS CONTINUED FROM",
-				"The score, coins, flags, items and counters it starts with are the seeds under TEST FROM HERE, on any node."
+				"It starts with the seeds under TEST FROM HERE (on any node), given as a finished run would give them: only the kinds ticked in CARRIES OVER, and only flags, counters and items this journey has."
 			)
 		)
 	)
 	var ending_ids: Array = []
 	var picker: OptionButton = OptionButton.new()
 	for ending: Dictionary in endings:
-		picker.add_item(str(ending["title"]))
+		picker.add_item(
+			JourneySequel.ending_label(str(ending["title"]), bool(ending.get("open_choice", false)))
+		)
 		ending_ids.append(str(ending["id"]))
 	picker.selected = maxi(0, ending_ids.find(_owner._sequel_test_ending))
 	_owner._sequel_test_ending = str(ending_ids[picker.selected])

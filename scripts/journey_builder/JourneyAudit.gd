@@ -119,6 +119,21 @@ static func audit(graph: Dictionary, ctx: Dictionary) -> Dictionary:
 	}
 
 
+# How long a run of `graph` takes on average, in ms: the Monte-Carlo pass alone, with none of the
+# findings an audit also works out. For asking the same graph from another start (a sequel's STARTS FROM
+# node), where only the length is wanted. `ctx` as for audit.
+static func average_duration_ms(graph: Dictionary, ctx: Dictionary) -> int:
+	var rng := RandomNumberGenerator.new()
+	if ctx.has("rng_seed"):
+		rng.seed = int(ctx["rng_seed"])
+	else:
+		rng.randomize()
+	var visits: Dictionary = simulate(
+		_normalize_rounds(graph), ctx, int(ctx.get("mc_runs", DEFAULT_MC_RUNS)), rng
+	)
+	return int(visits.get("avg_duration_ms", 0.0))
+
+
 # Journey-wide summary numbers for the report's stats strip. Route bounds come
 # from the interval walk's end-node exits; averages from the Monte-Carlo pass.
 # Returns {end_coins: {lo,hi,avg}, total_score: {lo,hi,avg}, rounds: {lo,hi,avg},

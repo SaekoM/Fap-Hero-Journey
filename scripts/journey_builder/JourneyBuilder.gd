@@ -52,6 +52,7 @@ const CAUSE_DANGLING_EDGE: String = "dangling_edge"
 const CAUSE_CYCLE: String = "cycle"
 const CAUSE_UNREACHABLE: String = "unreachable"
 const CAUSE_AFTERCARE_IN_JOURNEY: String = "aftercare_in_journey"
+const CAUSE_SEQUEL_START_GONE: String = "sequel_start_gone"
 const CAUSE_LOOP_UNSATISFIABLE: String = "loop_unsatisfiable"
 const CAUSE_LOOP_UNPAIRED: String = "loop_unpaired"
 const CAUSE_SETTING_MISSING: String = "setting_missing"
@@ -85,6 +86,9 @@ const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 @onready var _side_vbox: VBoxContainer = $MainLayout/SidePanel/SideScroll/SideVBox
 
 static var edit_journey: Dictionary = {}
+## The draft to open over the journey being opened (JourneyDraft id), or "" for none. Set by whoever opens
+## the builder, beside edit_journey, and cleared once read. For a draft of a new journey, edit_journey is {}.
+static var draft_to_open: String = ""
 
 const SIDE_PANEL_WIDTH: int = 480
 
@@ -93,6 +97,40 @@ const SIDE_PANEL_WIDTH: int = 480
 # What _dirty_signature() returned when this journey was last loaded or saved. Anything else means
 # there is work on screen that is not on disk. Empty until the first baseline is taken.
 var _saved_signature: String = ""
+# The working state that signature is of (BuilderWorkingState): the journey as it is on disk, or the empty
+# builder for a journey never saved. What the change view compares the work on screen against.
+var _saved_state: Dictionary = {}
+
+# ── The change view (JourneyChanges; DRAFTS_DESIGN.md section 4) ──
+var _changes_btn: Button = null  # "CHANGES · 3", in the top bar
+# Whether nodes that are new or changed since the last save are marked on the map.
+var _change_marks_on: bool = false
+# Each saved node's content hash (GraphView.node_content_hash), so the marks can tell an untouched node on
+# every redraw without comparing it in full.
+var _saved_node_hashes: Dictionary = {}
+
+# ── This journey's draft (JourneyDraft; DRAFTS_DESIGN.md section 3) ──
+# Autosave looks for work to keep this often; a look that comes at a bad moment (a drag in progress, a
+# save running) comes back sooner.
+const AUTOSAVE_EVERY_SECS: float = 60.0
+const AUTOSAVE_RETRY_SECS: float = 5.0
+# The id of this journey's one draft: from the journey for a saved one, minted when a new journey's work is
+# first kept ("" until then).
+var _draft_id: String = ""
+# The signature of the work the draft on disk holds, "" when there is no draft.
+var _draft_written_signature: String = ""
+# When a backup of the draft was last taken (unix time); -1 before the first draft of this session.
+var _draft_last_backup_at: int = -1
+var _autosave_timer: Timer = null
+# Set once the author has thrown their changes away and the builder is on its way out: nothing more is
+# kept, or the fade to the next screen could write the discarded work back as a draft.
+var _draft_keeping_is_over: bool = false
+var _save_draft_btn: Button = null
+var _draft_note: Label = null  # "Draft 14:02", beside the SAVE DRAFT button
+# For a draft opened with no journey loaded although it is work on a saved one (that journey is no longer
+# installed): the journey it names, {journey_id, folder_name, folder, stamp}. Written back with the draft,
+# so that it is still that journey's draft if the journey is installed again. {} otherwise.
+var _draft_of_a_missing_journey: Dictionary = {}
 var _journey_name: String = ""
 # The journey's stable id (JourneyData.stamp_journey_identity). Empty for a new journey - minted
 # on first save. Loaded from disk when editing, so a re-save or rename never re-mints it.
@@ -297,6 +335,8 @@ func _ready() -> void:
 	_apply_layout()
 	_apply_theme()
 	_setup_toolbar_buttons()
+	_setup_changes_button()
+	_setup_draft_controls()  # last, so SAVE DRAFT sits right beside SAVE JOURNEY
 	_connect_signals()
 	_setup_graph_view()
 	if not edit_journey.is_empty():
@@ -305,6 +345,11 @@ func _ready() -> void:
 		_name_when_opened = _journey_name.strip_edges()
 		edit_journey = {}
 	_side_renderer.show_journey_info_panel()
+	if _saved_signature == "":
+		# A journey never saved: the empty builder is what its work is measured against, so BACK asks
+		# about that work as it does for any other journey. (_load_graph takes a loaded journey's.)
+		_mark_clean()
+	_begin_draft_keeping()
 	# Check for leftover staging folders from interrupted saves (crash, force-
 	# kill, power loss). They take disk space and the user has no way to know
 	# they exist otherwise — the dot prefix hides them from the catalogue.
@@ -341,6 +386,7 @@ func _setup_graph_view() -> void:
 	_graph.minigame_provider = _minigame_lookup  # mini-game nodes show their game's name
 	_graph.finish_id_provider = func() -> String: return _journey_finish_node  # badges the default aftercare
 	_graph.entry_points_provider = _sequel_start_nodes  # a sequel's STARTS FROM nodes begin journey too
+	_graph.change_provider = _change_marks  # ＋ / ● on nodes new or changed since the last save
 	# Drag-to-reposition a backdrop layer writes its new offset back so the placement persists.
 	_graph.backdrop_moved.connect(
 		func(idx: int, off: Vector2) -> void:
@@ -1181,6 +1227,9 @@ func _on_arrange_pressed() -> void:
 # The last audit result, reused by the side panel's ⚖ ON ARRIVAL block.
 # Cleared on every structural mutation (_push_undo) — {} means "stale/none".
 var _audit_result: Dictionary = {}
+# Where the audited run begins: "" for START, or one of a sequel's STARTS FROM nodes, picked in the audit
+# report. The report, the heatmap and ⚖ ON ARRIVAL all describe a run from there.
+var _audit_start: String = ""
 var _traffic_btn: Button = null  # 🔥 heatmap toggle; forced off when the cache invalidates
 var _state_btn: Button = null  # ± STATE overlay toggle; never on together with traffic
 var _state_pick: OptionButton = null  # which counter or flag the overlay shows ("" = all)
@@ -1228,6 +1277,78 @@ func _audit_item_entry(data: Dictionary) -> Dictionary:
 # round scores/lengths are computed here (file I/O stays out of the pure core):
 # each round's funscript is parsed once.
 func _run_audit() -> Dictionary:
+	_audit_result = JourneyAudit.audit(_audited_graph(), _audit_context())
+	return _audit_result
+
+
+# The graph the audit walks: the journey from START, or from the STARTS FROM node picked in the report
+# (_audit_start). A pick whose node is no longer a place a continued run begins falls back to START.
+func _audited_graph() -> Dictionary:
+	if not _sequel_start_nodes().has(_audit_start):
+		_audit_start = ""
+	if _audit_start == "":
+		return _graph_model
+	var from_there: Dictionary = _graph_model.duplicate()  # shallow: the same nodes, another start
+	from_there["start"] = _audit_start
+	return from_there
+
+
+# Audits again from another place a run begins ("" = START) and shows that report in place of `showing`.
+# The heatmap is of the run audited before, so it goes off, as it does when the graph changes.
+func _audit_from(start: String, showing: Control) -> void:
+	_audit_start = start
+	if _traffic_btn and _traffic_btn.button_pressed:
+		_traffic_btn.set_pressed_no_signal(false)
+		if _graph:
+			_graph.set_traffic({})
+	showing.queue_free()
+	_show_audit_modal(_run_audit())
+
+
+# The audit report's picker of where the audited run begins: START, or a STARTS FROM node. Only a sequel
+# with such a node has a choice to make; null for every other journey.
+func _audit_start_picker(report: Control) -> Control:
+	var starts: Array = _sequel_start_nodes()
+	if starts.is_empty():
+		return null
+	var row: HBoxContainer = HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	var label: Label = Label.new()
+	label.text = "A RUN THAT BEGINS AT"
+	UITheme.style_label(label, UITheme.DARK_TEXT, 11, false)
+	row.add_child(label)
+	var picker: OptionButton = OptionButton.new()
+	var start_ids: Array = [""]
+	picker.add_item("START")
+	for start: String in starts:
+		start_ids.append(start)
+		picker.add_item(
+			(
+				"⏭ %s"
+				% JourneyData.graph_node_label(
+					_graph_model.get("nodes", {}), start, _journey_minigames
+				)
+			)
+		)
+	picker.selected = maxi(0, start_ids.find(_audit_start))
+	picker.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"START is where ▶ PLAY begins. A ⏭ node is where a run continued from the earlier journey begins (STARTS FROM). The findings, the heatmap and ON ARRIVAL are for the one picked."
+		)
+	)
+	UITheme.style_option_button(picker)
+	picker.item_selected.connect(
+		func(index: int) -> void: _audit_from(str(start_ids[index]), report)
+	)
+	row.add_child(picker)
+	return row
+
+
+# What JourneyAudit needs besides the graph: the journey's items, counters and flags, and each round's
+# baseline score and length, read from its funscript here so file I/O stays out of the pure core.
+func _audit_context() -> Dictionary:
 	var items: Dictionary = _audit_item_table()
 
 	var round_scores: Dictionary = {}
@@ -1261,26 +1382,40 @@ func _run_audit() -> Dictionary:
 			if not actions.is_empty():
 				round_lengths[nid] = int((actions[-1] as Vector2).x)
 
-	_audit_result = (
-		JourneyAudit
-		. audit(
-			_graph_model,
-			{
-				"items": items,
-				"counters": _journey_counters,
-				"flags": _journey_flags,
-				"round_scores": round_scores,
-				"round_lengths": round_lengths,
-				"round_score_bounds": round_score_bounds,
-				"round_length_bounds": round_length_bounds,
-				"journey_axes": _journey_axes(),
-				"tags": _journey_tags,
-				"minigames": _journey_minigames,
-				"characters": _journey_characters,
-			}
-		)
-	)
-	return _audit_result
+	return {
+		"items": items,
+		"counters": _journey_counters,
+		"flags": _journey_flags,
+		"round_scores": round_scores,
+		"round_lengths": round_lengths,
+		"round_score_bounds": round_score_bounds,
+		"round_length_bounds": round_length_bounds,
+		"journey_axes": _journey_axes(),
+		"tags": _journey_tags,
+		"minigames": _journey_minigames,
+		"characters": _journey_characters,
+	}
+
+
+# How long a run is expected to take, for the journey's card and page: the audit's average for a run from
+# START, or from any node a continued run begins at (a sequel's STARTS FROM), whichever is longest, to match
+# the ROUNDS shown beside it (JourneyScanner._most_rounds_in_a_run). 0 for a graph that can't be audited.
+func _estimated_duration_ms() -> int:
+	var context: Dictionary = _audit_context()
+	var from_start: Dictionary = JourneyAudit.audit(_graph_model, context)
+	if _audit_start == "":
+		_audit_result = from_start  # the same audit the report would run: kept for it
+	var longest: int = _average_duration_ms(from_start)
+	for start: String in _sequel_start_nodes():
+		var from_there: Dictionary = _graph_model.duplicate()  # shallow: the same nodes, another start
+		from_there["start"] = start
+		longest = maxi(longest, JourneyAudit.average_duration_ms(from_there, context))
+	return longest
+
+
+func _average_duration_ms(audit: Dictionary) -> int:
+	var duration: Dictionary = (audit.get("stats", {}) as Dictionary).get("duration_ms", {})
+	return int(duration.get("avg", 0))
 
 
 # Every secondary axis the journey carries a script for, in surge-to-pitch order: its rounds and pool
@@ -1452,6 +1587,10 @@ func _show_audit_modal(result: Dictionary) -> void:
 
 	var findings: Array = result.get("findings", [])
 	var runs: int = int((result.get("visits", {}) as Dictionary).get("runs", 0))
+
+	var start_picker: Control = _audit_start_picker(modal)
+	if start_picker != null:
+		vbox.add_child(start_picker)
 
 	var columns: HBoxContainer = HBoxContainer.new()
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2921,9 +3060,12 @@ func _input(event: InputEvent) -> void:
 	if k.ctrl_pressed:
 		match k.keycode:
 			KEY_S:
-				# Save is global — fires even from inside a text field.
+				# Save is global — fires even from inside a text field. With Shift it keeps a draft.
 				if not _save_btn.disabled:
-					_on_save_pressed()
+					if k.shift_pressed:
+						_on_save_draft_pressed()
+					else:
+						_on_save_pressed()
 				get_viewport().set_input_as_handled()
 			KEY_1, KEY_2, KEY_3, KEY_4:
 				# Quick-create a node by type, placed near the current selection. Stand down inside a
@@ -3039,6 +3181,8 @@ func _apply_animated_background_setting() -> void:
 
 func _on_back_pressed() -> void:
 	if not _has_unsaved_changes():
+		# Work undone back to the saved journey within the last minute: its draft goes too.
+		_keep_draft_if_changed()
 		_leave_builder()
 		return
 	_show_unsaved_prompt()
@@ -3081,28 +3225,45 @@ func _leave_builder() -> void:
 	Transition.change_scene("res://scenes/main/Main.tscn")
 
 
-# Three ways out rather than two. An author who reached for BACK with an hour of work on screen should
-# not have to choose between losing it and cancelling to go and find the save button — so saving is one
-# of the answers, not a thing you must go back and do first.
+const UNSAVED_PROMPT_ROW_HEIGHT: int = 26  # about one row of the change list
+
+
+# Four ways out. An author who reached for BACK with an hour of work on screen should not have to choose
+# between losing it and cancelling to go and find a save button: keeping it as a draft is the answer the
+# prompt leads with, saving is another, and throwing it away is one they have to ask for twice.
 #
 # Not the shared _show_builder_confirm: that one is Cancel + a single action, and widening it would put
-# a third button on every other confirmation in this file.
+# more buttons on every other confirmation in this file.
 func _show_unsaved_prompt() -> void:
+	# What the changes are, so that SAVE & LEAVE does not have to ask about them again.
+	var changes: Dictionary = _changes_now()
+	_show_change_count(int(changes["count"]))
+	# As tall as the list needs (its rows, and up to four headings), within the window.
+	var viewport_size: Vector2 = get_viewport_rect().size
+	var list_height: int = (int(changes["count"]) + 4) * UNSAVED_PROMPT_ROW_HEIGHT
+	var prompt_size: Vector2i = Vector2i(
+		mini(880, int(viewport_size.x * 0.94)),
+		clampi(300 + list_height, 300, mini(640, int(viewport_size.y * 0.88)))
+	)
 	var parts: Dictionary = UITheme.build_centered_modal(
-		"UNSAVED CHANGES", UITheme.AMBER, Vector2i(620, 300)
+		"UNSAVED CHANGES", UITheme.AMBER, prompt_size
 	)
 	var modal: Control = parts["modal"]
 	var vbox: VBoxContainer = parts["vbox"]
 
 	var lbl: Label = Label.new()
-	lbl.text = (
-		tr("This journey has changes that aren't on disk yet. %s now discards them.")
-		% tr("Leaving")
+	lbl.text = tr(
+		"This journey has changes that aren't saved yet. Keep them as a draft to go on with later, or save the journey now."
 	)
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, false)
 	vbox.add_child(lbl)
+
+	vbox.add_child(_changes_list(changes, _go_to_node_from.bind(modal)))
+	var scores_line: Label = _line_about_scores("SAVE & LEAVE")
+	if scores_line != null:
+		vbox.add_child(scores_line)
 
 	var row: HBoxContainer = HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3111,36 +3272,533 @@ func _show_unsaved_prompt() -> void:
 
 	var cancel_btn: Button = Button.new()
 	cancel_btn.text = "CANCEL"
-	cancel_btn.custom_minimum_size = Vector2(150, 0)
+	cancel_btn.custom_minimum_size = Vector2(120, 0)
 	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
 	cancel_btn.pressed.connect(func() -> void: modal.queue_free())
 	row.add_child(cancel_btn)
 
 	var discard_btn: Button = Button.new()
-	discard_btn.text = tr("DISCARD & ") + tr("LEAVE")
+	discard_btn.text = "DISCARD CHANGES"
 	discard_btn.custom_minimum_size = Vector2(190, 0)
 	UITheme.style_button(discard_btn, UITheme.DANGER)
 	discard_btn.pressed.connect(
 		func() -> void:
 			modal.queue_free()
-			_leave_builder()
+			_confirm_discarding_changes()
 	)
 	row.add_child(discard_btn)
 
 	var save_btn: Button = Button.new()
-	save_btn.text = tr("SAVE & ") + tr("LEAVE")
-	save_btn.custom_minimum_size = Vector2(190, 0)
-	UITheme.style_button(save_btn, UITheme.CYAN)
+	save_btn.text = "SAVE & LEAVE"
+	save_btn.custom_minimum_size = Vector2(170, 0)
+	UITheme.style_button(save_btn, UITheme.PURPLE_MID)
 	# A save that succeeds goes on to the catalogue; one that fails shows its own error and leaves the
 	# author in the builder with their work, which is the right outcome either way.
 	save_btn.pressed.connect(
 		func() -> void:
 			modal.queue_free()
-			_on_save_pressed()
+			_save_now()
 	)
 	row.add_child(save_btn)
 
+	var keep_btn: Button = Button.new()
+	keep_btn.text = "KEEP DRAFT & LEAVE"
+	keep_btn.custom_minimum_size = Vector2(210, 0)
+	UITheme.style_button(keep_btn, UITheme.CYAN)
+	# A draft that can't be written (a full disk) keeps the author here, with the reason in the status
+	# line, rather than leaving with the work gone.
+	keep_btn.pressed.connect(
+		func() -> void:
+			modal.queue_free()
+			if _keep_draft_if_changed():
+				_leave_builder()
+	)
+	row.add_child(keep_btn)
+
 	add_child(modal)
+	keep_btn.grab_focus()  # the answer Enter gives
+
+
+# DISCARD CHANGES, asked a second time: the work and every earlier draft of it go for good.
+func _confirm_discarding_changes() -> void:
+	_show_builder_confirm(
+		"DISCARD CHANGES?",
+		"Your changes since the last save are thrown away, with the draft and its backups. This can't be undone.",
+		"DISCARD & LEAVE",
+		func() -> void:
+			_draft_keeping_is_over = true
+			_autosave_timer.stop()
+			if _draft_id != "":
+				JourneyDraft.delete(_draft_id)
+			_draft_written_signature = ""
+			_leave_builder()
+	)
+
+
+# ---------------------------------------------------------------------------
+# Drafts
+# ---------------------------------------------------------------------------
+# A draft is this journey's working state kept in a file of its own (JourneyDraft): written by SAVE DRAFT
+# and by autosave, opened in place of the saved journey, and removed once a real save succeeds.
+
+
+# SAVE DRAFT and its note, in the top bar before SAVE JOURNEY.
+func _setup_draft_controls() -> void:
+	_draft_note = Label.new()
+	UITheme.style_label(_draft_note, UITheme.DARK_TEXT, 10, false)
+	_draft_note.visible = false
+	_top_bar.add_child(_draft_note)
+	_top_bar.move_child(_draft_note, _save_btn.get_index())
+
+	_save_draft_btn = Button.new()
+	_save_draft_btn.text = "SAVE DRAFT"
+	_save_draft_btn.focus_mode = Control.FOCUS_NONE
+	_save_draft_btn.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Keep your work as a draft and stay in the builder (Ctrl+Shift+S). A draft needs no finished journey: nothing is checked, copied or converted, and the saved journey and its scores are untouched. The builder also keeps one by itself every minute."
+		)
+	)
+	UITheme.style_button(_save_draft_btn, UITheme.PURPLE_MID)
+	_save_draft_btn.pressed.connect(_on_save_draft_pressed)
+	_top_bar.add_child(_save_draft_btn)
+	_top_bar.move_child(_save_draft_btn, _save_btn.get_index())
+
+
+# Called once the journey is open: works out which draft is this journey's, opens the one asked for
+# (draft_to_open), and starts autosave.
+func _begin_draft_keeping() -> void:
+	_draft_id = _draft_id_of_this_journey()
+	var asked_for: String = draft_to_open
+	draft_to_open = ""
+	if asked_for != "":
+		_open_draft(asked_for)
+	elif JourneyDraft.has_draft(_draft_id):
+		# The saved journey was opened although it has a draft. The draft is not written over by the
+		# first autosave: it steps back among its backups, where it can be restored.
+		JourneyDraft.set_aside(_draft_id)
+	_autosave_timer = Timer.new()
+	_autosave_timer.one_shot = true
+	_autosave_timer.timeout.connect(_on_autosave_tick)
+	add_child(_autosave_timer)
+	_autosave_timer.start(AUTOSAVE_EVERY_SECS)
+
+
+# The id of the one draft a saved journey has; "" for a journey not yet saved, whose draft gets an id when
+# it is first written.
+func _draft_id_of_this_journey() -> String:
+	if _original_journey_folder == "":
+		return ""
+	return JourneyDraft.id_for_folder(_original_journey_folder.get_file())
+
+
+# Which saved journey this journey's draft is work on (JourneyDraft.record_of's `base`); {} for a journey
+# not yet saved.
+func _draft_base() -> Dictionary:
+	if _original_journey_folder == "":
+		return _draft_of_a_missing_journey
+	return {
+		"journey_id": _journey_id,
+		"folder_name": _original_journey_folder.get_file(),
+		"folder": _original_journey_folder,
+		"stamp": JourneyDraft.stamp_of(_original_journey_folder.path_join("journey.json")),
+	}
+
+
+# Puts the draft `draft_id` on screen, over the saved journey already loaded (or the empty builder). The
+# saved journey stays the baseline, so everything the draft changed still reads as unsaved.
+func _open_draft(draft_id: String) -> void:
+	var record: Dictionary = JourneyDraft.read(draft_id)
+	var cant_open: String = ""
+	if record.is_empty():
+		cant_open = "That draft could not be read. The saved journey is open instead."
+	elif JourneyDraft.is_from_a_newer_app(record):
+		cant_open = "That draft was written by a newer FHJ, and this one can't open it."
+	if cant_open != "":
+		# This journey's own draft would be written over by the first autosave: it steps back among its
+		# backups instead. (A new journey's is another draft's file, and is left alone.)
+		if draft_id == _draft_id:
+			JourneyDraft.set_aside(draft_id)
+		_show_status(cant_open, true)
+		return
+	var id_of_the_saved_journey: String = _journey_id
+	_apply_working_state(JourneyDraft.state_of(record, _original_journey_folder))
+	# The draft carries the id the journey had when it was written. Over a saved journey, the journey's own
+	# id stands: one replaced by hand under its draft must not read as changed for ever, with nothing listed.
+	if _original_journey_folder != "":
+		_journey_id = id_of_the_saved_journey
+	_draft_id = draft_id
+	if _original_journey_folder == "" and not JourneyDraft.is_of_a_new_journey(record):
+		var named: Dictionary = record["Base"]
+		_draft_of_a_missing_journey = {
+			"journey_id": str(named.get("JourneyId", "")),
+			"folder_name": str(named.get("FolderName", "")),
+			"folder": "",  # nowhere now: its paths into that journey stay relative
+			"stamp": str(named.get("Stamp", "")),
+		}
+	_draft_written_signature = _dirty_signature()
+	_draft_last_backup_at = JourneyDraft.last_backup_time(record)
+	_show_draft_note(int(record.get("SavedAt", 0)))
+	_show_change_count(int(_changes_now()["count"]))
+	_show_status(
+		"Draft from %s opened." % JourneyDraft.when_text(int(record.get("SavedAt", 0))), false
+	)
+
+
+# Replaces everything the author can change with `state` (BuilderWorkingState), and redraws. What only
+# describes the screen goes with it: the undo history, the audit and the caches are of the work that was
+# there before.
+func _apply_working_state(state: Dictionary) -> void:
+	BuilderWorkingState.apply_fields(self, state.get("fields", {}))
+	_backdrop_tex_cache.clear()
+	_map_backdrops = _dup_backdrops(state.get("map_backdrops", []))
+	_push_backdrops()
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_forget_the_audit()
+	_drop_badge_caches()
+	# The earlier journey may be another one now: its candidates and endings are read again when asked for.
+	_sequel_candidates_read = false
+	_sequel_endings_folder = ""
+	_restore_graph_snapshot(state.get("graph", {}))
+	_normalize_nodes_for_editor(_graph_model.get("nodes", {}))
+	_cover_path = str(state.get("cover", ""))
+	_cover_texture = null  # a cover that can't be read shows none, not the one that was there
+	_update_cover_preview()  # also redraws the journey's info panel, for the fields put back above
+
+
+func _on_save_draft_pressed() -> void:
+	if _save_btn.disabled:
+		return  # a save is running: it kept the draft as it began, and removes it when it succeeds
+	_commit_focused_field()
+	var state: Dictionary = _capture_working_state()
+	var signature: String = BuilderWorkingState.signature_of(state)
+	match JourneyDraft.next_step(signature, _saved_signature, _draft_written_signature):
+		JourneyDraft.STEP_WRITE:
+			if _write_draft(state, signature, true):
+				_show_status("Draft saved.", false)
+		JourneyDraft.STEP_REMOVE:
+			_set_the_draft_aside()
+			_show_status("Nothing to keep: this is the journey as saved.", false)
+		_:
+			if _draft_written_signature == "":
+				_show_status("Nothing to keep: no changes since the last save.", false)
+			else:
+				_show_status("The draft is up to date.", false)
+
+
+# Keeps the work on screen as the draft when the draft does not hold it yet (autosave, leaving, closing the
+# window, before a save). False only when a draft had to be written and could not be.
+func _keep_draft_if_changed() -> bool:
+	if _draft_keeping_is_over:
+		return true
+	var state: Dictionary = _capture_working_state()
+	var signature: String = BuilderWorkingState.signature_of(state)
+	_count_changes_of(state, signature)
+	match JourneyDraft.next_step(signature, _saved_signature, _draft_written_signature):
+		JourneyDraft.STEP_WRITE:
+			return _write_draft(state, signature, false)
+		JourneyDraft.STEP_REMOVE:
+			_set_the_draft_aside()
+	return true
+
+
+# Writes `state` as this journey's draft. The draft it replaces is kept as a backup first when
+# `keep_a_backup` says so (SAVE DRAFT), or when the last backup is old enough (autosave).
+func _write_draft(state: Dictionary, signature: String, keep_a_backup: bool) -> bool:
+	if _draft_id == "":
+		_draft_id = JourneyDraft.new_id()
+	var now: int = int(Time.get_unix_time_from_system())
+	if JourneyDraft.has_draft(_draft_id):
+		if keep_a_backup or JourneyDraft.is_backup_due(_draft_last_backup_at, now):
+			JourneyDraft.take_backup(_draft_id)
+			_draft_last_backup_at = now
+	elif _draft_last_backup_at < 0:
+		_draft_last_backup_at = now  # a first draft has nothing older to keep
+	var record: Dictionary = JourneyDraft.record_of(
+		_draft_id, state, _draft_base(), now, _draft_last_backup_at
+	)
+	var written: Error = JourneyDraft.write(record)
+	if written != OK:
+		_show_status("The draft could not be written (%s)." % error_string(written), true)
+		return false
+	_draft_written_signature = signature
+	_show_draft_note(now)
+	return true
+
+
+# The work is back to exactly the saved journey, so there is nothing to have a draft of. A saved journey's
+# draft steps back among its backups, in case that was a mistake; a new journey's, which nothing could ever
+# reach again, is deleted.
+func _set_the_draft_aside() -> void:
+	if _draft_id != "":
+		if _original_journey_folder == "":
+			JourneyDraft.delete(_draft_id)
+		else:
+			JourneyDraft.set_aside(_draft_id)
+	_draft_written_signature = ""
+	_show_draft_note(0)
+
+
+# A real save is on disk: the draft was work towards it, and its backups are of a journey that has moved on.
+# The journey may have just got its id and its folder, so its draft's id is worked out again.
+func _remove_draft_after_a_save() -> void:
+	if _draft_id != "":
+		JourneyDraft.delete(_draft_id)
+	_draft_written_signature = ""
+	_draft_last_backup_at = -1
+	_draft_of_a_missing_journey = {}  # it is a saved journey of its own now
+	_show_draft_note(0)
+	# Called before the save's own note of where the journey now is: the folder it was just saved to.
+	_draft_id = JourneyDraft.id_for_folder(_save_folder_name())
+
+
+# "Draft 14:02" beside SAVE DRAFT, or nothing (`saved_at` 0) when there is no draft.
+func _show_draft_note(saved_at: int) -> void:
+	if _draft_note == null:
+		return
+	_draft_note.visible = saved_at > 0
+	if saved_at > 0:
+		_draft_note.text = "Draft %s" % JourneyDraft.when_text(saved_at).substr(11)
+
+
+# ---------------------------------------------------------------------------
+# The change view
+# ---------------------------------------------------------------------------
+# What differs between the work on screen and the journey as last saved (JourneyChanges): a count on the
+# CHANGES button, the list it opens, and marks on the nodes that are new or changed.
+
+
+func _setup_changes_button() -> void:
+	_changes_btn = Button.new()
+	_changes_btn.text = "CHANGES"
+	_changes_btn.focus_mode = Control.FOCUS_NONE
+	_changes_btn.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"What you have changed since the last save: nodes added, changed and removed, and the journey's own settings. The number is as of the last autosave; opening the list counts again."
+		)
+	)
+	UITheme.style_button(_changes_btn, UITheme.PURPLE_MID)
+	_changes_btn.pressed.connect(_on_changes_pressed)
+	_top_bar.add_child(_changes_btn)
+	_top_bar.move_child(_changes_btn, _save_btn.get_index())
+
+
+# Everything that differs between the journey as saved and the work on screen, counted now.
+func _changes_now() -> Dictionary:
+	return JourneyChanges.between(_saved_state, _capture_working_state())
+
+
+# The button's count, from a state already captured (autosave has one in hand): nothing to compare when
+# the work is exactly the saved journey.
+func _count_changes_of(state: Dictionary, signature: String) -> void:
+	if signature == _saved_signature:
+		_show_change_count(0)
+	else:
+		_show_change_count(int(JourneyChanges.between(_saved_state, state)["count"]))
+
+
+func _show_change_count(count: int) -> void:
+	if _changes_btn != null:
+		_changes_btn.text = "CHANGES" if count <= 0 else "CHANGES · %d" % count
+
+
+func _on_changes_pressed() -> void:
+	_commit_focused_field()
+	var changes: Dictionary = _changes_now()
+	_show_change_count(int(changes["count"]))
+	_show_changes_modal(changes)
+
+
+func _show_changes_modal(changes: Dictionary) -> void:
+	var viewport_size: Vector2 = get_viewport_rect().size
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"CHANGES SINCE THE LAST SAVE",
+		UITheme.PURPLE_BRIGHT,
+		Vector2i(mini(820, int(viewport_size.x * 0.9)), mini(760, int(viewport_size.y * 0.88)))
+	)
+	var modal: Control = parts["modal"]
+	var vbox: VBoxContainer = parts["vbox"]
+
+	if _original_journey_folder == "":
+		var never_saved: Label = Label.new()
+		never_saved.text = "This journey has not been saved yet, so everything in it is new."
+		UITheme.style_label(never_saved, UITheme.DARK_TEXT, 11, false)
+		vbox.add_child(never_saved)
+
+	# Clicking a node's row closes the list and goes to the node on the map.
+	vbox.add_child(_changes_list(changes, _go_to_node_from.bind(modal)))
+
+	var marks: CheckButton = CheckButton.new()
+	marks.text = "MARK THEM ON THE MAP"
+	marks.tooltip_text = UITheme.wrap_tip(
+		"Put ＋ on each new node and ● on each changed one, until you turn this off or save."
+	)
+	marks.button_pressed = _change_marks_on
+	marks.toggled.connect(_set_change_marks)
+	vbox.add_child(marks)
+
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var close_btn: Button = Button.new()
+	close_btn.text = "CLOSE"
+	close_btn.custom_minimum_size = Vector2(120, 0)
+	UITheme.style_button(close_btn, UITheme.PURPLE_MID)
+	close_btn.pressed.connect(modal.queue_free)
+	button_row.add_child(close_btn)
+	vbox.add_child(button_row)
+
+	add_child(modal)
+
+
+# The list of `changes` (JourneyChanges.between): ADDED, CHANGED, REMOVED and JOURNEY, each row a node's
+# name and what changed in it. `go_to_node` is called with a node's id when its row is clicked; a removed
+# node has nowhere to go. Shared by the CHANGES list and the lists shown before a save and on leaving.
+func _changes_list(changes: Dictionary, go_to_node: Callable) -> Control:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var gutter: MarginContainer = MarginContainer.new()
+	gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gutter.add_theme_constant_override("margin_right", 16)
+	scroll.add_child(gutter)
+	var list: VBoxContainer = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 4)
+	gutter.add_child(list)
+
+	if JourneyChanges.is_none(changes):
+		var nothing: Label = Label.new()
+		nothing.text = "No changes since the last save."
+		UITheme.style_label(nothing, UITheme.OK, 13, false)
+		list.add_child(nothing)
+		return scroll
+
+	var added: Array = changes["added"]
+	if not added.is_empty():
+		list.add_child(_changes_heading("ADDED", added.size(), UITheme.OK))
+		for row: Dictionary in added:
+			list.add_child(
+				_change_row("＋  %s" % str(row["label"]), go_to_node.bind(str(row["id"])))
+			)
+	var changed: Array = changes["changed"]
+	if not changed.is_empty():
+		list.add_child(_changes_heading("CHANGED", changed.size(), UITheme.AMBER))
+		for row: Dictionary in changed:
+			var what: String = ", ".join(PackedStringArray(row["what"] as Array))
+			list.add_child(
+				_change_row(
+					"●  %s  —  %s" % [str(row["label"]), what], go_to_node.bind(str(row["id"]))
+				)
+			)
+	var removed: Array = changes["removed"]
+	if not removed.is_empty():
+		list.add_child(_changes_heading("REMOVED", removed.size(), UITheme.ERROR_SOFT))
+		for row: Dictionary in removed:
+			list.add_child(_change_row("✕  %s" % str(row["label"])))
+	var journey_rows: Array = changes["journey"]
+	var moved: int = int(changes["moved"])
+	if not journey_rows.is_empty() or moved > 0:
+		var row_count: int = journey_rows.size() + (1 if moved > 0 else 0)
+		list.add_child(_changes_heading("JOURNEY", row_count, UITheme.CYAN))
+		for row: Dictionary in journey_rows:
+			var detail: String = str(row["detail"])
+			list.add_child(
+				_change_row(
+					str(row["group"]) if detail == "" else "%s  —  %s" % [str(row["group"]), detail]
+				)
+			)
+		if moved > 0:
+			list.add_child(
+				_change_row(
+					"1 node moved on the map" if moved == 1 else "%d nodes moved on the map" % moved
+				)
+			)
+	return scroll
+
+
+func _changes_heading(title: String, row_count: int, colour: Color) -> Label:
+	var heading: Label = Label.new()
+	heading.text = "%s  ·  %d" % [title, row_count]
+	UITheme.style_label(heading, colour, 11, true)
+	return heading
+
+
+# One row of the change list. With `on_press` it is a row that can be clicked (a node to go to); without,
+# plain words.
+func _change_row(text: String, on_press: Callable = Callable()) -> Control:
+	if not on_press.is_valid():
+		var words: Label = Label.new()
+		words.text = text
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		words.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+		UITheme.style_label(words, UITheme.WHITE_SOFT, 13, false)
+		return words
+	var row: Button = Button.new()
+	row.text = text
+	row.flat = true
+	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	row.clip_text = true  # a long row is cut, and its tooltip has it whole
+	row.tooltip_text = text
+	row.focus_mode = Control.FOCUS_NONE
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	row.add_theme_color_override("font_hover_color", UITheme.CYAN)
+	row.add_theme_font_size_override("font_size", 13)
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	row.pressed.connect(on_press)
+	return row
+
+
+func _set_change_marks(on: bool) -> void:
+	_change_marks_on = on
+	_refresh_graph()
+
+
+# The canvas's change_provider: which nodes are new or changed since the last save, while the marks are on.
+# Called on every redraw, so an untouched node is told by its hash alone (the canvas has this redraw's in
+# hand); only one whose hash differs is compared in full, since a hash also changes with the order of a
+# node's keys, which is no change to it.
+func _change_marks() -> Dictionary:
+	var marks: Dictionary = {}
+	if not _change_marks_on:
+		return marks
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var saved_nodes: Dictionary = (_saved_state.get("graph", {}) as Dictionary).get("nodes", {})
+	var hashes: Dictionary = _graph.node_content_hashes_for(_graph_model) if _graph else {}
+	for id: String in nodes:
+		if not _saved_node_hashes.has(id):
+			marks[id] = GraphView.CHANGE_ADDED
+			continue
+		var content_hash: int = (
+			int(hashes[id]) if hashes.has(id) else GraphView.node_content_hash(nodes[id])
+		)
+		if content_hash == int(_saved_node_hashes[id]):
+			continue
+		if not JourneyChanges.what_changed(saved_nodes.get(id), nodes[id]).is_empty():
+			marks[id] = GraphView.CHANGE_CHANGED
+	return marks
+
+
+# Autosave. Not while a mouse button is held (a node or a slider is being dragged: the state is between
+# two values, and a pause would be felt) and not while a save is running; it comes back shortly instead.
+func _on_autosave_tick() -> void:
+	var busy: bool = (
+		_save_btn.disabled
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)
+	)
+	if busy:
+		_autosave_timer.start(AUTOSAVE_RETRY_SECS)
+		return
+	var started_usec: int = Time.get_ticks_usec()
+	_keep_draft_if_changed()
+	if GraphView.PERF_PROBE:
+		print("[builder-perf] autosave tick · %d us" % (Time.get_ticks_usec() - started_usec))
+	_autosave_timer.start(AUTOSAVE_EVERY_SECS)
 
 
 # Absolute path of this journey's folder on disk, or "" if it hasn't been saved
@@ -3991,10 +4649,17 @@ func _paste_nodes(
 	if not _graph_model.has("nodes"):
 		_graph_model["nodes"] = {}
 	var nodes: Dictionary = _graph_model["nodes"]
-	# Fresh id per copied node, so internal edges can be remapped from old id -> new id.
+	# Fresh id per copied node, so internal edges can be remapped from old id -> new id. A node that was
+	# cut keeps its id when it comes back (JourneyGraph.pasted_node_keeps_its_id): what names it from
+	# outside the graph, a sequel's STARTS FROM row here or in another journey, still finds it.
 	var old_to_new_id: Dictionary = {}
 	for entry: Dictionary in entries:
-		old_to_new_id[str(entry["id"])] = JourneyData.new_node_id()
+		var copied_id: String = str(entry["id"])
+		old_to_new_id[copied_id] = (
+			copied_id
+			if JourneyGraph.pasted_node_keeps_its_id(copied_id, nodes, after_a_cut)
+			else JourneyData.new_node_id()
+		)
 	var pasted_ids: Array = []
 	for entry: Dictionary in entries:
 		var src: Dictionary = entry["node"]
@@ -4183,10 +4848,11 @@ func _journey_node_ids() -> Dictionary:
 # that still exist (JourneySequel). Empty for a journey that continues nothing.
 func _sequel_start_nodes() -> Array:
 	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var journey_start: String = str(_graph_model.get("start", ""))
 	var starts: Array = []
 	for row: Dictionary in JourneySequel.start_rows_of(_journey_sequel_link):
 		var start: String = str(row["start"])
-		if nodes.has(start) and not starts.has(start):
+		if nodes.has(start) and start != journey_start and not starts.has(start):
 			starts.append(start)
 	return starts
 
@@ -4396,34 +5062,36 @@ func _graph_snapshot() -> Dictionary:
 	}
 
 
+# Everything the author can change, as one value (BuilderWorkingState): the graph, from the same snapshot
+# the undo stack already trusts, every _journey_* field, gathered by reflection so that a new one is never
+# left out, the cover and the map backdrops. A copy: it stays as it is while the editing goes on.
+func _capture_working_state() -> Dictionary:
+	return BuilderWorkingState.capture(
+		self, _graph_snapshot(), _cover_path, _dup_backdrops(_map_backdrops)
+	)
+
+
 # Everything the author can change, as one comparable string.
-#
-# The _journey_* fields are collected by REFLECTION rather than a hand-written list. There are two
-# dozen of them and every release adds more, and a field left off such a list would make this answer
-# "nothing changed" for an edit that really happened — the one failure here that silently destroys
-# work. The graph comes from the same snapshot the undo stack already trusts.
 func _dirty_signature() -> String:
-	var state: Dictionary = {"graph": _graph_snapshot()}
-	for prop: Dictionary in get_property_list():
-		var prop_name: String = str(prop.get("name", ""))
-		if not prop_name.begins_with("_journey_"):
-			continue
-		var value: Variant = get(prop_name)
-		# A node or resource reference has no stable text form; none of these fields should hold one,
-		# but a future one might, and JSON.stringify would quietly emit null for every such field and
-		# make them all compare equal.
-		if not (value is Object):
-			state[prop_name] = value
-	return JSON.stringify(state)
+	return BuilderWorkingState.signature_of(_capture_working_state())
 
 
 # This is now the state on disk — take it as the baseline the back button compares against.
 func _mark_clean() -> void:
-	_saved_signature = _dirty_signature()
+	_saved_state = _capture_working_state()
+	_saved_signature = BuilderWorkingState.signature_of(_saved_state)
+	_saved_node_hashes = {}
+	var saved_nodes: Dictionary = (_saved_state["graph"] as Dictionary).get("nodes", {})
+	for id: String in saved_nodes:
+		_saved_node_hashes[id] = GraphView.node_content_hash(saved_nodes[id])
+	_show_change_count(0)
+	# Marks on the map are of the work that was unsaved until now.
+	if _change_marks_on and _graph:
+		_refresh_graph()
 
 
 func _has_unsaved_changes() -> bool:
-	# No baseline means nothing was ever loaded or saved, so there is nothing to have diverged from.
+	# No baseline is only the moment before _ready has taken one.
 	return _saved_signature != "" and _dirty_signature() != _saved_signature
 
 
@@ -4434,9 +5102,13 @@ func _push_undo() -> void:
 	if _undo_stack.size() > UNDO_LIMIT:
 		_undo_stack.pop_front()
 	_redo_stack.clear()
-	_audit_result = {}  # structural change → the cached audit no longer matches
-	# The heatmap percentages reference the pre-edit structure — turn it off
-	# quietly (the mutation's own _refresh_graph re-renders without the overlay).
+	_forget_the_audit()  # structural change → the cached audit no longer matches
+
+
+# Drops the cached audit, and the heatmap drawn from it: its percentages are of the journey as it was.
+# The toggle goes off quietly (the caller's own _refresh_graph re-renders without the overlay).
+func _forget_the_audit() -> void:
+	_audit_result = {}
 	if _traffic_btn and _traffic_btn.button_pressed:
 		_traffic_btn.set_pressed_no_signal(false)
 		if _graph:
@@ -4504,11 +5176,107 @@ func _show_status(msg: String, is_error: bool) -> void:
 	_status_lbl.visible = true
 
 
+# SAVE JOURNEY and Ctrl+S. With changes since the last save, the author sees them first and confirms
+# (_show_changes_before_a_save); with none, the save runs straight away, as it always did.
 func _on_save_pressed() -> void:
+	_commit_focused_field()
+	var changes: Dictionary = _changes_now()
+	_show_change_count(int(changes["count"]))
+	if JourneyChanges.is_none(changes):
+		_save_now()
+		return
+	# The save's checks first: a journey that fails them gets its list of issues, as before, and is not
+	# also asked to confirm changes it can't save yet. (The save runs them again; they are cheap. Its third
+	# check probes every video, and is left to the save.)
+	_status_lbl.visible = false  # an earlier message is not about this save
+	_drop_badge_caches()
+	if not _validate_presave():
+		return
+	if not _check_animated_images():
+		return
+	_show_changes_before_a_save(changes)
+
+
+# What a save is about to write, with SAVE and CANCEL. Clicking a node's row goes to the node instead,
+# which is a way of cancelling.
+func _show_changes_before_a_save(changes: Dictionary) -> void:
+	var viewport_size: Vector2 = get_viewport_rect().size
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"SAVE THESE CHANGES?",
+		UITheme.CYAN,
+		Vector2i(mini(820, int(viewport_size.x * 0.9)), mini(760, int(viewport_size.y * 0.88)))
+	)
+	var modal: Control = parts["modal"]
+	var vbox: VBoxContainer = parts["vbox"]
+
+	if _original_journey_folder == "":
+		var never_saved: Label = Label.new()
+		never_saved.text = "This journey has not been saved yet, so everything in it is new."
+		UITheme.style_label(never_saved, UITheme.DARK_TEXT, 11, false)
+		vbox.add_child(never_saved)
+	vbox.add_child(_changes_list(changes, _go_to_node_from.bind(modal)))
+	var scores_line: Label = _line_about_scores("Saving")
+	if scores_line != null:
+		vbox.add_child(scores_line)
+
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	button_row.add_theme_constant_override("separation", 12)
+	var cancel_btn: Button = Button.new()
+	cancel_btn.text = "CANCEL"
+	cancel_btn.custom_minimum_size = Vector2(120, 0)
+	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
+	cancel_btn.pressed.connect(modal.queue_free)
+	button_row.add_child(cancel_btn)
+	var save_btn: Button = Button.new()
+	save_btn.text = "SAVE"
+	save_btn.custom_minimum_size = Vector2(160, 0)
+	UITheme.style_button(save_btn, UITheme.CYAN)
+	save_btn.pressed.connect(_save_after_the_list.bind(modal))
+	button_row.add_child(save_btn)
+	vbox.add_child(button_row)
+
+	add_child(modal)
+	save_btn.grab_focus()  # the answer Enter gives
+
+
+func _save_after_the_list(list_modal: Control) -> void:
+	list_modal.queue_free()
+	_save_now()
+
+
+# A change list's row was clicked in `list_modal`: the list closes and the map goes to that node.
+func _go_to_node_from(node_id: String, list_modal: Control) -> void:
+	if not (_graph_model.get("nodes", {}) as Dictionary).has(node_id):
+		return
+	list_modal.queue_free()
+	if _graph:
+		_graph.select_graph_node(node_id)
+		_graph.center_on(node_id)
+
+
+# What a save does to the author's own play of this journey, said where a save is confirmed: `doing` is
+# what does it ("Saving", "SAVE & LEAVE"). None for a journey never saved, which has no run or scores yet.
+func _line_about_scores(doing: String) -> Label:
+	if _original_journey_folder == "":
+		return null
+	var line: Label = Label.new()
+	line.text = "%s clears your saved run and scores for this journey." % doing
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+	UITheme.style_label(line, UITheme.AMBER, 12, false)
+	return line
+
+
+# The save itself, with nothing more asked: after the change list was confirmed, from SAVE & LEAVE (whose
+# prompt showed the list), or when nothing changed.
+func _save_now() -> void:
 	# Top-level orchestrator. Each phase is a named helper returning a clear
 	# success/failure signal so the flow reads as a sequence of steps rather
 	# than 250 lines of nested branches. Helpers that fail are responsible for
 	# their own user-facing error modal and any staging cleanup.
+	if _save_btn.disabled:
+		return  # a save is already running: a second one would wipe the folder the first is writing
 	_commit_focused_field()
 	_save_btn.disabled = true
 	_reset_save_state()
@@ -4612,8 +5380,10 @@ func _launch_test_play(paths: Dictionary) -> void:
 
 
 # Starts `journey` in GameState, seeks to `seek_node`, and hands off to GameLoop in test mode. `as_a_run`
-# begins there as a real run does (counters at their starting values: ▶ TEST AS CONTINUED) rather than
-# jumping in with raw counters (TEST FROM HERE).
+# begins there as a real continued run does (▶ TEST AS CONTINUED): counters at their starting values, and
+# the test seeds given as what a finished run carries over (JourneySequel.carried_start: only the kinds
+# CARRIES OVER ticks, the score as a bonus), rather than jumping in with raw counters and raw seeds
+# (TEST FROM HERE).
 func _start_test_play(journey: Dictionary, seek_node: String, as_a_run: bool = false) -> void:
 	GameState.StartJourney(journey)
 	# Seek the walker to the selected node (no-op fallback to the start if its id
@@ -4628,11 +5398,23 @@ func _start_test_play(journey: Dictionary, seek_node: String, as_a_run: bool = f
 	# catalogue model for legacy journeys, which _load_graph migrates on reload.
 	GameState.set_meta("_test_mode", true)
 	GameState.set_meta("_test_return_journey", journey)
-	GameState.set_meta("_test_seed_score", _test_seed_score)
-	GameState.set_meta("_test_seed_coins", _test_seed_coins)
-	GameState.set_meta("_test_seed_flags", _test_seed_flags)
-	GameState.set_meta("_test_seed_items", _test_seed_items)
-	GameState.set_meta("_test_seed_counters", _test_seed_counters)
+	if as_a_run:
+		var seeded_run: Dictionary = JourneySequel.finished_run_from_seeds(
+			_test_seed_score,
+			_test_seed_coins,
+			_test_seed_flags,
+			_test_seed_items,
+			_test_seed_counters
+		)
+		GameState.set_meta(
+			"_carried_start",
+			JourneySequel.carried_start(seeded_run, journey.get("sequel_link", {}), journey)
+		)
+	GameState.set_meta("_test_seed_score", 0 if as_a_run else _test_seed_score)
+	GameState.set_meta("_test_seed_coins", 0 if as_a_run else _test_seed_coins)
+	GameState.set_meta("_test_seed_flags", [] if as_a_run else _test_seed_flags)
+	GameState.set_meta("_test_seed_items", [] if as_a_run else _test_seed_items)
+	GameState.set_meta("_test_seed_counters", {} if as_a_run else _test_seed_counters)
 	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")
 
 
@@ -4642,6 +5424,9 @@ func _start_test_play(journey: Dictionary, seek_node: String, as_a_run: bool = f
 # folder cleanup is centralised here so the per-phase code stays focused on
 # its own responsibility.
 func _do_save() -> bool:
+	# Kept first: the save rebuilds the journey's whole folder, and one that stops half-way must not take
+	# the work with it. The draft goes only once the save is on disk (below).
+	_keep_draft_if_changed()
 	if not _validate_presave():
 		return false
 	if not _check_animated_images():
@@ -4652,6 +5437,10 @@ func _do_save() -> bool:
 	var paths: Dictionary = _setup_save_folders()
 	var modal: Control = _create_save_progress_modal_if_needed()
 
+	# A journey with no id is given one while its nodes are saved. A save that then fails gives it back:
+	# left on, it would be a difference from the saved journey that the author never made, and that the
+	# change list does not show.
+	var journey_id_before: String = _journey_id
 	var data: Dictionary = await _save_graph_nodes(paths, modal)
 	if modal:
 		modal.queue_free()
@@ -4661,14 +5450,25 @@ func _do_save() -> bool:
 	# already showed its own error modal; we just handle the disk cleanup.
 	if data.is_empty():
 		JourneyData.delete_dir_recursive(paths["abs_dir"])
+		_journey_id = journey_id_before
 		return false
 
 	if not _write_journey_json(paths, data):
 		JourneyData.delete_dir_recursive(paths["abs_dir"])
+		_journey_id = journey_id_before
 		return false
 
-	_swap_staging_into_place(paths)
+	if not _swap_staging_into_place(paths):
+		# The journey is not in its folder, so this is not a save: the draft stays, and the author is told
+		# where the new copy is rather than "Journey saved!".
+		_show_the_save_did_not_land(paths)
+		_journey_id = journey_id_before
+		return false
 	_invalidate_existing_run_saves(paths)
+	_remove_draft_after_a_save()
+	# The work on screen is the journey on disk now. Taken here, not only on the way back to the catalogue,
+	# so a test play that follows (or fails to start) does not see saved work as unsaved and draft it.
+	_mark_clean()
 	# The journey is now in the folder this save wrote, under its name as saved: a later save in this
 	# session (after a test play that could not start) continues from there.
 	_original_journey_folder = (
@@ -5437,7 +6237,8 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 			JourneyData.graph_needs_newer_build(_graph_model, _journey_minigames),
 			JourneyData.graph_places_a_game_of(
 				_graph_model, _journey_minigames, MiniGameLibrary.KINDS_FROM_0_9_4
-			)
+			),
+			JourneySequel.begins_beyond_start(_journey_sequel_link, _graph_model)
 		)
 	)
 	_journey_id = str(result["JourneyId"])
@@ -5450,10 +6251,8 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 	# Expected single-playthrough runtime — the balance audit's Monte-Carlo resolves loops (repeat counts),
 	# forks (path selection) and pools (weighted pick) into one number, so the journey previewer can show
 	# "how long it'll take" without re-auditing on the select screen. 0 (→ scanner falls back to the sum)
-	# for an empty/unauditable graph.
-	var audit: Dictionary = _run_audit()
-	var audit_dur: Dictionary = (audit.get("stats", {}) as Dictionary).get("duration_ms", {})
-	result["EstimatedDurationMs"] = int(audit_dur.get("avg", 0))
+	# for an empty/unauditable graph. For a sequel it is the longest of the places a run can begin.
+	result["EstimatedDurationMs"] = _estimated_duration_ms()
 	return result
 
 
@@ -6175,7 +6974,10 @@ func _write_journey_json(paths: Dictionary, data: Dictionary) -> bool:
 # untouched; now we clear the destination (in-place edit) and the old-name
 # folder (journey rename), then rename staging into place. Per-round renames
 # vanish implicitly along with the old folder.
-func _swap_staging_into_place(paths: Dictionary) -> void:
+#
+# False when the staging folder could not be moved into place (a file of the old folder is held open by
+# another program, so it could not be cleared): the new copy is then still in staging.
+func _swap_staging_into_place(paths: Dictionary) -> bool:
 	var abs_dir: String = paths["abs_dir"]
 	var final_abs_dir: String = paths["final_abs_dir"]
 	if DirAccess.dir_exists_absolute(final_abs_dir):
@@ -6184,7 +6986,28 @@ func _swap_staging_into_place(paths: Dictionary) -> void:
 		var old_abs: String = ProjectSettings.globalize_path(_original_journey_folder)
 		if old_abs != final_abs_dir and DirAccess.dir_exists_absolute(old_abs):
 			JourneyData.delete_dir_recursive(old_abs)
-	DirAccess.rename_absolute(abs_dir, final_abs_dir)
+	return DirAccess.rename_absolute(abs_dir, final_abs_dir) == OK
+
+
+# The save wrote everything but could not move it into the journey's folder.
+func _show_the_save_did_not_land(paths: Dictionary) -> void:
+	_show_save_error_modal(
+		"SAVE NOT FINISHED",
+		"The journey was written, but could not be moved into its folder.",
+		[
+			{
+				"cause": CAUSE_DST_UNWRITABLE,
+				"item": "Journey folder",
+				"detail":
+				(
+					"Another program has a file from this journey open, so its folder could not be replaced. The new copy is in the folder %s."
+					% (paths["abs_dir"] as String).get_file()
+				),
+				"hint":
+				"Close anything showing this journey's files (a video player, a folder preview), then save again. Your work is kept as a draft.",
+			}
+		]
+	)
 
 
 # Player run-saves point at a specific sequence snapshot of this journey. As
@@ -6907,6 +7730,10 @@ func _drop_badge_caches() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_drop_badge_caches()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		# The window is closing with the builder open: the work is kept as a draft, not lost.
+		if is_node_ready():
+			_keep_draft_if_changed()
 
 
 # Returns an Array of SaveError dicts for all problems found in the graph. An empty array
@@ -7207,6 +8034,8 @@ func _collect_presave_issues_graph() -> Array:
 		for k: int in range(before, issues.size()):
 			(issues[k] as Dictionary)["node_id"] = id
 
+	_collect_sequel_start_issues(issues, nodes)
+
 	# Structural graph validation (L4): block on graphs the runtime can't cleanly play — a missing
 	# start, an edge to a deleted node, a cycle (the DAG walk would loop forever), or an unreachable
 	# node. Unreachable nodes block so a saved journey never carries media that's never played (a
@@ -7223,6 +8052,29 @@ func _collect_presave_issues_graph() -> Array:
 				m["node_id"] = nid
 			issues.append(m)
 	return issues
+
+
+# A STARTS FROM row whose node was deleted: runs continued from that ending start at START instead, which
+# the author should hear about. A warning, not a block: the journey still plays.
+func _collect_sequel_start_issues(issues: Array, nodes: Dictionary) -> void:
+	for row: Dictionary in JourneySequel.rows_without_their_start(_journey_sequel_link, nodes):
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_SEQUEL_START_GONE,
+					"item": "Starts from",
+					"detail":
+					(
+						'The node a run continued from "%s" starts at is gone, so it starts at START.'
+						% JourneySequel.row_label(row)
+					),
+					"hint":
+					"Pick another node under STARTS FROM in the journey's info, or clear the row.",
+					"warn_only": true,
+				}
+			)
+		)
 
 
 # Maps one JourneyGraph.validate_graph issue to a presave-issue dict. Returns {} for an unknown kind.

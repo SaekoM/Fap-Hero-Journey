@@ -401,16 +401,20 @@ static func parse_graph(path: String, folder: String) -> Dictionary:
 		# preview's list and totals — a boss's defeat scene shouldn't be spoiled or inflate the length.
 		var aftercare: Dictionary = _summary_aftercare_ids(graph, result)
 		result["offers_finish"] = not aftercare.is_empty()
-		var seq_lists: Dictionary = _graph_catalogue_sequence(graph, aftercare)
+		var continued_starts: Array = _continued_starts(result.get("sequel_link", {}), graph)
+		var seq_lists: Dictionary = _graph_catalogue_sequence(graph, aftercare, continued_starts)
 		result["rounds"] = seq_lists["rounds"]
 		result["shops"] = seq_lists["shops"]
 		result["storyboards"] = seq_lists["storyboards"]
 		result["forks"] = seq_lists["forks"]
+		# What a run continued from the earlier journey plays when it begins somewhere other than START:
+		# [{start, endings, rounds, shops, storyboards, forks}], listed on the page under its own heading.
+		result["continued_starts"] = seq_lists["continued_starts"]
 		# DAG totals: the longest round path is the most a player can hit; node sums
 		# feed the catalogue (see _graph_node_totals for the Phase-3 refinement note).
-		result["total_rounds"] = JourneyGraph.longest_round_path(graph, str(graph["start"]))
+		result["total_rounds"] = _most_rounds_in_a_run(graph, continued_starts)
 		var totals: Dictionary = _graph_node_totals(graph, aftercare)
-		result["total_actions"] = totals["actions"]
+		result["total_actions"] = _actions_in_the_longest_run(graph, continued_starts, aftercare)
 		# Prefer the saved EXPECTED single-playthrough runtime — the builder's balance audit resolves loop
 		# repeats, fork path-selection and pool picks into one number. Fall back to the node-length sum for
 		# journeys saved before it existed (0 = not stored).
@@ -716,9 +720,38 @@ static func _summary_aftercare_ids(graph: Dictionary, meta: Dictionary) -> Dicti
 	return ids
 
 
-# Catalogue action/length totals for a graph journey. Phase-2 placeholder: sums EVERY
-# round node (an overestimate vs. any single traversal). Phase 3 should swap this for the
-# longest-by-length path once the catalogue reads the graph directly.
+# The actions of the run ROUNDS counts: the one that plays the most rounds, from START or from any of a
+# sequel's other places to begin (`continued_starts`), and of several such runs the one with the most
+# actions. One run takes one branch of a fork, so this is not the sum of every round in the journey.
+# Rounds in `skip` (aftercare) count for nothing.
+static func _actions_in_the_longest_run(
+	graph: Dictionary, continued_starts: Array, skip: Dictionary = {}
+) -> int:
+	var actions_of: Dictionary = {}  # round id -> its actions
+	var every_action: int = 0
+	var nodes: Dictionary = graph.get("nodes", {})
+	for id: String in nodes:
+		var node: Dictionary = nodes[id]
+		if node.get("type", "") != "round" or skip.has(id):
+			continue
+		actions_of[id] = int(_round_totals(node.get("data", {}))["actions"])
+		every_action += int(actions_of[id])
+	# One weight for both: a round outweighs every action in the journey together, so the heaviest path
+	# is the one with the most rounds, and among those the one with the most actions.
+	var one_round: int = every_action + 1
+	var weight_of: Dictionary = {}
+	for id: String in actions_of:
+		weight_of[id] = one_round + int(actions_of[id])
+	var heaviest: int = JourneyGraph.heaviest_path(graph, str(graph.get("start", "")), weight_of)
+	for continued: Dictionary in continued_starts:
+		heaviest = maxi(
+			heaviest, JourneyGraph.heaviest_path(graph, str(continued.get("start", "")), weight_of)
+		)
+	return heaviest % one_round
+
+
+# The length of every round in a graph journey added up, with their actions: the catalogue's length for
+# a journey saved before the builder stored an estimate (an overestimate of any single run).
 static func _graph_node_totals(graph: Dictionary, skip: Dictionary = {}) -> Dictionary:
 	var actions: int = 0
 	var length: int = 0
@@ -726,17 +759,19 @@ static func _graph_node_totals(graph: Dictionary, skip: Dictionary = {}) -> Dict
 		var n: Dictionary = graph["nodes"][id]
 		if n.get("type", "") != "round" or skip.has(id):
 			continue
-		var data: Dictionary = n.get("data", {})
-		# A pool round has no funscript of its own — the runtime rolls one entry by weight — so it would
-		# otherwise contribute 0. Count its weighted-AVERAGE entry instead, its expected length.
-		if str(data.get("round_type", "normal")) == "pool":
-			var pa: Dictionary = _pool_avg_totals(data.get("pool_entries", []))
-			actions += int(pa["actions"])
-			length += int(pa["length_ms"])
-		else:
-			actions += int(data.get("action_count", 0))
-			length += int(data.get("length_ms", 0))
+		var round_totals: Dictionary = _round_totals(n.get("data", {}))
+		actions += int(round_totals["actions"])
+		length += int(round_totals["length_ms"])
 	return {"actions": actions, "length_ms": length}
+
+
+# One round's {actions, length_ms}, from its node's data.
+static func _round_totals(data: Dictionary) -> Dictionary:
+	# A pool round has no funscript of its own — the runtime rolls one entry by weight — so it would
+	# otherwise contribute 0. Count its weighted-AVERAGE entry instead, its expected length.
+	if str(data.get("round_type", "normal")) == "pool":
+		return _pool_avg_totals(data.get("pool_entries", []))
+	return {"actions": int(data.get("action_count", 0)), "length_ms": int(data.get("length_ms", 0))}
 
 
 # Weighted-average action count + length across a pool round's entries (the expected value, since the
@@ -768,10 +803,26 @@ static func _pool_avg_totals(entries: Array) -> Dictionary:
 # so the preview shows the real fork structure. Each fork's branches are walked up to their rejoin
 # (the earliest node ≥2 branches reach), which becomes the post-fork continuation. graph→tree is
 # lossy where branches share nodes, so this is best-effort: every node is placed exactly once.
-static func _graph_catalogue_sequence(graph: Dictionary, skip: Dictionary = {}) -> Dictionary:
+#
+# `continued_starts` are a sequel's other places to begin ([{start, endings}], see _continued_starts). Each
+# is walked as a level of its own, numbered from 0 like the journey's own start, and returned under
+# "continued_starts" with its lists. A start the journey's own way already plays lists nothing new and is
+# left out.
+static func _graph_catalogue_sequence(
+	graph: Dictionary, skip: Dictionary = {}, continued_starts: Array = []
+) -> Dictionary:
 	var depth: Dictionary = _longest_depths(graph)
 	var visited: Dictionary = {}
 	var lists: Dictionary = _walk_level(graph, str(graph.get("start", "")), {}, visited, depth)
+	lists["continued_starts"] = []
+	for continued: Dictionary in continued_starts:
+		var start: String = str(continued.get("start", ""))
+		if visited.has(start) or skip.has(start):
+			continue
+		var branch: Dictionary = _walk_level(graph, start, {}, visited, depth)
+		branch["start"] = start
+		branch["endings"] = continued.get("endings", [])
+		(lists["continued_starts"] as Array).append(branch)
 	# Defensive: append any node the walk never reached (a disconnected island) flat at the end so
 	# nothing vanishes from the preview.
 	var nodes: Dictionary = graph.get("nodes", {})
@@ -784,6 +835,33 @@ static func _graph_catalogue_sequence(graph: Dictionary, skip: Dictionary = {}) 
 			_append_node(id, nodes[id], lists, extra)
 			extra += 1
 	return lists
+
+
+# The most rounds one run can play: the longest way from START, or from any of a sequel's other places
+# to begin (`continued_starts`, see _continued_starts), whichever is longer.
+static func _most_rounds_in_a_run(graph: Dictionary, continued_starts: Array) -> int:
+	var most: int = JourneyGraph.longest_round_path(graph, str(graph.get("start", "")))
+	for continued: Dictionary in continued_starts:
+		most = maxi(most, JourneyGraph.longest_round_path(graph, str(continued.get("start", ""))))
+	return most
+
+
+# A sequel's places to begin other than START, from its STARTS FROM rows (JourneySequel): one entry for
+# each node that is still in the graph, in the rows' order, with the titles of the earlier journey's
+# endings that lead to it: [{start: <node id>, endings: [<ending title>, ...]}].
+static func _continued_starts(link: Dictionary, graph: Dictionary) -> Array:
+	var nodes: Dictionary = graph.get("nodes", {})
+	var starts: Array = []
+	var entry_of: Dictionary = {}
+	for row: Dictionary in JourneySequel.start_rows_of(link):
+		var start: String = str(row.get("start", ""))
+		if not nodes.has(start) or start == str(graph.get("start", "")):
+			continue
+		if not entry_of.has(start):
+			entry_of[start] = {"start": start, "endings": []}
+			starts.append(entry_of[start])
+		((entry_of[start] as Dictionary)["endings"] as Array).append(JourneySequel.row_label(row))
+	return starts
 
 
 # Builds one level's {rounds, shops, storyboards, forks} by walking the linear chain from `start_id`

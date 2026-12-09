@@ -383,3 +383,207 @@ func test_endings_reached_from_the_journeys_own_start_nodes_are_listed() -> void
 	for ending: Dictionary in JourneySequel.endings_of(journey):
 		ids.append(ending["id"])
 	assert_array(ids).is_equal(["a", "e"])
+
+
+# A deleted start node leaves its row behind (so undo brings both back); the builder warns about it at save.
+func test_rows_whose_start_node_is_gone_are_found() -> void:
+	var link: Dictionary = JourneySequel.with_start(_linked(), "end_a", "A", "n_1")
+	link = JourneySequel.with_start(link, "end_b", "B", "n_gone")
+	var gone: Array = JourneySequel.rows_without_their_start(link, {"n_1": {}})
+	assert_array(gone).has_size(1)
+	assert_str(str((gone[0] as Dictionary)["ending"])).is_equal("end_b")
+	assert_array(JourneySequel.rows_without_their_start(JourneySequel.no_link(), {})).is_empty()
+
+
+# The id is what a sequel matches on; the title and revision say what it was when the journey changes.
+func test_a_finished_run_records_where_it_ended_and_in_which_revision() -> void:
+	var journey: Dictionary = {
+		"nodes": {"end_a": {"type": "storyboard", "data": {"name": "The Good End"}, "out": []}},
+		"release": {"revision": 3},
+	}
+	var ended: Dictionary = JourneySequel.finished_on(journey, "end_a")
+	assert_str(str(ended["reached_node"])).is_equal("end_a")
+	assert_str(str(ended["reached_title"])).is_equal(
+		JourneyData.graph_node_label(journey["nodes"], "end_a")
+	)
+	assert_int(int(ended["journey_revision"])).is_equal(3)
+
+
+func test_a_finished_run_with_no_ending_or_revision_still_records() -> void:
+	var ended: Dictionary = JourneySequel.finished_on({}, "")
+	assert_str(str(ended["reached_node"])).is_equal("")
+	assert_str(str(ended["reached_title"])).is_equal("")
+	assert_int(int(ended["journey_revision"])).is_equal(0)
+	# A node that is not in the journey has no title to record.
+	assert_str(str(JourneySequel.finished_on({"nodes": {}}, "gone")["reached_title"])).is_equal("")
+
+
+# ── An ending whose node was re-made: found by its title ────────────────────
+
+
+func _earlier_with_endings(endings: Dictionary) -> Dictionary:
+	var nodes: Dictionary = {"start": {"type": "round", "data": {}, "out": []}}
+	var out: Array = []
+	for id: String in endings:
+		nodes[id] = {"type": "storyboard", "data": {"name": endings[id]}, "out": []}
+		out.append({"to": id})
+	nodes["start"] = {"type": "fork", "data": {"title": "Which"}, "out": out}
+	return {"start": "start", "nodes": nodes}
+
+
+func _title_of(earlier: Dictionary, id: String) -> String:
+	return JourneyData.graph_node_label(earlier["nodes"], id)
+
+
+# Part 1 re-made its ending node: the row still names the old id, the finished run the new one.
+func test_a_run_of_a_newer_revision_finds_its_row_by_the_endings_title() -> void:
+	var earlier: Dictionary = _earlier_with_endings({"new_a": "Good", "end_b": "Bad"})
+	var link: Dictionary = JourneySequel.with_start(
+		_linked(), "old_a", _title_of(earlier, "new_a"), "n_1"
+	)
+	var run: Dictionary = {"reached_node": "new_a", "reached_title": _title_of(earlier, "new_a")}
+	var nodes: Dictionary = {"n_1": {}}
+	assert_str(JourneySequel.start_node_for_run(link, run, nodes, earlier)).is_equal("n_1")
+	# Without the earlier journey to check against, a title is not trusted.
+	assert_str(JourneySequel.start_node_for_run(link, run, nodes)).is_equal("")
+
+
+# The player finished the old Part 1; the sequel's row names the re-made node.
+func test_a_run_of_an_older_revision_finds_its_row_by_the_endings_title() -> void:
+	var earlier: Dictionary = _earlier_with_endings({"new_a": "Good"})
+	var link: Dictionary = JourneySequel.with_start(
+		_linked(), "new_a", _title_of(earlier, "new_a"), "n_1"
+	)
+	var run: Dictionary = {"reached_node": "old_a", "reached_title": _title_of(earlier, "new_a")}
+	assert_str(JourneySequel.start_node_for_run(link, run, {"n_1": {}}, earlier)).is_equal("n_1")
+
+
+# Two endings of the installed journey that share a name are two endings: the one with no row is START.
+func test_a_title_never_stands_in_for_another_live_ending() -> void:
+	var earlier: Dictionary = _earlier_with_endings({"end_a": "The End", "end_b": "The End"})
+	var link: Dictionary = JourneySequel.with_start(
+		_linked(), "end_a", _title_of(earlier, "end_a"), "n_1"
+	)
+	var run: Dictionary = {"reached_node": "end_b", "reached_title": _title_of(earlier, "end_b")}
+	assert_str(JourneySequel.start_node_for_run(link, run, {"n_1": {}}, earlier)).is_equal("")
+	# One name, one live ending with a row, and a run that ended on another live node: still START.
+	var apart: Dictionary = _earlier_with_endings({"end_a": "Good", "end_b": "Bad"})
+	var apart_link: Dictionary = JourneySequel.with_start(_linked(), "end_a", "Bad", "n_1")
+	var apart_run: Dictionary = {"reached_node": "end_b", "reached_title": "Bad"}
+	(
+		assert_str(JourneySequel.start_node_for_run(apart_link, apart_run, {"n_1": {}}, apart))
+		. is_equal("")
+	)
+
+
+func test_the_node_id_still_comes_first_and_an_old_record_has_no_title() -> void:
+	var earlier: Dictionary = _earlier_with_endings({"end_a": "Good"})
+	var link: Dictionary = JourneySequel.with_start(_linked(), "end_a", "Good", "n_1")
+	var nodes: Dictionary = {"n_1": {}}
+	var by_id: Dictionary = {"reached_node": "end_a", "reached_title": "Renamed"}
+	assert_str(JourneySequel.start_node_for_run(link, by_id, nodes, earlier)).is_equal("n_1")
+	(
+		assert_str(JourneySequel.start_node_for_run(link, {"reached_node": "gone"}, nodes, earlier))
+		. is_equal("")
+	)
+	assert_str(JourneySequel.start_node_for_run(link, {}, nodes, earlier)).is_equal("")
+
+
+# ── What an ending is called ─────────────────────────────────────────────────
+
+
+# The row keeps the node's own name and that it is an open choice; the words are added when it is shown.
+func test_an_open_choice_is_saved_as_a_mark_not_as_words() -> void:
+	var link: Dictionary = JourneySequel.with_start(_linked(), "fork_1", "Choose", "n_1", true)
+	var on_disk: Dictionary = {}
+	JourneySequel.write_link(on_disk, link)
+	var saved_row: Dictionary = on_disk["ContinuesFrom"]["StartsFrom"][0]
+	assert_str(str(saved_row["EndingTitle"])).is_equal("Choose")
+	assert_bool(bool(saved_row["OpenChoice"])).is_true()
+	var read_back: Dictionary = JourneySequel.start_rows_of(JourneySequel.parse_link(on_disk))[0]
+	assert_bool(bool(read_back["open_choice"])).is_true()
+	assert_str(JourneySequel.row_label(read_back)).contains("Choose")
+	assert_str(JourneySequel.row_label(read_back)).is_not_equal("Choose")
+	# A plain ending writes no mark and is called by its name.
+	var plain: Dictionary = {}
+	JourneySequel.write_link(plain, JourneySequel.with_start(_linked(), "end_a", "Good", "n_1"))
+	(
+		assert_bool((plain["ContinuesFrom"]["StartsFrom"][0] as Dictionary).has("OpenChoice"))
+		. is_false()
+	)
+	assert_str(JourneySequel.ending_label("Good", false)).is_equal("Good")
+
+
+func test_a_finished_run_records_the_choice_that_ended_it() -> void:
+	assert_int(int(JourneySequel.finished_on({}, "fork_1", 2)["reached_choice"])).is_equal(2)
+	assert_int(int(JourneySequel.finished_on({}, "end_a")["reached_choice"])).is_equal(-1)
+
+
+# ── A start only a continued run reaches ─────────────────────────────────────
+
+
+func test_a_start_that_start_does_not_lead_to_needs_a_build_that_knows_it() -> void:
+	var graph: Dictionary = {
+		"start": "a",
+		"nodes":
+		{
+			"a": {"type": "round", "data": {}, "out": [{"to": "b"}]},
+			"b": {"type": "round", "data": {}, "out": []},
+			"side": {"type": "round", "data": {}, "out": []},
+		},
+	}
+	var on_the_way: Dictionary = JourneySequel.with_start(_linked(), "end_a", "A", "b")
+	assert_bool(JourneySequel.begins_beyond_start(on_the_way, graph)).is_false()
+	var beyond: Dictionary = JourneySequel.with_start(_linked(), "end_a", "A", "side")
+	assert_bool(JourneySequel.begins_beyond_start(beyond, graph)).is_true()
+	# A row whose node is gone starts at START, and a journey that continues nothing has no rows.
+	var gone: Dictionary = JourneySequel.with_start(_linked(), "end_a", "A", "deleted")
+	assert_bool(JourneySequel.begins_beyond_start(gone, graph)).is_false()
+	assert_bool(JourneySequel.begins_beyond_start(JourneySequel.no_link(), graph)).is_false()
+	assert_str(JourneyData.content_min_version(false, false, false, false, true)).is_equal(
+		JourneyData.JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS
+	)
+
+
+# ▶ TEST AS CONTINUED: the seeds are given as a finished run's, so an unticked kind is not given at all.
+func test_test_seeds_are_carried_as_a_finished_run_would_carry_them() -> void:
+	var seeded: Dictionary = JourneySequel.finished_run_from_seeds(
+		500, 40, ["met_her", "undeclared"], ["potion"], {"notches": 3}
+	)
+	var sequel: Dictionary = {"flags": [{"name": "met_her"}], "counters": [], "items": []}
+	var start: Dictionary = JourneySequel.carried_start(seeded, _linked(["coins", "flags"]), sequel)
+	assert_int(int(start["coins"])).is_equal(40)
+	assert_array(start["flags"]).contains_exactly(["met_her"])
+	assert_bool(start.has("score")).is_false()
+	assert_array(start["inventory"]).is_empty()
+
+
+# ── One rule for which journey continues which ───────────────────────────────
+
+
+func test_a_journey_continues_the_one_its_link_names_and_never_itself() -> void:
+	assert_bool(JourneySequel.continues(_linked(), "j_two", str(_linked()["id"]))).is_true()
+	assert_bool(JourneySequel.continues(_linked(), "j_two", "j_other")).is_false()
+	(
+		assert_bool(JourneySequel.continues(_linked(), str(_linked()["id"]), str(_linked()["id"])))
+		. is_false()
+	)
+	assert_bool(JourneySequel.continues(JourneySequel.no_link(), "j_two", "")).is_false()
+
+
+func test_sequels_are_ordered_by_title_then_folder() -> void:
+	var b: Dictionary = {"title": "Beta", "folder": "x"}
+	var a2: Dictionary = {"title": "alpha", "folder": "z"}
+	var a1: Dictionary = {"title": "Alpha", "folder": "y"}
+	var ordered: Array = [b, a2, a1]
+	ordered.sort_custom(JourneySequel.comes_before)
+	assert_array(ordered).is_equal([a1, a2, b])
+
+
+# "(unnamed)" is what every unnamed node is called: no title to find an ending by.
+func test_an_unnamed_ending_records_no_title() -> void:
+	var journey: Dictionary = {"nodes": {"end_a": {"type": "storyboard", "data": {}, "out": []}}}
+	assert_str(str(JourneySequel.finished_on(journey, "end_a")["reached_title"])).is_equal("")
+	assert_str(JourneyData.graph_node_own_name(journey["nodes"], "end_a")).is_equal("")
+	var fork: Dictionary = {"f": {"type": "fork", "data": {"title": " Which way "}, "out": []}}
+	assert_str(JourneyData.graph_node_own_name(fork, "f")).is_equal("Which way")

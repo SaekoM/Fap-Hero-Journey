@@ -107,7 +107,8 @@ func _remove_journeys() -> void:
 	DirAccess.remove_absolute(root)
 
 
-# The first sequel by title that goes straight on and that this app can play; none when no sequel asks to.
+# The one sequel that goes straight on and that this app can play; none when no sequel asks to, and none
+# when two do, since the app does not guess between them.
 func test_the_sequel_a_finished_run_goes_straight_into() -> void:
 	_remove_journeys()
 	var plain: Dictionary = _sequel_of(EARLIER_ID)
@@ -127,4 +128,17 @@ func test_the_sequel_a_finished_run_goes_straight_into() -> void:
 	var chosen: Dictionary = SequelStart.sequel_that_goes_straight_on(EARLIER_ID, STRAIGHT_ON_DIR)
 	assert_str(str(chosen.get("folder_name", ""))).is_equal("straight_on")
 	assert_dict(SequelStart.sequel_that_goes_straight_on("j_other", STRAIGHT_ON_DIR)).is_empty()
+
+	var also_straight_on: Dictionary = _sequel_of(EARLIER_ID)
+	also_straight_on["Name"] = "D goes straight on too"
+	(also_straight_on["ContinuesFrom"] as Dictionary)["GoStraightOn"] = true
+	_write_journey("also_straight_on", also_straight_on)
+	assert_dict(SequelStart.sequel_that_goes_straight_on(EARLIER_ID, STRAIGHT_ON_DIR)).is_empty()
 	_remove_journeys()
+
+
+# Only a hand-edited file can name itself; offered, it would go straight on into itself at every finish.
+func test_a_journey_that_names_itself_is_not_its_own_sequel() -> void:
+	var itself: Dictionary = _sequel_of(EARLIER_ID)
+	itself["JourneyId"] = EARLIER_ID
+	assert_dict(SequelStart.sequel_entry(itself, "user://j/x", "x", EARLIER_ID)).is_empty()

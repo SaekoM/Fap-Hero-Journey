@@ -523,6 +523,53 @@ public partial class InventoryService : Node
         EmitSignal(SignalName.ActiveEffectsChanged);
     }
 
+    // The owned items and the player's running effects with the effect clock, as a round begins. RESTART ROUND
+    // puts them back (GameLoop): an item used in the round is owned again, and an effect that was running has
+    // the time left it had then, since the clock goes back with it. A round's own boss effects are not kept:
+    // the round installs them again as it starts.
+    public Dictionary CaptureRoundStart()
+    {
+        // A new round: the Wildcard rolls kept are for it.
+        _wildcardRollsThisRound.Clear();
+        _wildcardRollsToReplay.Clear();
+        var items = new Array();
+        foreach (var item in _items)
+            items.Add(item.Duplicate(true));
+        var active = new Array();
+        foreach (var effect in _active)
+            active.Add(effect.Duplicate(true));
+        return new Dictionary { ["items"] = items, ["active"] = active, ["now_ms"] = _nowMs };
+    }
+
+    public void RestoreRoundStart(Dictionary snapshot)
+    {
+        _items.Clear();
+        if (snapshot.ContainsKey("items"))
+            foreach (var item in snapshot["items"].AsGodotArray())
+                if (item.VariantType == Variant.Type.Dictionary)
+                    _items.Add(item.AsGodotDictionary().Duplicate(true));
+        _active.Clear();
+        if (snapshot.ContainsKey("active"))
+            foreach (var effect in snapshot["active"].AsGodotArray())
+                if (effect.VariantType == Variant.Type.Dictionary)
+                    _active.Add(effect.AsGodotDictionary().Duplicate(true));
+        if (snapshot.ContainsKey("now_ms"))
+            _nowMs = snapshot["now_ms"].AsDouble();
+        // A Wildcard used in the round is owned again; used again, it draws what it drew before, in the same
+        // order, so a restart is no second roll.
+        _wildcardRollsToReplay.Clear();
+        foreach (var id in _wildcardRollsThisRound)
+            _wildcardRollsToReplay.Enqueue(id);
+        _wildcardRollsThisRound.Clear();
+        EmitSignal(SignalName.InventoryChanged);
+        EmitSignal(SignalName.ActiveEffectsChanged);
+    }
+
+    // The Wildcard draws made since the round began (item ids, in order), and those a restarted round makes
+    // again in their place.
+    private readonly List<string> _wildcardRollsThisRound = new();
+    private readonly Queue<string> _wildcardRollsToReplay = new();
+
     // Removes the item at slotIndex and starts its effect timer immediately.
     // Set by GameLoop while an authored boss ATTACK owns the device. An override item may not interrupt
     // one: the encounter is the authored thing, and the override engine replaces a running takeover with
@@ -698,6 +745,21 @@ public partial class InventoryService : Node
     // Excludes the wildcard itself and coin_jackpot — the latter's payout relies
     // on a long lifetime that the wildcard's shorter duration would cut short.
     private Dictionary _RollWildcard()
+    {
+        Dictionary rolled = null;
+        while (rolled == null && _wildcardRollsToReplay.Count > 0)
+        {
+            string replayed = _wildcardRollsToReplay.Dequeue();
+            if (_registry.ContainsKey(replayed))
+                rolled = _registry[replayed].AsGodotDictionary();
+        }
+        rolled ??= _RollWildcardAtRandom();
+        if (rolled.ContainsKey("id"))
+            _wildcardRollsThisRound.Add(rolled["id"].AsString());
+        return rolled;
+    }
+
+    private Dictionary _RollWildcardAtRandom()
     {
         var pool = new List<Dictionary>();
         foreach (var key in _registry.Keys)

@@ -66,8 +66,6 @@ var _scan_btn: Button = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/In
 var _status_lbl: Label = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection/ConnectionRow/StatusLabel
 @onready
 var _device_dropdown: OptionButton = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection/DeviceRow/DeviceDropdown
-@onready
-var _bp_test_btn: Button = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection/ConnectionRow/BpTestBtn
 
 @onready
 var _open_folder_btn: Button = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/JourneysSection/JourneysRow/OpenFolderBtn
@@ -1820,7 +1818,6 @@ func _apply_theme() -> void:
 	_style_toggle(_fs_toggle, false)
 	_style_toggle(_auto_toggle, false)
 	_style_toggle(_serial_auto_toggle, false)
-	_style_button(_bp_test_btn, UITheme.PURPLE_MID)
 	_style_button(_serial_refresh_btn, UITheme.PURPLE_MID)
 	_style_button(_serial_connect_btn, UITheme.PURPLE_BRIGHT)
 	_style_button(_serial_test_btn, UITheme.PURPLE_MID)
@@ -2873,7 +2870,6 @@ func _on_bp_disconnected() -> void:
 func _on_bp_device_added(name: String, _index: int) -> void:
 	_device_dropdown.add_item(name)
 	_device_dropdown.disabled = false
-	_bp_test_btn.disabled = false
 	if name == SettingsService.get_selected_device():
 		_device_dropdown.selected = _device_dropdown.item_count - 1
 	_refresh_routing_cards()
@@ -2901,7 +2897,6 @@ func _on_bp_device_removed(index: int) -> void:
 			break
 	var no_devices: bool = _device_dropdown.item_count == 0
 	_device_dropdown.disabled = no_devices
-	_bp_test_btn.disabled = no_devices
 	_refresh_routing_cards()
 
 
@@ -2926,12 +2921,40 @@ func _on_bp_error(message: String) -> void:
 # ---------------------------------------------------------------------------
 
 
+# IF THE STROKER DISCONNECTS: whether a round pauses by itself when the stroker drops, or plays on.
+func _stroker_drop_setting_row() -> Control:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var label: Label = Label.new()
+	label.text = "IF THE STROKER DISCONNECTS"
+	_style_label(label, UITheme.WHITE_SOFT, 12, false)
+	row.add_child(label)
+	var choice: OptionButton = OptionButton.new()
+	choice.add_item("Pause the round")
+	choice.add_item("Keep playing")
+	choice.selected = 0 if SettingsService.get_pause_on_stroker_drop() else 1
+	choice.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Pause the round: when your stroker drops mid-round, the round stops by itself until it is back, at no cost to your score. Keep playing: the round carries on, and a banner names the device."
+		)
+	)
+	UITheme.style_option_button(choice)
+	choice.item_selected.connect(_on_stroker_drop_setting_picked)
+	row.add_child(choice)
+	return row
+
+
+func _on_stroker_drop_setting_picked(index: int) -> void:
+	SettingsService.set_pause_on_stroker_drop(index == 0)
+	SettingsService.save()
+
+
 func _build_routing_section() -> void:
 	# The routing UI supersedes the old output-mode dropdown + single device picker.
 	var vbox_path: String = "ContentPanel/ContentScroll/MarginWrapper/ContentVBox/"
 	(get_node(vbox_path + "OutputSection") as Control).visible = false
 	(get_node(vbox_path + "IntifaceSection/DeviceRow") as Control).visible = false
-	(get_node(vbox_path + "IntifaceSection/ConnectionRow/BpTestBtn") as Control).visible = false
 
 	var section: VBoxContainer = VBoxContainer.new()
 	section.add_theme_constant_override("separation", 10)
@@ -2950,6 +2973,7 @@ func _build_routing_section() -> void:
 	_stroker_summary_lbl = Label.new()
 	_style_label(_stroker_summary_lbl, UITheme.CYAN, 12, false)
 	section.add_child(_stroker_summary_lbl)
+	section.add_child(_stroker_drop_setting_row())
 
 	# TIMING gathers sync calibration and every device's delay, once spread over three sections.
 	_timing_section = _make_section("TIMING")
@@ -4253,7 +4277,6 @@ func _update_stroker_summary() -> void:
 func _set_connected_ui(connected: bool) -> void:
 	_connect_btn.disabled = false
 	_scan_btn.disabled = not connected
-	_bp_test_btn.disabled = not connected or _device_dropdown.item_count == 0
 	if connected:
 		_style_button(_connect_btn, UITheme.MAGENTA)
 		_connect_btn.text = "> DISCONNECT"

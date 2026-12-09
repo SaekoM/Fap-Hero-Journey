@@ -19,7 +19,9 @@ extends Node
 #     "journey_folder": String,
 #     "runs": [
 #       { "score": int, "completed": bool, "rounds_done": int,
-#         "rounds_total": int, "date": String (ISO), "assisted": bool (absent on older runs) },
+#         "rounds_total": int, "date": String (ISO), "assisted": bool (absent on older runs),
+#         "continued": bool, "restarts": int, "app_version": String, "journey_revision": int
+#         (each absent on runs recorded before it was kept) },
 #       ...
 #     ]   # ranked by score desc, capped to MAX_RUNS
 #   }
@@ -99,6 +101,14 @@ func read_runs(journey_folder_name: String) -> Array:
 # list to MAX_RUNS. Empty folder name is a no-op (e.g. a malformed journey).
 # Returns the run's 1-based rank on the board (1 = new best), or 0 when the run
 # didn't make the top MAX_RUNS — the end screen's high-score flash reads this.
+# The mark a run with restarted rounds carries on the scoreboard and the end screen
+# (DEVICE_REMEDIATION_DESIGN.md section 5), or "" for a run that restarted none.
+func restarted_mark(restarts: int) -> String:
+	if restarts <= 0:
+		return ""
+	return tr("↺ RESTARTED ×%d") % restarts
+
+
 func add_run(journey_folder_name: String, entry: Dictionary) -> int:
 	if journey_folder_name.is_empty():
 		return 0

@@ -21,7 +21,7 @@ extends RefCounted
 ## See SERIES_DESIGN.md section 3.
 ##
 ## A link held in memory is {id, name, carry_over, straight_on, starts_from}; `id` is "" for no link,
-## and `starts_from` is [{ending, ending_title, start}].
+## and `starts_from` is [{ending, ending_title, open_choice, start}].
 
 const CARRY_COINS: String = "coins"
 const CARRY_SCORE: String = "score"
@@ -82,6 +82,7 @@ static func _start_rows_from_disk(raw: Variant) -> Array:
 				{
 					"ending": ending,
 					"ending_title": str((entry as Dictionary).get("EndingTitle", "")),
+					"open_choice": bool((entry as Dictionary).get("OpenChoice", false)),
 					"start": start,
 				}
 			)
@@ -116,9 +117,12 @@ static func write_link(journey_data: Dictionary, link: Dictionary) -> void:
 	# The same: written only when the author has set a row.
 	var start_rows: Array = []
 	for row: Dictionary in start_rows_of(link):
-		start_rows.append(
-			{"Ending": row["ending"], "EndingTitle": row["ending_title"], "Start": row["start"]}
-		)
+		var on_disk: Dictionary = {
+			"Ending": row["ending"], "EndingTitle": row["ending_title"], "Start": row["start"]
+		}
+		if bool(row.get("open_choice", false)):
+			on_disk["OpenChoice"] = true  # written only when set
+		start_rows.append(on_disk)
 	if not start_rows.is_empty():
 		(journey_data["ContinuesFrom"] as Dictionary)["StartsFrom"] = start_rows
 	journey_data["CarryOver"] = known_kinds(link.get("carry_over", []))
@@ -159,7 +163,7 @@ static func with_kind(link: Dictionary, kind: String, carried: bool) -> Dictiona
 # ── Where a continued run starts ─────────────────────────────────────────────
 
 
-# The link's STARTS FROM rows, [{ending, ending_title, start}]; none for no link.
+# The link's STARTS FROM rows, [{ending, ending_title, open_choice, start}]; none for no link.
 static func start_rows_of(link: Dictionary) -> Array:
 	if not has_link(link):
 		return []
@@ -177,8 +181,10 @@ static func start_for_ending(link: Dictionary, ending: String) -> String:
 
 # A link whose run, continued from `ending`, starts at the node `start`; "" for START, which removes the
 # ending's row. A row already set keeps its place in the list. The original is left as it was.
+# `ending_title` is the ending node's own name and `open_choice` whether it is a fork's open choice: the
+# row is worded from the two when it is shown (ending_label), in the language of whoever reads it.
 static func with_start(
-	link: Dictionary, ending: String, ending_title: String, start: String
+	link: Dictionary, ending: String, ending_title: String, start: String, open_choice: bool = false
 ) -> Dictionary:
 	var changed: Dictionary = link.duplicate(true)
 	var rows: Array = start_rows_of(changed).duplicate(true)
@@ -190,11 +196,70 @@ static func with_start(
 		if at >= 0:
 			rows.remove_at(at)
 	elif at >= 0:
-		rows[at] = {"ending": ending, "ending_title": ending_title, "start": start}
+		rows[at] = _start_row(ending, ending_title, open_choice, start)
 	else:
-		rows.append({"ending": ending, "ending_title": ending_title, "start": start})
+		rows.append(_start_row(ending, ending_title, open_choice, start))
 	changed["starts_from"] = rows
 	return changed
+
+
+static func _start_row(
+	ending: String, ending_title: String, open_choice: bool, start: String
+) -> Dictionary:
+	return {
+		"ending": ending, "ending_title": ending_title, "open_choice": open_choice, "start": start
+	}
+
+
+# Whether a continued run of the journey `graph` ({start, nodes}) can begin at a node its START does not
+# lead to: a STARTS FROM node, still in the graph, that only a continued run plays. Such a journey needs a
+# build that knows STARTS FROM (JourneyData.JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS).
+static func begins_beyond_start(link: Dictionary, graph: Dictionary) -> bool:
+	var nodes: Dictionary = graph.get("nodes", {})
+	var from_start: Dictionary = JourneyGraph.journey_ids(graph, [])
+	for row: Dictionary in start_rows_of(link):
+		var start: String = str(row["start"])
+		if nodes.has(start) and not from_start.has(start):
+			return true
+	return false
+
+
+# The record of a finished run that ▶ TEST AS CONTINUED stands in for the earlier journey's: the builder's
+# test seeds, in the shape carried_start reads, so the test starts with exactly what a real continued run
+# would be given from them (only the kinds the link ticks, only what the sequel declares).
+static func finished_run_from_seeds(
+	score: int, coins: int, flags: Array, item_ids: Array, counters: Dictionary
+) -> Dictionary:
+	var inventory: Array = []
+	for item_id: Variant in item_ids:
+		inventory.append({"id": str(item_id)})
+	return {
+		"score": score,
+		"coins": coins,
+		"flags": flags.duplicate(),
+		"counters": counters.duplicate(),
+		"inventory": inventory,
+	}
+
+
+# What an ending is called where it is shown: its node's name, and for a fork's open choice that it is one.
+static func ending_label(title: String, open_choice: bool) -> String:
+	if open_choice:
+		return TranslationServer.translate("%s (an open choice)") % title
+	return title
+
+
+# What a STARTS FROM row's ending is called where it is shown.
+static func row_label(row: Dictionary) -> String:
+	return ending_label(str(row.get("ending_title", "")), bool(row.get("open_choice", false)))
+
+
+# The STARTS FROM rows whose node is no longer one of this journey's `nodes`: runs continued from those
+# endings start at START (start_node_for), which the builder warns the author about at save.
+static func rows_without_their_start(link: Dictionary, nodes: Dictionary) -> Array:
+	return start_rows_of(link).filter(
+		func(row: Dictionary) -> bool: return not nodes.has(str(row["start"]))
+	)
 
 
 # Where a run of this journey starts when it continues from a finished run of the earlier journey that
@@ -207,12 +272,63 @@ static func start_node_for(link: Dictionary, reached_node: String, nodes: Dictio
 	return start if nodes.has(start) else ""
 
 
+# Where a run of this journey starts when it continues from `finished_run`, the earlier journey's record
+# of a finished run ({reached_node, reached_title, ...}, see finished_on): as start_node_for by the node
+# the run ended on, and when no row names that node, by the ending's title (_start_by_title). "" for START.
+# `earlier` is the earlier journey as it is installed now ({start, nodes, minigames, sequel_link}), or {}
+# when it isn't installed: the title is only trusted when it can be checked against it.
+static func start_node_for_run(
+	link: Dictionary, finished_run: Dictionary, nodes: Dictionary, earlier: Dictionary = {}
+) -> String:
+	var reached_node: String = str(finished_run.get("reached_node", ""))
+	if reached_node == "":
+		return ""
+	var start: String = start_for_ending(link, reached_node)
+	if start == "":
+		start = _start_by_title(
+			link, reached_node, str(finished_run.get("reached_title", "")), earlier
+		)
+	return start if nodes.has(start) else ""
+
+
+# The start of the one row whose ending has the title `reached_title`, for a finished run whose node no
+# row names; "" when there is none, or it can't be told. The earlier journey's ending node was re-made
+# since the row was picked, or since the run was finished: its id changed, its name did not.
+#
+# A title is weaker than an id, so it is only used when it can't mislead:
+# - the run or the row is from another revision (its node is not in the earlier journey as installed). A
+#   run and a row that both name nodes of the installed journey are two different endings, whatever
+#   they are called;
+# - one row at most has that title, and so does one ending at most of the earlier journey as installed.
+static func _start_by_title(
+	link: Dictionary, reached_node: String, reached_title: String, earlier: Dictionary
+) -> String:
+	if reached_title == "" or earlier.is_empty():
+		return ""
+	var earlier_nodes: Dictionary = earlier.get("nodes", {})
+	var endings_so_called: Array = endings_of(earlier).filter(
+		func(ending: Dictionary) -> bool: return str(ending["title"]) == reached_title
+	)
+	if endings_so_called.size() > 1:
+		return ""
+	var run_is_of_this_revision: bool = earlier_nodes.has(reached_node)
+	var rows_so_called: Array = start_rows_of(link).filter(
+		func(row: Dictionary) -> bool:
+			return (
+				str(row["ending_title"]) == reached_title
+				and not (run_is_of_this_revision and earlier_nodes.has(str(row["ending"])))
+			)
+	)
+	return str((rows_so_called[0] as Dictionary)["start"]) if rows_so_called.size() == 1 else ""
+
+
 # The earlier journey's endings: where a finished run of it can stop, which is what it records as its
 # `reached_node`. `journey` is the earlier journey as JourneyScanner.parse_graph reads it ({start, nodes,
 # minigames, sequel_link}). An ending is a node the journey reaches, from its START or from its own STARTS
 # FROM nodes when it is a sequel too, that has no way on, or a fork with an open choice, which ends the run
 # when picked. Aftercare is left out by the same rule: nothing on the journey's own way leads into it.
-# Returns [{id, title, open_choice}] in the graph's order.
+# Returns [{id, title, open_choice}] in the graph's order; `title` is the node's own name (ending_label
+# words it for showing).
 static func endings_of(journey: Dictionary) -> Array:
 	var endings: Array = []
 	var nodes: Dictionary = journey.get("nodes", {})
@@ -241,10 +357,37 @@ static func endings_of(journey: Dictionary) -> Array:
 		var title: String = JourneyData.graph_node_label(
 			nodes, id, _as_array(journey.get("minigames", []))
 		)
-		if is_fork:
-			title = TranslationServer.translate("%s (an open choice)") % title
 		endings.append({"id": id, "title": title, "open_choice": is_fork})
 	return endings
+
+
+# What a finished run of `journey` records about where it ended, beside what it carries over:
+# {reached_node, reached_title, reached_choice, journey_revision}. `journey` is the journey as played
+# ({nodes, minigames, release}); `reached_node` the node the run ended on ("" when it recorded none);
+# `reached_choice` which of a fork's choices ended it, when it ended on one that leads nowhere, else -1
+# (nothing reads it yet: kept so a sequel can one day start per choice).
+#
+# A sequel's STARTS FROM names the ending by `reached_node`, the node's id. The title and the revision are
+# kept so a record can still be told apart, and matched, once that journey is changed: an id alone says
+# nothing when the node behind it is gone. The title is the node's label, in no language's wording, and
+# only for a node its author named: "(unnamed)" is what every unnamed node is called, so it tells none
+# apart and is not recorded.
+static func finished_on(
+	journey: Dictionary, reached_node: String, reached_choice: int = -1
+) -> Dictionary:
+	var nodes: Dictionary = journey.get("nodes", {})
+	var minigames: Array = _as_array(journey.get("minigames", []))
+	var title: String = ""
+	if JourneyData.graph_node_own_name(nodes, reached_node, minigames) != "":
+		title = JourneyData.graph_node_label(nodes, reached_node, minigames)
+	var release: Variant = journey.get("release", {})
+	return {
+		"reached_node": reached_node,
+		"reached_title": title,
+		"reached_choice": reached_choice,
+		"journey_revision":
+		int((release as Dictionary).get("revision", 0)) if release is Dictionary else 0,
+	}
 
 
 static func _leads_nowhere(edge: Variant) -> bool:
@@ -289,17 +432,39 @@ static func earlier_part(link: Dictionary, journeys: Array) -> Dictionary:
 	return {}
 
 
-# The installed journeys that continue the journey `journey_id` (each has a "sequel_link").
+# Whether the journey `own_id`, whose link is `link`, continues the journey `earlier_id`. The one rule for
+# it, shared by the catalogue's series (JourneySeries), the end screen's ▶ CONTINUE TO (SequelStart) and
+# sequels_of. A journey never continues itself: only a hand-edited file can say so, and it would go
+# straight on into itself for ever.
+static func continues(link: Dictionary, own_id: String, earlier_id: String) -> bool:
+	if not has_link(link) or earlier_id.strip_edges() == "":
+		return false
+	return str(link["id"]) == earlier_id and own_id != earlier_id
+
+
+# The order sequels of one journey are shown in, everywhere: by title, then by folder so that two with
+# one title keep their order from scan to scan. Each is a dictionary with "title" and "folder".
+static func comes_before(first: Dictionary, second: Dictionary) -> bool:
+	var by_title: int = str(first.get("title", "")).naturalnocasecmp_to(
+		str(second.get("title", ""))
+	)
+	if by_title != 0:
+		return by_title < 0
+	return str(first.get("folder", "")) < str(second.get("folder", ""))
+
+
+# The installed journeys that continue the journey `journey_id` (each has a "sequel_link"), in the order
+# they are shown (comes_before).
 static func sequels_of(journey_id: String, journeys: Array) -> Array:
 	var sequels: Array = []
-	if journey_id.strip_edges() == "":
-		return sequels
 	for journey: Variant in journeys:
 		if not (journey is Dictionary):
 			continue
 		var link: Dictionary = (journey as Dictionary).get("sequel_link", {})
-		if str(link.get("id", "")) == journey_id:
+		var own_id: String = str((journey as Dictionary).get("journey_id", ""))
+		if continues(link, own_id, journey_id):
 			sequels.append(journey)
+	sequels.sort_custom(comes_before)
 	return sequels
 
 

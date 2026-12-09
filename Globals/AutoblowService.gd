@@ -18,6 +18,10 @@ extends Node
 # ---------------------------------------------------------------------------
 
 signal connection_changed(connected: bool)
+## The device was asked to start or to stop a script, and did or did not answer. FHJ sends it nothing while
+## a round plays, so these moments (a round's start, a pause, a resume) are the only ones at which a drop
+## can be seen (DEVICE_REMEDIATION_DESIGN.md 2.2).
+signal answered(ok: bool)
 
 const EXPERIMENTAL_SETTING: String = "fhj/experimental/autoblow"
 const DISCOVERY_HOST: String = "https://latency.autoblowapi.com"
@@ -236,13 +240,15 @@ func _start_at(video_ms: int) -> bool:
 		"/sync-script/start", {"startTimeMs": maxi(0, video_ms + _one_way_ms)}
 	)
 	_playing = res.get("ok", false)
+	answered.emit(_playing)
 	return _playing
 
 
 func pause() -> void:
 	if _playing:
 		_playing = false
-		await _device_put("/sync-script/stop", {})
+		var res: Dictionary = await _device_put("/sync-script/stop", {})
+		answered.emit(bool(res.get("ok", false)))
 
 
 # Starts the script again at `video_ms` (resume, seek): re-anchors to the video, so no drift carries over.

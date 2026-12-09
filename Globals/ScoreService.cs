@@ -79,6 +79,16 @@ public partial class ScoreService : Node
     // score-gated fork reads. Folded into the saved total like everything else.
     private int _bonusScore = 0;
 
+    public int BonusScore => _bonusScore;
+
+    // RESTART ROUND: bonus score earned in the round being played again (a quick-time event's tier) is taken
+    // back, to what it was as the round began.
+    public void RestoreBonusScore(int points)
+    {
+        _bonusScore = Math.Max(0, points);
+        EmitSignal(SignalName.ScoreChanged, TotalScore);
+    }
+
     public void AddBonusScore(int points)
     {
         if (points <= 0)

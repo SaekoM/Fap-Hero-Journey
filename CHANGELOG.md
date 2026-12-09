@@ -178,8 +178,11 @@
   a player who finishes the earlier journey straight into the sequel, as into a next node: the cover closes over the
   last node and opens on the sequel's first, with no end screen between. The earlier journey's score is recorded.
   With a run saved in the sequel, the end screen shows instead and **▶ CONTINUE TO** asks before replacing it.
+  With two installed sequels that both go straight on, the end screen offers each: the app doesn't pick.
 - **A journey and its sequels share one card.** The catalogue shows a series as one card, tagged with how many parts
-  it has, and its page has a carousel of the parts; each part shows its own PLAY, scores and buttons. A search or
+  it has, and its page has a tab for each part under the title (**✓** finished, **▶** ready to continue into; ← / →
+  step between them); each part shows its own cover, PLAY, scores and buttons. Two sequels of one part sit
+  side by side. The card's rounds and length are those of the longest way through the series. A search or
   tag matching any part shows the series and opens it on that part. An earlier journey that is not installed is
   named in plain text on its sequel's page.
 - **▶ CONTINUE FROM.** Once you have finished the earlier journey, its sequel's page offers **▶ CONTINUE FROM**
@@ -192,11 +195,26 @@
   there (**▶ CONTINUE TO**, **GO STRAIGHT ON** and **▶ CONTINUE FROM** alike), and is tagged **⏭ START** on the
   canvas. START is the default, and **▶ PLAY** always starts at START. The earlier journey needs no change. A node picked there counts as a way into the
   journey, so a branch only a continued run reaches can be saved. Counters take their starting values, then the
-  carried ones replace them. An older FHJ starts at START.
+  carried ones replace them. An older FHJ starts at START; a sequel with a start that START doesn't lead to
+  asks for FHJ 0.9.4. A row still finds its ending by name when the earlier journey re-made that node.
+- **Saving warns about a STARTS FROM row whose node was deleted** (runs continued from that ending start at
+  START). A node that is cut and pasted back keeps its place in STARTS FROM, here and in any sequel that
+  names it as an ending: a cut node now comes back as the same node, not a copy.
 - **▶ TEST AS CONTINUED** in **⏭ CONTINUES FROM** saves and plays a sequel as a run continued from a picked ending,
-  with the TEST FROM HERE seeds standing in for the finished run.
-- **The journey page's cover fills its frame**, cropped at the edges, rather than sitting in dark bars, and a
-  series' cover no longer draws over the release screen and dialogs.
+  with the TEST FROM HERE seeds standing in for the finished run, carried as a real one is (only the kinds
+  ticked under CARRIES OVER).
+- **⚖ AUDIT can audit a continued run.** In a sequel with STARTS FROM nodes, **A RUN THAT BEGINS AT** in the
+  report picks START or a ⏭ node; the heatmap and ON ARRIVAL follow it.
+- A series card says which part matched a search or filter when it isn't the first (**MATCH: PART 2**), and
+  the catalogue's count is of cards. A sequel whose earlier journey isn't installed counts as Part 2.
+- **ACTIONS is for one run**: the run with the most rounds, like ROUNDS. It was every round added up.
+- A sequel's page no longer names the earlier journey's endings while that journey has mystery preview on
+  and you haven't finished it.
+- **The journey page's cover fills its frame**, cropped at the edges, rather than sitting in dark bars.
+- A sequel's page lists what a continued run plays from each **STARTS FROM** node under its own heading
+  (**⏭ CONTINUED FROM: …**), numbered from the top. Those rounds were listed last, numbered from 100000.
+  ROUNDS and the length on its card and page are those of the longest run, wherever it begins (the length
+  after the sequel is next saved in the builder).
 - A finished run now always records the node it ended on. It was left empty when a journey ended on a storyboard,
   a shop, a checkpoint or a fork choice leading nowhere.
 - **⧉ COPY ITS FLAGS, COUNTERS, ITEMS** in **⏭ CONTINUES FROM** adds the earlier journey's flags, counters and
@@ -256,7 +274,54 @@
   locked package needs FHJ 0.9.4 or newer; an older version refuses to import it. A journey locked by an older
   version keeps working as it did.
 
+### ◆ Builder
+
+- **Drafts: unfinished work is kept.** The builder keeps your work as a draft by itself every minute, when you
+  leave, and when the window closes. **SAVE DRAFT** (Ctrl+Shift+S) keeps it now and stays in the builder. A
+  draft is not checked, copied or converted, so a half-built journey can be kept, and the saved journey, its
+  saved run and its scores are untouched. **✎ EDIT JOURNEY** on a journey that has a draft asks **OPEN DRAFT**
+  or **OPEN SAVED**; opening the saved journey keeps the draft as a backup. A save that succeeds removes the
+  draft. **< BACK** with unsaved changes now offers **KEEP DRAFT & LEAVE**, **SAVE & LEAVE** and **DISCARD
+  CHANGES**. A draft points at your source files where they are: move one and it shows as missing.
+  A journey never saved shows in the catalogue as a **DRAFT** card (**CONTINUE EDITING**, **DELETE DRAFT**),
+  counted apart in the header; a saved journey with a draft is marked **DRAFT**. **EARLIER DRAFTS** lists up
+  to three older copies of the work, and **OPEN** on one makes it the draft. **DELETE DRAFT** is on a draft's
+  card and in the prompt **✎ EDIT JOURNEY** shows for a journey with a draft. Deleting a journey deletes its
+  draft.
+
+- **CHANGES: see what you changed before you save.** The button in the builder's top bar counts your changes since
+  the last save and lists them: nodes **ADDED**, **CHANGED** (with what changed in each: name, video, script,
+  connections…) and **REMOVED**, and the journey's own settings. Click a node's row to go to it. **MARK THEM ON
+  THE MAP** puts ＋ on new nodes and ● on changed ones. A node that only moved is not a change. **SAVE JOURNEY**
+  shows the same list first, with **SAVE** and **CANCEL**, when anything changed, and says that saving clears
+  your saved run and scores; **< BACK**'s prompt lists the changes too. Test plays save without asking.
+
+### ◆ Devices
+
+- **FHJ notices when a device drops, for every kind of device.** The banner now names the device and says what to
+  check: the device itself, Intiface, or your network. Before, a Handy or an Autoblow that dropped mid-round was
+  never noticed, and the banner only looked at serial and Intiface devices.
+- **The round pauses when your stroker disconnects.** A card says which device dropped and what to check. The
+  pause costs no score and a boss does not heal during it. FHJ keeps trying to reconnect the device, and when
+  it is back the card counts 3-2-1 and the round carries on (**RESUME NOW** skips the count); **PLAY ON WITHOUT
+  IT** carries on with no stroker; **RESTART ROUND** plays the round again exactly as it began (same clip and twists,
+  coins and items as they were, its score taken back); **OPTIONS** opens the connection settings. **OPTIONS → DEVICE ROUTING → IF THE
+  STROKER DISCONNECTS → Keep playing** turns the pause off.
+- **A run that restarted a round is marked ↺ RESTARTED**, with how many, on its end screen and on the journey's
+  scoreboard, beside ASSISTED and CONTINUED. A Save & Quit keeps the count. Each run on the scoreboard now also
+  keeps the app version and the journey's revision it was played on. Older runs read as before.
+- **A Handy that drops is reported.** When the Handy has taken nothing from the round's stream for five seconds,
+  FHJ says so, and says whether it is your network or the device. It goes on trying exactly as before, and says
+  when the Handy is back.
+- **An Intiface device that returns under another number moves again at once**, without a pause.
+- A vibrator, constrict or oscillate device, or restim, that drops shows a notice and rejoins when it is back.
+
 ### ◆ Fixes
+
+- **Leaving a new journey asks about your work.** **< BACK** left a journey that had never been saved without
+  a word, and the work was gone. It asks now, as it does for a saved journey.
+- **A new cover or map backdrop counts as an unsaved change.** Changing only those and pressing **< BACK** left
+  without asking.
 
 - **A copy you imported can be saved in the builder.** Saving went to the folder named after the journey, which was
   the original's, and was refused. A journey now saves back to its own folder; only renaming it moves it.

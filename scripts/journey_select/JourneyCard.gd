@@ -94,8 +94,16 @@ func setup_link(title: String, subtitle: String, glyph: String, accent: Color) -
 
 
 # `parts` is how many journeys the card stands for: a series (a journey and its sequels) shows its first
-# part, tagged with the count.
-func setup(journey: Dictionary, parts: int = 1) -> void:
+# part, tagged with the count. `match_note` says which part matched the search or filters when it is not
+# the one shown (JourneySeries.match_note), "" otherwise. `has_draft`: one of them has unsaved work kept
+# as a draft (JourneyDraft), which the card says with a DRAFT pill.
+func setup(
+	journey: Dictionary,
+	parts: int = 1,
+	series_totals: Dictionary = {},
+	match_note: String = "",
+	has_draft: bool = false
+) -> void:
 	var title: String = journey.get("title", "Unknown")
 	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # shown as its author wrote it
 	_title.text = title
@@ -109,17 +117,52 @@ func setup(journey: Dictionary, parts: int = 1) -> void:
 
 	# Cover overlays — built bottom-to-top: scrim, then difficulty pill, then tags.
 	_build_gradient_scrim()
-	_build_top_pills(str(journey.get("difficulty", "")), parts)
+	_build_top_pills(str(journey.get("difficulty", "")), parts, match_note, has_draft)
 	_build_tag_overlay(journey.get("tags", []))
 
+	# A series' card shows the longest way through its parts (JourneySeries longest_route); a journey on
+	# its own shows its own, which is the same thing.
 	var round_count: int = journey.get("total_rounds", (journey.get("rounds", []) as Array).size())
 	var total_secs: int = (journey.get("total_length_ms", 0) as int) / 1000
+	if not series_totals.is_empty():
+		round_count = int(series_totals.get("rounds", round_count))
+		total_secs = int(series_totals.get("length_ms", 0)) / 1000
 	_footer.text = (
 		tr("%d %s  ·  %s")
 		% [
 			round_count,
 			tr("ROUND") if round_count == 1 else tr("ROUNDS"),
 			"~" + _format_duration(total_secs),  # expected runtime — an estimate (audit / content sum)
+		]
+	)
+
+
+# A draft's card (JourneyDraft): work on a journey that has never been saved, so it has no rounds or length
+# to show, and can't be played. `draft` is its summary; `difficulty` its difficulty's name; `cover_path`
+# its cover when the file can be read, else "".
+func setup_draft(draft: Dictionary, difficulty: String, cover_path: String) -> void:
+	var title: String = str(draft.get("name", "")).strip_edges()
+	if title == "":
+		title = tr("Untitled draft")
+	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # shown as its author wrote it
+	_title.text = title
+
+	var img: Image = JourneyData.load_image_smart(cover_path) if cover_path != "" else null
+	if img != null:
+		_cover.texture = ImageTexture.create_from_image(img)
+	else:
+		_build_placeholder(title)
+
+	_build_gradient_scrim()
+	_build_top_pills(difficulty, 1, "", true)
+	_build_tag_overlay(draft.get("tags", []))
+	var node_count: int = int(draft.get("node_count", 0))
+	_footer.text = (
+		tr("%d %s  ·  EDITED %s")
+		% [
+			node_count,
+			tr("NODE") if node_count == 1 else tr("NODES"),
+			JourneyDraft.when_text(int(draft.get("saved_at", 0))),
 		]
 	)
 
@@ -200,8 +243,10 @@ func _build_gradient_scrim() -> void:
 
 
 # The pills along the cover's top-left corner: the colour-coded difficulty, then "3 PARTS" for a series.
-func _build_top_pills(difficulty: String, parts: int) -> void:
-	if difficulty == "" and parts <= 1:
+func _build_top_pills(
+	difficulty: String, parts: int, match_note: String = "", has_draft: bool = false
+) -> void:
+	if difficulty == "" and parts <= 1 and match_note == "" and not has_draft:
 		return
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
@@ -215,6 +260,14 @@ func _build_top_pills(difficulty: String, parts: int) -> void:
 		var parts_pill: Control = UITheme.make_tag_chip(tr("%d PARTS") % parts, UITheme.CYAN)
 		parts_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(parts_pill)
+	if match_note != "":
+		var match_pill: Control = UITheme.make_tag_chip(match_note, UITheme.MAGENTA)
+		match_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(match_pill)
+	if has_draft:
+		var draft_pill: Control = UITheme.make_tag_chip(tr("DRAFT"), UITheme.AMBER)
+		draft_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(draft_pill)
 	_cover.add_child(row)
 
 

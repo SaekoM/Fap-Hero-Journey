@@ -24,35 +24,35 @@ static func installed_sequels_of(earlier_id: String, journeys_dir: String) -> Ar
 		)
 		if not sequel.is_empty():
 			sequels.append(sequel)
-	sequels.sort_custom(
-		func(first: Dictionary, second: Dictionary) -> bool:
-			return str(first["title"]).naturalnocasecmp_to(str(second["title"])) < 0
-	)
+	sequels.sort_custom(JourneySequel.comes_before)
 	return sequels
 
 
-# The first installed sequel, by title, of the journey `finished_id` that its author set to GO STRAIGHT ON
-# and that this version of the app can play; {} for none. A player who finishes the journey goes straight
-# into it (GameLoop._go_straight_into).
+# The installed sequel of the journey `finished_id` that its author set to GO STRAIGHT ON and that this
+# version of the app can play: a player who finishes the journey goes straight into it
+# (GameLoop._go_straight_into). {} for none, and also when two or more ask for it: the app does not
+# guess between them, and the end screen offers each with ▶ CONTINUE TO.
 static func sequel_that_goes_straight_on(finished_id: String, journeys_dir: String) -> Dictionary:
-	for sequel: Dictionary in installed_sequels_of(finished_id, journeys_dir):
-		if (
-			bool(sequel.get("straight_on", false))
-			and UpdateService.app_meets(str(sequel.get("min_version", "")))
-		):
-			return sequel
-	return {}
+	var asking: Array = installed_sequels_of(finished_id, journeys_dir).filter(
+		func(sequel: Dictionary) -> bool:
+			return (
+				bool(sequel.get("straight_on", false))
+				and UpdateService.app_meets(str(sequel.get("min_version", "")))
+			)
+	)
+	return asking[0] if asking.size() == 1 else {}
 
 
 # The entry for the journey whose journey.json is `journey_data`, when it continues the journey
-# `earlier_id`; {} when it does not, or is an old rendition (which is not a journey of its own).
+# `earlier_id`; {} when it does not, or is an old rendition (which is not a journey of its own), or names
+# itself (only a hand-edited file can: it would go straight on into itself for ever).
 static func sequel_entry(
 	journey_data: Dictionary, folder: String, folder_name: String, earlier_id: String
 ) -> Dictionary:
 	if journey_data.is_empty() or JourneyRendition.is_rendition(journey_data):
 		return {}
 	var link: Dictionary = JourneySequel.parse_link(journey_data)
-	if not JourneySequel.has_link(link) or str(link["id"]) != earlier_id:
+	if not JourneySequel.continues(link, str(journey_data.get("JourneyId", "")), earlier_id):
 		return {}
 	return {
 		"folder": folder,
@@ -74,9 +74,13 @@ static func sequel_entry(
 # at START (JourneySequel.start_node_for). The walker is moved before GameLoop applies the carried start,
 # since moving it clears the run's flags and counters.
 #
+# `earlier` is the earlier journey as it is installed (JourneyScanner.parse_graph; on its own end screen,
+# the journey in play), for telling which ending a finished run of another revision reached
+# (JourneySequel.start_node_for_run). {} when it isn't installed: then only the node's id is gone by.
+#
 # Returns false, having started nothing, when the sequel's file cannot be read. The caller changes to
 # the game's scene.
-static func start_continued(sequel: Dictionary) -> bool:
+static func start_continued(sequel: Dictionary, earlier: Dictionary = {}) -> bool:
 	var folder: String = str(sequel.get("folder", ""))
 	var folder_name: String = str(sequel.get("folder_name", ""))
 	var play_journey: Dictionary = JourneyScanner.parse_graph(folder, folder_name)
@@ -93,8 +97,8 @@ static func start_continued(sequel: Dictionary) -> bool:
 		)
 		GameState.set_meta("_continued_run", true)
 	GameState.StartJourney(play_journey)
-	var start_node: String = JourneySequel.start_node_for(
-		link, str(finished_run.get("reached_node", "")), play_journey.get("nodes", {})
+	var start_node: String = JourneySequel.start_node_for_run(
+		link, finished_run, play_journey.get("nodes", {}), earlier
 	)
 	if start_node != "":
 		GameState.BeginAtNode(start_node)

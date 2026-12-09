@@ -40,6 +40,8 @@ const TRANSITION_HOLD_TIME: float = 0.30
 # the clip ends, and a skip that lands inside it ends the round.
 const CLIP_FADE_TIME: float = NodeTransition.CLIP_FADE_SECS
 const END_SCREEN_SCENE: String = "res://scenes/end_screen/EndScreen.tscn"
+# The rounds this run restarted, handed to the end screen across the scene change (EndScreen reads it once).
+const RUN_RESTARTS_META: String = "_run_restarts"
 const GAME_LOOP_SCENE: String = "res://scenes/game_loop/GameLoop.tscn"
 # Process frames the transition keeps the black up after the video reports a texture — see
 # _await_video_ready for why the texture alone isn't proof of a presented frame.
@@ -133,7 +135,65 @@ var _override_points: Array = []
 # auto-hiding HUD so it stays visible even when the rest of the HUD fades.
 var _device_warning_banner: PanelContainer = null
 var _device_warning_label: Label = null
-var _device_ever_seen: bool = false  # a device was present at some point this run (Slice 6 warning gate)
+# What is known of the devices this run is routed to: which is the stroker, and whether each is working
+# or has dropped, and why (DeviceHealth). The services report to it; the banner and the notices read it.
+var _device_health: DeviceHealth = DeviceHealth.new()
+# The round is held because the stroker dropped: everything it drives is stopped, under _device_card. The
+# game's own hold, not the player's pause: it costs no score and heals no boss.
+var _device_hold: bool = false
+var _device_card: Control = null
+# The stroker the player chose to play on without, until it comes back: its present drop is not held for,
+# and shows no second card.
+var _playing_on_without: String = ""
+# Options was opened from a held round, to reconnect the device: that visit costs no score either, even
+# once the device is back and the hold is over.
+var _options_open_over_a_hold: bool = false
+# The script of the round that is playing, kept so that the Handy or the Autoblow can be started on it
+# again from nothing when it comes back.
+var _round_script_path: String = ""
+# Getting the stroker back while the round is held: when the hold began, when to try next, how many tries,
+# and whether one is under way.
+var _device_hold_began_ms: int = 0
+var _next_stroker_try_ms: int = 0
+var _stroker_tries: int = 0
+var _stroker_try_in_flight: bool = false
+# Counts the holds, so that a try still under way from an earlier one is not taken for this one's.
+var _device_hold_run: int = 0
+# When Intiface was last asked to connect again: its handshake can take 10 s, and a second try started
+# meanwhile would open a second connection alongside it.
+var _last_intiface_connect_ms: int = -INTIFACE_CONNECT_GIVES_UP_MS
+const INTIFACE_CONNECT_GIVES_UP_MS: int = 12000
+# When Intiface was last asked to look for devices: a scan is not started on every try.
+var _last_intiface_scan_ms: int = 0
+const INTIFACE_SCAN_EVERY_MS: int = 10000
+# The serial port the stroker was on, to open again: what the player connected, which may not be saved.
+var _last_serial_port: String = ""
+# The stroker is back and the card counts down before the round carries on: when it reaches 0. 0 while
+# not counting.
+var _count_in_ends_ms: int = 0
+const COUNT_IN_SECS: int = 3
+# What the round on screen began from, for RESTART ROUND (DEVICE_REMEDIATION_DESIGN.md section 4):
+# {node_id, coins, bonus_score, inventory, run_state}. Taken as each round loads, before anything in it pays
+# or rolls; {} before the first round.
+var _round_start: Dictionary = {}
+# What the round on screen rolled: {pool_entry, effects, variants}, each only when it rolled one.
+var _round_rolls: Dictionary = {}
+# The rolls a restarted round plays with again, in place of rolling; {} for a round played the first time.
+var _rolls_to_replay: Dictionary = {}
+# Rounds restarted in this run, for the scoreboard.
+var _restarts_this_run: int = 0
+# Safe Words used since the round began: each made a save that stays, so a restart does not give it back.
+var _safe_words_used_this_round: int = 0
+# Seeds the choice of a boss's unruled branches (RoundTimelineScheduler), so a restarted round draws the
+# same ones.
+var _timeline_branch_seed: int = 0
+# The card's parts that change: while it waits for the device, and while it counts in.
+var _device_card_title: Label = null
+var _device_card_advice: Label = null
+var _device_card_status: Label = null
+var _device_card_play_on: Button = null
+var _device_card_resume_now: Button = null
+var _device_card_restart: Button = null
 
 const DELAY_STEP: int = 10  # [ ] ; ' nudge the per-backend delays by this many ms
 var _delay_toast: Label = null  # transient "delay X ms" feedback for the delay hotkeys
@@ -531,6 +591,10 @@ func _ready() -> void:
 	_continued_run = bool(GameState.get_meta("_continued_run", false))
 	if GameState.has_meta("_continued_run"):
 		GameState.remove_meta("_continued_run")
+	# Rounds restarted before a checkpoint save stay counted through the resume (set by JourneySelect).
+	_restarts_this_run = int(GameState.get_meta("_restarts_so_far", 0))
+	if GameState.has_meta("_restarts_so_far"):
+		GameState.remove_meta("_restarts_so_far")
 	if is_resuming:
 		GameState.remove_meta("_resuming")
 	else:
@@ -635,8 +699,11 @@ func _process(delta: float) -> void:
 			FunscriptPlayer.SyncTo(_video.stream_position)
 			_handy_feed()
 		# After the device work, so an attack fired this frame starts against the round's settled
-		# state. Runs during a takeover too — the timeline keeps advancing underneath one.
-		_tick_round_timeline(delta)
+		# state. Runs during a takeover too — the timeline keeps advancing underneath one. Not while
+		# the round is held for a device: parts of it go by the wall clock, and would run on.
+		if not _device_hold:
+			_tick_round_timeline(delta)
+	_tick_device_hold()
 	_apply_pause_penalty(delta)
 	_apply_pause_regen(delta)
 	_push_boss_stance()
@@ -657,7 +724,9 @@ func _process(delta: float) -> void:
 # checkpoint banner, shops/forks/storyboards) don't set _paused / _options_open,
 # so they're exempt. The accumulator resets the moment play resumes.
 func _apply_pause_penalty(delta: float) -> void:
-	if not (_paused or _options_open):
+	# A round held for a dropped device is not the player resting, and neither is the visit to Options
+	# made from it to reconnect.
+	if _device_hold or _options_open_over_a_hold or not (_paused or _options_open):
 		_pause_penalty_accum = 0.0
 		return
 	_pause_penalty_accum += delta
@@ -703,7 +772,9 @@ func _push_device_lock() -> void:
 # Rides the same per-second accumulator as the pause penalty, and shares its trigger, so the two can
 # never disagree about whether the game is paused.
 func _apply_pause_regen(delta: float) -> void:
-	if not (_paused or _options_open) or not _hp_bar_active or _timeline_data.is_empty():
+	var for_the_device: bool = _device_hold or _options_open_over_a_hold
+	var resting: bool = (_paused or _options_open) and not for_the_device
+	if not resting or not _hp_bar_active or _timeline_data.is_empty():
 		_pause_regen_accum = 0.0
 		return
 	var per_sec: int = int(_timeline_data.get("pause_regen_per_sec", 0))
@@ -1274,6 +1345,10 @@ func _load_current_round() -> void:
 		push_error("GameLoop: GameState has no current round — returning to menu")
 		_go_to_menu()
 		return
+	# A restarted round has just been given its start back, which is this same state: it is kept as it was.
+	if _rolls_to_replay.is_empty():
+		_take_the_round_start()
+	_round_rolls = {}
 	# Prewarm the Handy's HSP session now (script-agnostic /hsp/setup), so its round-trip overlaps the intro
 	# card / mystery reveal / video load ahead — leaving only the anchored /hsp/play at the actual round
 	# start. Handy WiFi only; fire-and-forget.
@@ -1447,6 +1522,7 @@ func _begin_round(round: Dictionary, cover: Control = null) -> void:
 		_enter_boss_mode(round)
 	elif _is_effect_round:
 		_enter_effect_mode(round)
+	_rolls_to_replay = {}  # every roll of the round is made by now
 
 	# Effect rounds get an animated intro card before playback starts (auto-advances; any
 	# cleanse choice stays in-round) — whenever the author left it on, even with no effects
@@ -1473,6 +1549,8 @@ func _begin_round(round: Dictionary, cover: Control = null) -> void:
 	# slow per-round handshake used to defer this by accident; now that ensure_ready is instant, the order is
 	# explicit. Scoring + beat bar stay on FunscriptPlayer's clock regardless.
 	#
+	_round_script_path = fs_path
+	_route_device_health()
 	_handy_begin_round(fs_path)
 	_autoblow_begin_round(fs_path)
 	# "I came" appears only once playback has been started — a hold completed during the reveal card or the
@@ -2168,7 +2246,7 @@ func _enter_effect_mode(round: Dictionary) -> void:
 			var pool: Array = JourneyData.catalog_subset(JourneyData.gameplay_effects(), selected)
 			if sensory_in_pool:
 				pool = pool + JourneyData.SENSORY_CATALOG
-			to_apply = _roll_from(pool)
+			to_apply = _rolled_effects(pool)
 		else:
 			to_apply = JourneyData.catalog_subset(JourneyData.gameplay_effects(), selected)
 
@@ -2385,7 +2463,11 @@ func _resolve_pool_round(round: Dictionary) -> void:
 	var total_w: int = 0
 	for w: int in weights:
 		total_w += w
-	var idx: int = ForkResolver.weighted_pick(weights, randi() % maxi(1, total_w))
+	# A restarted round draws the entry it drew the first time.
+	var idx: int = int(_rolls_to_replay.get("pool_entry", -1))
+	if idx < 0 or idx >= entries.size():
+		idx = ForkResolver.weighted_pick(weights, randi() % maxi(1, total_w))
+	_round_rolls["pool_entry"] = idx
 	var e: Dictionary = entries[idx]
 	if no_repeat:
 		GameState.MarkPoolClipPlayed(str(e.get("video_path", "")))
@@ -2499,6 +2581,18 @@ func _build_reveal_effects(entries: Array) -> Array:
 
 
 # Rolls one entry from `pool`, or rarely two (the "double" chance).
+# The effects an effect round rolls from `pool`: rolled afresh, or for a restarted round the ones it rolled
+# the first time.
+func _rolled_effects(pool: Array) -> Array:
+	var rolled: Array = (
+		(_rolls_to_replay["effects"] as Array).duplicate(true)
+		if _rolls_to_replay.has("effects")
+		else _roll_from(pool)
+	)
+	_round_rolls["effects"] = rolled.duplicate(true)
+	return rolled
+
+
 func _roll_from(pool: Array) -> Array:
 	if pool.is_empty():
 		return []
@@ -2672,6 +2766,7 @@ func _finish_available() -> bool:
 		is_instance_valid(_finish_btn)
 		and _finish_btn.visible
 		and not _finishing
+		and not _device_hold
 		and not _options_open
 		and not _outcome_playing
 		and not _round_ended_guard
@@ -3367,7 +3462,7 @@ func _load_video(path: String) -> void:
 		_start_no_video_fallback()
 		return
 	FunscriptPlayer.Play()
-	if _paused:
+	if _paused or _device_hold:
 		FunscriptPlayer.Pause()  # paused during that frame — the script must not start behind it
 
 
@@ -3431,7 +3526,7 @@ func _start_no_video_fallback() -> void:
 	_awaiting_new_clip = false  # nothing is coming for a transition to wait on
 	# No video: use funscript length to drive a timer so the round still advances.
 	FunscriptPlayer.Play()
-	if _paused:
+	if _paused or _device_hold:
 		FunscriptPlayer.Pause()  # paused while the clip was failing to open
 	var dur_ms: int = _active_round_length_ms
 	if dur_ms > 0:
@@ -3993,16 +4088,21 @@ func _go_straight_into(sequel: Dictionary) -> void:
 	)
 	_colour_the_cover()
 	await _node_transition.close()
+	# This run's scoreboard rank is for its end screen, which is skipped: left behind, a later end screen
+	# (the sequel's, or any journey's after the player leaves for the menu) would celebrate it.
+	var run_rank: Variant = GameState.get_meta("_run_rank", null)
+	if GameState.has_meta("_run_rank"):
+		GameState.remove_meta("_run_rank")
 	# The player held Esc through the close: they are on their way to the menu, and the sequel must not start
 	# (its handshake would be left for whatever journey is played next).
 	if _exiting or not is_inside_tree():
 		return
-	# This run's scoreboard rank is for its end screen, which is skipped: left behind, a later end screen of
-	# the sequel would celebrate it.
-	if GameState.has_meta("_run_rank"):
-		GameState.remove_meta("_run_rank")
-	if not SequelStart.start_continued(sequel):
-		# The sequel's file can't be read (its page says why): this journey's end screen, as without it.
+	if not SequelStart.start_continued(sequel, GameState.Journey):
+		# The sequel's file can't be read (its page says why): this journey's end screen, as without it,
+		# rank and all.
+		if run_rank != null:
+			GameState.set_meta("_run_rank", run_rank)
+		GameState.set_meta(RUN_RESTARTS_META, _restarts_this_run)
 		GameState.set_meta(TransitionStyle.END_SCREEN_COVER_META, true)
 		Transition.change_scene_under_a_cover(END_SCREEN_SCENE, cover_colour)
 		return
@@ -4025,6 +4125,7 @@ func _leave_for_the_end_screen() -> void:
 	if _leaving_for_the_end_screen:
 		return
 	_leaving_for_the_end_screen = true
+	GameState.set_meta(RUN_RESTARTS_META, _restarts_this_run)
 	var look: JourneyStyle = StyleInEffect.for_screen(_style_at_this_node)
 	if look.is_apps_own:
 		Transition.change_scene(END_SCREEN_SCENE)
@@ -4059,8 +4160,8 @@ func _give_the_run_its_carried_start(carried_start: Dictionary) -> void:
 
 # On finishing a journey, keeps its end state under the journey's id, so a sequel can continue from it
 # with coins, score, items, flags and counters (JourneySequel). A later finished run replaces it. Skipped
-# for a journey with no id to keep it under. The payload is the run-state part of a save, plus
-# `reached_node`, the ending the run finished on.
+# for a journey with no id to keep it under. The payload is the run-state part of a save, plus where the
+# run ended (JourneySequel.finished_on): `reached_node`, its title, and the journey's revision.
 func _capture_completion_carryover() -> void:
 	# A test play from the builder is not a finished run a sequel could continue from.
 	if _test_mode:
@@ -4079,7 +4180,12 @@ func _capture_completion_carryover() -> void:
 	payload.merge(GameState.CaptureSaveData())  # current_node, flags, counters, discovered, pool clips
 	# The node the run ended on. Not `current_node`: that is "" once a storyboard, shop or open fork
 	# choice ends the run, and a sequel starts according to this (JourneySequel.start_node_for).
-	payload["reached_node"] = str(GameState.ReachedNode)
+	payload.merge(
+		JourneySequel.finished_on(
+			journey, str(GameState.ReachedNode), int(GameState.ReachedChoice)
+		),
+		true
+	)
 	JourneySaveService.write_carryover(base_id, payload)
 
 
@@ -4114,6 +4220,11 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 				"rounds_total": total,
 				"assisted": GameState.MiniGameAssisted,
 				"continued": _continued_run,
+				# Rounds played again after a device dropped (RESTART ROUND), and what the run was played
+				# on: runs compare only on the same app and the same journey.
+				"restarts": _restarts_this_run,
+				"app_version": UpdateService.current_version(),
+				"journey_revision": _journey_revision(),
 			}
 		)
 	)
@@ -4121,6 +4232,14 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 	# an abandoned run's rank is never celebrated).
 	if completed:
 		GameState.set_meta("_run_rank", rank)
+
+
+# The revision of the journey being played (JourneyRelease), or 0 for one never given a revision.
+func _journey_revision() -> int:
+	var release: Variant = GameState.Journey.get("release", {})
+	if release is Dictionary:
+		return int((release as Dictionary).get("revision", 0))
+	return 0
 
 
 # Returns from a test play to the builder, reloading the same journey so the
@@ -4192,6 +4311,7 @@ func _write_journey_save() -> bool:
 		"score_record": score_data,
 		"play_log": GameState.CapturePlayLog(),
 		"continued": _continued_run,
+		"restarts": _restarts_this_run,
 	}
 	# GameState owns the graph-native position fields (current_node,
 	# rounds_entered, flags, discovered) — merge them in under their own names so
@@ -4261,6 +4381,7 @@ func _on_save_item_used() -> void:
 		_show_toast("✕  SAVING DISABLED IN TEST")
 		return
 	var ok: bool = _write_journey_save()
+	_safe_words_used_this_round += 1
 	if ok:
 		_show_toast("✓  PROGRESS SAVED")
 	else:
@@ -4458,6 +4579,8 @@ func _show_toast(text: String, hold: float = 1.6) -> void:
 
 
 func _on_options_pressed() -> void:
+	_options_open_over_a_hold = _device_hold
+	_count_in_ends_ms = 0  # a count under way starts again, whole, when Options closes
 	_video.paused = true
 	FunscriptPlayer.Pause()
 	_options_open = true  # counts as an active pause for the score penalty
@@ -4474,18 +4597,22 @@ func _on_options_pressed() -> void:
 
 func _on_options_closed() -> void:
 	_options_open = false
+	_options_open_over_a_hold = false
 	_update_muffle()
 	# Only resume if the round was not separately paused via the pause button —
-	# in that case the effect clock must stay frozen until the player resumes.
-	if not _paused:
+	# in that case the effect clock must stay frozen until the player resumes. Nor while the round is
+	# held for a dropped device: that hold resumes it, when the device is back.
+	if not _paused and not _device_hold:
 		_video.paused = false
 		FunscriptPlayer.Resume()
 		InventoryService.SetPaused(false)
 		_handy_resume()
 		_autoblow_resume()
-	# Output mode may have changed in Options — re-evaluate the disconnect
-	# banner against whatever backend is now selected.
-	_refresh_device_warning()
+	# The routing may have changed in Options, or a device been reconnected there: work out again which
+	# devices this run is routed to, and the banner follows.
+	_route_device_health()
+	if _device_hold:
+		_next_stroker_try_ms = 0  # try at once: it may have been reconnected in Options
 	# Beat-bar visibility setting may have toggled — create or destroy the bar
 	# to match the new state without requiring the user to exit the journey.
 	_refresh_beat_bar_visibility()
@@ -4504,8 +4631,8 @@ func _on_options_closed() -> void:
 
 
 func _toggle_pause() -> void:
-	# The round "I came" ended is past pausing.
-	if _finish_tearing_down:
+	# The round "I came" ended is past pausing, and one held for a device is stopped already.
+	if _finish_tearing_down or _device_hold:
 		return
 	# A "Restless" curse forbids pausing this round.
 	if _curse_no_pause and not _paused:
@@ -4616,6 +4743,7 @@ func _handy_begin_round(fs_path: String) -> void:
 	# full ~9-call handshake; later rounds skip straight to setup+play, so the device starts near-instantly.
 	if not await HandyService.ensure_ready():
 		_show_toast("✕  THE HANDY IS UNREACHABLE — CHECK KEYS / WIFI", 5.0)
+		_device_dropped(DeviceHealth.HANDY_ID, HandyService.why_unreachable())
 		return
 	HandyService.load_actions(JourneyData.read_funscript_actions(fs_path))
 	# Bake in this round's active stroke effects (boss/curse modifiers are added
@@ -4627,12 +4755,14 @@ func _handy_begin_round(fs_path: String) -> void:
 	# server_time line up — the video keeps advancing during the setup round-trip, and a stale snapshot here
 	# is what left the device ~1s behind for the round.
 	if not await HandyService.start(_handy_video_ms):
+		# Not counted as a drop: this also happens for a round whose script is empty or unreadable.
 		_show_toast("✕  HANDY SYNC FAILED — ROUND PLAYS WITHOUT IT", 5.0)
 		return
 	_handy_ready = true
+	_device_heard_from(DeviceHealth.HANDY_ID)
 	# The setup above takes network round-trips; a pause that landed meanwhile found _handy_ready false
 	# and couldn't reach the device, so honour it now rather than leave the Handy stroking behind it.
-	if _paused:
+	if _paused or _device_hold:
 		_handy_pause()
 	await HandyService.set_slider(SettingsService.get_range_min(), SettingsService.get_range_max())
 
@@ -4726,9 +4856,10 @@ func _autoblow_begin_round(fs_path: String) -> void:
 	)
 	if not await AutoblowService.start(_handy_video_ms):
 		_show_toast("✕  AUTOBLOW SYNC FAILED — ROUND PLAYS WITHOUT IT", 5.0)
+		_device_dropped(DeviceHealth.AUTOBLOW_ID, DeviceHealth.REASON_UNKNOWN)
 		return
 	_autoblow_ready = true
-	if _paused:  # a pause that landed during the upload couldn't reach the device yet
+	if _paused or _device_hold:  # a pause that landed during the upload couldn't reach the device yet
 		_autoblow_pause()
 
 
@@ -5062,9 +5193,18 @@ func _load_round_timeline(round: Dictionary) -> void:
 		# would be judging conditions against a player who has not done anything yet — which is the whole
 		# point of having conditions. Alternatives are content-only and carry no conditions, so those are
 		# still rolled and baked once, here.
-		_timeline_data = RoundTimeline.apply_variants(
-			_timeline_data, RoundTimeline.roll_variants(_timeline_data, rng)
+		# A restarted round plays the variants it rolled the first time.
+		var picks: Dictionary = (
+			(_rolls_to_replay["variants"] as Dictionary).duplicate(true)
+			if _rolls_to_replay.has("variants")
+			else RoundTimeline.roll_variants(_timeline_data, rng)
 		)
+		_round_rolls["variants"] = picks.duplicate(true)
+		_timeline_data = RoundTimeline.apply_variants(_timeline_data, picks)
+		# Branches without a rule are drawn as the fight reaches them, from this seed: one draw per round,
+		# kept, so a restarted round meets the same ones.
+		_timeline_branch_seed = int(_rolls_to_replay.get("branch_seed", rng.randi()))
+		_round_rolls["branch_seed"] = _timeline_branch_seed
 
 
 # Records where the stroke count is now, and forgets anything older than the window.
@@ -5478,11 +5618,14 @@ func _tick_round_timeline(delta: float) -> void:
 		var length_s: float = _video.get_stream_length()
 		if length_s <= 0.0:
 			return  # duration not known yet — resolving end-anchored events would be a guess
+		var branch_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+		branch_rng.seed = _timeline_branch_seed
 		_timeline_scheduler = RoundTimelineScheduler.new(
 			RoundTimeline.with_attack_dodges(
 				_timeline_data, GameState.Journey.get("minigames", []), int(length_s * 1000.0)
 			),
-			int(length_s * 1000.0)
+			int(length_s * 1000.0),
+			branch_rng
 		)
 		# The encounter's music starts with the round, not on an event, and loops underneath it.
 		var bgm: Dictionary = _timeline_data.get("bgm", {})
@@ -6379,6 +6522,7 @@ func _input(event: InputEvent) -> void:
 						not _is_overlay_open
 						or _bake_waiting
 						or _held_qte != null
+						or _device_hold
 						or _overlay_exits_by_hold()
 					):
 						if is_instance_valid(_session_panel):
@@ -6564,15 +6708,31 @@ func _connect_signals() -> void:
 	# correct state via _refresh_device_warning(). DeviceAdded / DeviceRemoved
 	# matter independently of Connected/Disconnected: a device can drop
 	# (battery, Bluetooth, USB unplug) while Intiface itself stays running.
-	ButtplugService.connect("Connected", _refresh_device_warning)
-	ButtplugService.connect("Disconnected", _refresh_device_warning)
+	ButtplugService.connect("Connected", _on_intiface_changed)
+	ButtplugService.connect("Disconnected", _on_intiface_changed)
 	ButtplugService.connect(
-		"DeviceAdded", func(_n: String, _i: int) -> void: _refresh_device_warning()
+		"DeviceAdded", func(_n: String, _i: int) -> void: _on_intiface_changed()
 	)
-	ButtplugService.connect("DeviceRemoved", func(_i: int) -> void: _refresh_device_warning())
-	SerialDeviceService.connect("Connected", _refresh_device_warning)
-	SerialDeviceService.connect("Disconnected", _refresh_device_warning)
-	_refresh_device_warning()
+	ButtplugService.connect("DeviceRemoved", func(_i: int) -> void: _on_intiface_changed())
+	ButtplugService.connect("ErrorOccurred", _on_intiface_error)
+	SerialDeviceService.connect(
+		"Connected", func() -> void: _device_heard_from(DeviceHealth.SERIAL_ID)
+	)
+	SerialDeviceService.connect(
+		"Disconnected",
+		func() -> void: _device_dropped(DeviceHealth.SERIAL_ID, DeviceHealth.REASON_DEVICE)
+	)
+	RestimService.connect("Connected", func() -> void: _device_heard_from(DeviceHealth.RESTIM_ID))
+	RestimService.connect(
+		"Disconnected",
+		func() -> void: _device_dropped(DeviceHealth.RESTIM_ID, DeviceHealth.REASON_UNKNOWN)
+	)
+	HandyService.dropped.connect(
+		func(reason: String) -> void: _device_dropped(DeviceHealth.HANDY_ID, reason)
+	)
+	HandyService.came_back.connect(_on_handy_came_back)
+	AutoblowService.answered.connect(_on_autoblow_answered)
+	_route_device_health()
 
 
 # ---------------------------------------------------------------------------
@@ -6580,42 +6740,646 @@ func _connect_signals() -> void:
 # ---------------------------------------------------------------------------
 
 
-# Updates the disconnect banner to reflect the currently selected output mode
-# and the relevant connection state. Called from connect/disconnect/device
-# signals on both backends, plus once at startup so a session that's already
-# in a bad state when the game scene loads still shows the warning.
-#
-# Buttplug has three distinct states the banner distinguishes:
-#   • Intiface itself is not connected → reconnect Intiface in Options.
-#   • Intiface connected but no device available → the device has dropped
-#     (battery, Bluetooth, USB unplug). Power it on / re-pair it.
-#   • The user has a specific device selected from a prior session, that
-#     device isn't present, BUT a different device IS — commands are silently
-#     going to the fallback device. Tell the user about the mismatch so they
-#     either connect their preferred device or update their selection.
-# Serial has only one failure mode (port closed) — message stays simple.
-#
-# Hidden when: the selected backend has a device AND either the user has no
-# specific preference (selected_device is empty) or the selected one is
-# present.
+# The banner at the top of a round: the stroker that has dropped and what to check, or else an extra that
+# has (DeviceHealth.banner_text). Only for a device that was working earlier in this run, so a session
+# with no toy never nags; it clears itself when the device is back.
 func _refresh_device_warning() -> void:
 	if _device_warning_banner == null:
 		return
-	# A device is "present" if serial is connected or Intiface has a live device. Multi-device makes
-	# "which device" fuzzy, so this is a general presence check across both backends.
-	var serial_up: bool = SerialDeviceService.SerialConnected
-	var bp_up: bool = ButtplugService.BpConnected and ButtplugService.GetActiveDeviceName() != ""
-	if serial_up or bp_up:
-		_device_ever_seen = true
-		_device_warning_banner.visible = false
+	var warning: String = _device_health.banner_text()
+	_device_warning_banner.visible = warning != ""
+	if warning != "":
+		_device_warning_label.text = warning
+
+
+# Works out again which devices this run is routed to, from the player's saved routing, and what is
+# known of each right now. Called as the scene opens, as each round begins and when Options closes: the
+# routing can only have changed there.
+#
+# A device is marked as working here only on what is true this moment (an open serial port, restim's open
+# socket, a device Intiface lists). The Handy and the Autoblow keep a "connected" from their last sync,
+# which says nothing of now: they are marked when a round actually starts on them.
+func _route_device_health() -> void:
+	var stroke_target: String = SettingsService.get_stroke_target()
+	var vibration_routes: Dictionary = SettingsService.get_vibration_routes()
+	var oscillate_routes: Dictionary = SettingsService.get_oscillate_routes()
+	# restim is driven whenever it is connected, so once it has been seen it stays one of the devices:
+	# dropped, it is still what dropped.
+	var restim_in_use: bool = (
+		RestimService.RestimConnected or _device_health.has_device(DeviceHealth.RESTIM_ID)
+	)
+	var routed: Array = DeviceHealth.routed_devices(
+		stroke_target,
+		vibration_routes,
+		SettingsService.get_constrict_routes(),
+		oscillate_routes,
+		restim_in_use
+	)
+	# The script player falls back to the old output setting on exactly this (FunscriptPlayer
+	# .BuildRoutingPlan): no stroke target, and no vibration or oscillate route.
+	if stroke_target == "" and vibration_routes.is_empty() and oscillate_routes.is_empty():
+		var old_stroker: Dictionary = _stroker_of_the_old_output_setting()
+		if old_stroker.is_empty():
+			# Its device is not there to be found now: the one tracked so far is still the stroker.
+			old_stroker = _device_health.stroker()
+		if not old_stroker.is_empty():
+			routed = routed.filter(
+				func(device: Dictionary) -> bool: return device["id"] != old_stroker["id"]
+			)
+			(
+				routed
+				. push_front(
+					{
+						"id": old_stroker["id"],
+						"name": old_stroker["name"],
+						"role": DeviceHealth.ROLE_STROKER,
+					}
+				)
+			)
+	_device_health.set_devices(routed)
+	if SerialDeviceService.SerialConnected:
+		_device_health.heard_from(DeviceHealth.SERIAL_ID)
+		_last_serial_port = SerialDeviceService.ConnectedPortName
+	if RestimService.RestimConnected:
+		_device_health.heard_from(DeviceHealth.RESTIM_ID)
+	_reconcile_intiface_devices()
+	if _playing_on_without != "" and not _device_health.is_dropped(_playing_on_without):
+		_playing_on_without = ""  # it is back, or no longer routed: a later drop is held for
+	_refresh_device_warning()
+
+
+# A player who never set up routing is driven by the old output setting (FunscriptPlayer
+# .BuildLegacyPlan): the serial device, or the device selected in Intiface. That one device is tracked as
+# the stroker. {} when the setting is Intiface and its device is not listed now.
+func _stroker_of_the_old_output_setting() -> Dictionary:
+	if SettingsService.get_output_mode() == "serial":
+		return {
+			"id": DeviceHealth.SERIAL_ID,
+			"name": DeviceHealth.name_of(DeviceHealth.SERIAL_ID),
+			"role": DeviceHealth.ROLE_STROKER,
+		}
+	var active_name: String = ButtplugService.GetActiveDeviceName()
+	if active_name == "":
+		return {}
+	for entry: Variant in ButtplugService.GetDeviceCatalog():
+		var device_id: String = str((entry as Dictionary).get("id", ""))
+		if DeviceHealth.name_of(device_id) == active_name:
+			return {"id": device_id, "name": active_name, "role": DeviceHealth.ROLE_STROKER}
+	return {}
+
+
+# A service says a device is working (a command went through, or it connected).
+func _device_heard_from(id: String) -> void:
+	_on_device_event(id, _device_health.heard_from(id))
+
+
+# A service says a device has disconnected.
+func _device_dropped(id: String, reason: String) -> void:
+	_on_device_event(id, _device_health.dropped(id, reason))
+
+
+# What a report about a device changed: a notice for a device that dropped or came back after working in
+# this run, and the banner follows.
+func _on_device_event(id: String, event: String) -> void:
+	if event == DeviceHealth.EVENT_NONE:
 		return
-	# Nothing connected right now. Only warn if a device WAS present this run — so a funscript-only
-	# session with no toy never nags — and the banner clears itself the moment a device returns.
-	if _device_ever_seen:
-		_device_warning_label.text = "✕  DEVICE DISCONNECTED  —  RECONNECT IN OPTIONS"
-		_device_warning_banner.visible = true
+	var known: Dictionary = _device_health.device(id)
+	print(
+		(
+			"GameLoop: %s %s (%s)"
+			% [
+				str(known.get("name", id)),
+				"is back" if event == DeviceHealth.EVENT_BACK else "dropped",
+				str(known.get("reason", "")) if event == DeviceHealth.EVENT_DROPPED else "",
+			]
+		)
+	)
+	if event == DeviceHealth.EVENT_BACK and id == _playing_on_without:
+		_playing_on_without = ""  # a later drop of it is a new one, and is held for
+	if bool(known.get("was_working", false)):
+		var device_name: String = str(known.get("name", id))
+		if event == DeviceHealth.EVENT_BACK:
+			_show_toast("✓  %s IS BACK" % device_name.to_upper(), 3.0)
+		elif str(known.get("role", "")) == DeviceHealth.ROLE_EXTRA:
+			_show_toast("✕  %s" % DeviceHealth.title_of(device_name), 4.0)
+	_refresh_device_warning()
+
+
+# ── The round held for a dropped stroker (DEVICE_REMEDIATION_DESIGN.md section 3) ──
+
+
+# Every frame: begins the hold when the stroker has dropped and the round can be held, and ends it when
+# the stroker is back (or is no longer the stroker).
+func _tick_device_hold() -> void:
+	if not _device_hold:
+		if _round_should_be_held_for_the_stroker():
+			_begin_device_hold()
+		return
+	if _round_is_ending():
+		_drop_device_hold()  # the round went on its way under the card: nothing is left to resume
+		return
+	if _options_open:
+		return  # the player is reconnecting it there: nothing is tried behind them, and nothing counts
+	if not SettingsService.get_pause_on_stroker_drop():
+		_play_on_without_the_stroker()  # "Keep playing" was picked in Options, opened from the card
+		return
+	if _device_health.stroker().is_empty():
+		_end_device_hold(false)  # no stroker is routed any more (changed in Options): nothing to wait for
+		return
+	if _device_health.stroker_needs_the_round_held():
+		if _count_in_ends_ms != 0:
+			_stop_counting_in()  # it dropped again before the count was out
+		_try_to_get_the_stroker_back_when_due()
+		return
+	# The stroker is back: count in, then carry on.
+	if _count_in_ends_ms == 0:
+		_begin_counting_in()
+	elif Time.get_ticks_msec() >= _count_in_ends_ms:
+		_end_device_hold(true)
 	else:
-		_device_warning_banner.visible = false
+		_show_the_count()
+
+
+# The round is finished or on its way out: ended, "I came" confirmed, its outcome playing, or the player
+# leaving.
+func _round_is_ending() -> bool:
+	return (
+		_round_ended_guard
+		or _finish_tearing_down
+		or _outcome_playing
+		or _leaving_for_the_end_screen
+		or _exiting
+	)
+
+
+func _round_should_be_held_for_the_stroker() -> bool:
+	if not _device_health.stroker_needs_the_round_held():
+		return false
+	if str(_device_health.stroker()["id"]) == _playing_on_without:
+		return false
+	if not SettingsService.get_pause_on_stroker_drop():
+		return false
+	# Only a round that is playing: not one on its way out, and not while something else has the screen
+	# (a quick-time event is answered first; the player's own pause and Options are left alone).
+	if _round_is_ending() or not _video.is_playing():
+		return false
+	return not (_is_overlay_open or _paused or _options_open or _map_open)
+
+
+# Stops everything the round drives, as a quick-time event's hold does, and shows the card. Not the
+# player's pause: _paused stays false, so there is no pause penalty and a boss does not heal, and the
+# Restless curse, which forbids the player pausing, does not come into it.
+func _begin_device_hold() -> void:
+	_device_hold = true
+	_device_hold_began_ms = Time.get_ticks_msec()
+	_device_hold_run += 1
+	_stroker_try_in_flight = false
+	_next_stroker_try_ms = _device_hold_began_ms + int(DeviceHealth.RETRY_EVERY_SECS * 1000.0)
+	_stroker_tries = 0
+	_count_in_ends_ms = 0
+	_is_overlay_open = true  # mutes the round's hotkeys, as a shop does
+	# The HUD goes, as under a quick-time event's hold: the card stops the mouse, but a HUD button that
+	# kept the keyboard's focus would still take Space and Enter from under it.
+	_hud_suppressed = true
+	_hud.visible = false
+	_video.paused = true
+	_end_timer.paused = true
+	InventoryService.SetPaused(true)
+	if is_instance_valid(_audio_cues):
+		_audio_cues.set_paused(true)
+	FunscriptPlayer.Pause()
+	_handy_pause()
+	_autoblow_pause()
+	_show_device_card()
+
+
+# Takes the card away and lets the round carry on. `stroker_is_back`: the device answered again (the round
+# is started on it afresh), as against the player playing on without it.
+func _end_device_hold(stroker_is_back: bool) -> void:
+	_drop_device_hold()
+	# With the player's own pause or Options still up, that is what resumes the round, when it ends.
+	if _paused or _options_open:
+		return
+	_video.paused = false
+	InventoryService.SetPaused(_effect_lingering)
+	FunscriptPlayer.Resume()
+	if stroker_is_back:
+		_start_the_stroker_again()
+	elif str(_device_health.stroker().get("id", "")) == DeviceHealth.AUTOBLOW_ID:
+		# Playing on without it: an Autoblow that was tried has forgotten the round's script (the check
+		# clears it), so it is started on the round from nothing; if it is still gone, that just fails.
+		_handy_resume()
+		if not AutoblowService.is_override_active():
+			_autoblow_begin_round(_round_script_path)
+	else:
+		_handy_resume()
+		_autoblow_resume()
+
+
+# Takes the hold and its card away without resuming anything, and puts back what only the hold stopped:
+# the HUD, the boss's sounds and the end timer, which neither the player's pause nor Options touch.
+func _drop_device_hold() -> void:
+	_device_hold = false
+	_is_overlay_open = false
+	_count_in_ends_ms = 0
+	if is_instance_valid(_device_card):
+		_device_card.queue_free()
+	_device_card = null
+	_device_card_title = null
+	_device_card_advice = null
+	_device_card_status = null
+	_device_card_play_on = null
+	_device_card_resume_now = null
+	_device_card_restart = null
+	_hud_suppressed = false
+	if not _curse_hud_hidden and not _hud_held_for_transition:
+		_hud.visible = true
+	_end_timer.paused = _paused
+	if is_instance_valid(_audio_cues):
+		_audio_cues.set_paused(false)
+
+
+# The stroker is back after a hold. A serial or Intiface device follows the video the moment the script
+# player resumes. The Handy and the Autoblow are started on the round from nothing, as a round's start
+# does: the session it had is stale, and a round that began without it never had one. Not while an
+# override item owns the device, which seats its own stream.
+#
+# A Handy that cannot be started on it after all has dropped again (it answered, then went before the count
+# was out): that is reported, so the round is held for it again rather than played on without a word. A
+# failed Autoblow start reports itself (_autoblow_begin_round).
+func _start_the_stroker_again() -> void:
+	var stroker_id: String = str(_device_health.stroker().get("id", ""))
+	if stroker_id == DeviceHealth.HANDY_ID and not HandyService.is_override_active():
+		await _handy_begin_round(_round_script_path)
+		if is_inside_tree() and not _handy_ready and _round_script_path != "":
+			_device_dropped(DeviceHealth.HANDY_ID, HandyService.why_unreachable())
+	elif stroker_id == DeviceHealth.AUTOBLOW_ID and not AutoblowService.is_override_active():
+		_autoblow_begin_round(_round_script_path)
+	else:
+		_handy_resume()
+		_autoblow_resume()
+
+
+# The card over a held round: which device dropped and what to check, and the ways on.
+func _show_device_card() -> void:
+	var the_stroker: Dictionary = _device_health.stroker()
+	var overlay: ColorRect = ColorRect.new()
+	overlay.color = Color(0.0, 0.0, 0.0, 0.82)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	_device_card = overlay
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 14)
+	center.add_child(column)
+
+	_device_card_title = Label.new()
+	_device_card_title.text = DeviceHealth.title_of(str(the_stroker.get("name", "")))
+	_device_card_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.style_label(_device_card_title, UITheme.AMBER, 22, true)
+	column.add_child(_device_card_title)
+
+	_device_card_advice = Label.new()
+	_device_card_advice.text = DeviceHealth.advice_for(str(the_stroker.get("reason", "")))
+	_device_card_advice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.style_label(_device_card_advice, UITheme.WHITE_SOFT, 14, false)
+	column.add_child(_device_card_advice)
+
+	_device_card_status = Label.new()
+	_device_card_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.style_label(_device_card_status, UITheme.DARK_TEXT, 12, false)
+	column.add_child(_device_card_status)
+	_show_the_tries()
+
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	column.add_child(buttons)
+	var play_on: Button = Button.new()
+	play_on.text = "PLAY ON WITHOUT IT"
+	play_on.tooltip_text = UITheme.wrap_tip(
+		"Carry on with the round with no stroker. If the device comes back it rejoins by itself."
+	)
+	UITheme.style_button(play_on, UITheme.PURPLE_MID)
+	play_on.pressed.connect(_play_on_without_the_stroker)
+	buttons.add_child(play_on)
+	_device_card_play_on = play_on
+	var resume_now: Button = Button.new()
+	resume_now.text = "RESUME NOW"
+	resume_now.tooltip_text = UITheme.wrap_tip(
+		"Carry on with the round without waiting for the count."
+	)
+	UITheme.style_button(resume_now, UITheme.CYAN)
+	resume_now.pressed.connect(_end_device_hold.bind(true))
+	resume_now.visible = false  # only while counting in
+	buttons.add_child(resume_now)
+	_device_card_resume_now = resume_now
+	var restart: Button = Button.new()
+	restart.text = "RESTART ROUND"
+	restart.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Play this round again from its start, exactly as it began: the same clip and the same twists, with your coins and items as they were. What you scored in it is taken back."
+		)
+	)
+	UITheme.style_button(restart, UITheme.PURPLE_MID)
+	restart.pressed.connect(_restart_round)
+	restart.visible = _can_restart_round()
+	buttons.add_child(restart)
+	_device_card_restart = restart
+	var options: Button = Button.new()
+	options.text = "OPTIONS"
+	options.tooltip_text = UITheme.wrap_tip("Open the connection settings to reconnect the device.")
+	UITheme.style_button(options, UITheme.PURPLE_MID)
+	options.pressed.connect(_on_options_pressed)
+	buttons.add_child(options)
+	play_on.grab_focus()  # the keyboard is the card's, not a HUD button's under it
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE  # hidden while a round plays
+
+
+# ── RESTART ROUND (DEVICE_REMEDIATION_DESIGN.md section 4) ──
+
+
+# Keeps what the round about to load begins from: coins, bonus score, owned items and running effects, and
+# the run's flags, counters, pool clips and mini-game attempts. Before its opening gift, interest or toll,
+# which RESTART ROUND then pays once, against this state.
+func _take_the_round_start() -> void:
+	_safe_words_used_this_round = 0
+	_round_start = {
+		"node_id": GameState.CurrentNodeId(),
+		"coins": CoinService.Balance,
+		"bonus_score": ScoreService.BonusScore,
+		"inventory": InventoryService.CaptureRoundStart(),
+		"run_state": GameState.CaptureRoundStart(),
+	}
+
+
+# Whether the round on screen can be restarted: its start is known, and it is playing, not ending, and not
+# a round played after "I came".
+func _can_restart_round() -> bool:
+	if _round_start.is_empty() or _finishing or _round_is_ending():
+		return false
+	return str(_round_start.get("node_id", "")) == GameState.CurrentNodeId()
+
+
+# RESTART ROUND: the round is ended without being played out (no score banked, nothing paid, nothing
+# logged), everything it began from is put back, and it is loaded again with the rolls it had. Not a new
+# round: the round's number stays as it is. If the stroker is still gone, the round is held again at its
+# first frame, under the same card.
+func _restart_round() -> void:
+	if not _can_restart_round():
+		return
+	_round_ended_guard = true  # nothing else ends this pass
+	_device_hold_run += 1  # a try at the device still under way is not answered for this round
+	_hud_held_for_transition = true  # the HUD comes back under the cover, not in front of the player
+	_hide_finish_button()
+	_drop_device_hold()
+	_remove_warmup_skip_button()
+	_end_timer.stop()  # a round without video ends on this timer, which must not end the next pass
+	_finish_round_timeline()
+	_handy_stop()
+	_autoblow_stop()
+	ScoreService.DiscardRound()
+	FunscriptPlayer.Stop()
+	# Stopped, not left paused: the round as it reloads un-pauses the player before its new clip is loaded,
+	# and an effect round shows its reveal card in between, over whatever clip is still there.
+	_video.stop()
+	_exit_boss_mode()
+	# The effect clock stays stopped through the fade: what the round began from goes back under the cover,
+	# clock and all, as the round is loaded again.
+	InventoryService.SetPaused(true)
+	_rolls_to_replay = _round_rolls.duplicate(true)
+	_restarts_this_run += 1
+	print("GameLoop: round restarted (%d in this run)" % _restarts_this_run)
+	await _transition_swap(_reload_the_restarted_round)
+
+
+# Under the cover of the restart's transition: what the round began from is put back, and it is loaded again.
+func _reload_the_restarted_round() -> void:
+	_put_back_the_round_start()
+	InventoryService.SetPaused(false)
+	_load_current_item()
+
+
+func _put_back_the_round_start() -> void:
+	CoinService.SetBalance(int(_round_start.get("coins", CoinService.Balance)))
+	ScoreService.RestoreBonusScore(int(_round_start.get("bonus_score", ScoreService.BonusScore)))
+	InventoryService.RestoreRoundStart(_round_start.get("inventory", {}))
+	GameState.RestoreRoundStart(_round_start.get("run_state", {}))
+	# A Safe Word used in the round made a save, which stays: the word is spent, as it would be without the
+	# restart. Given back, it would be a save for nothing.
+	for _used: int in _safe_words_used_this_round:
+		_take_one_safe_word()
+
+
+func _take_one_safe_word() -> void:
+	for owned: Variant in InventoryService.GetItems():
+		if owned is Dictionary and str((owned as Dictionary).get("kind", "")) == "save_now":
+			InventoryService.ConsumeItem(str((owned as Dictionary).get("id", "")))
+			return
+
+
+# PLAY ON WITHOUT IT: the round resumes with no stroker, and this drop is not held for again.
+func _play_on_without_the_stroker() -> void:
+	_playing_on_without = str(_device_health.stroker().get("id", ""))
+	_end_device_hold(false)
+
+
+# The card while it waits: that the round is held at no cost, and that FHJ is trying to get the device back.
+func _show_the_tries() -> void:
+	if _device_card_status == null:
+		return
+	var trying: String = (
+		"Trying to reconnect…"
+		if _stroker_tries == 0
+		else "Trying to reconnect… (tried %d times)" % _stroker_tries
+	)
+	_device_card_status.text = (
+		"The round is paused, at no cost to your score. %s It carries on when the device is back."
+		% trying
+	)
+
+
+func _try_to_get_the_stroker_back_when_due() -> void:
+	if _stroker_try_in_flight or Time.get_ticks_msec() < _next_stroker_try_ms:
+		return
+	_try_to_get_the_stroker_back()
+
+
+# One try at getting the stroker back, in the way that suits it. Nothing it does moves the device: the round
+# starts on it again only when the count-in is over.
+# - Serial: the port it was on is opened again, once the system lists it.
+# - Intiface: connect to Intiface again if it closed, else ask it now and then to look for devices.
+# - The Handy and the Autoblow: asked whether the device itself answers.
+# A serial or Intiface device that is back reports it through its own signals; the other two through this.
+func _try_to_get_the_stroker_back() -> void:
+	_stroker_try_in_flight = true
+	_stroker_tries += 1
+	var hold_run: int = _device_hold_run
+	var stroker_id: String = str(_device_health.stroker().get("id", ""))
+	var answered: bool = false
+	if stroker_id == DeviceHealth.HANDY_ID:
+		answered = await HandyService.device_answers()
+	elif stroker_id == DeviceHealth.AUTOBLOW_ID:
+		answered = await AutoblowService.connect_and_check()
+	elif stroker_id == DeviceHealth.SERIAL_ID:
+		_open_the_serial_port_again()
+	elif DeviceHealth.is_intiface_id(stroker_id):
+		_reach_the_intiface_device()
+	if not is_inside_tree() or hold_run != _device_hold_run:
+		return  # the scene is gone, or another hold has begun: its own tries answer for it
+	_stroker_try_in_flight = false
+	var still_the_stroker: bool = str(_device_health.stroker().get("id", "")) == stroker_id
+	if not _device_hold:
+		# PLAY ON was pressed while this try was under way, and the device answered: the answer set a new
+		# session up on it, so the round is started on it again there and then.
+		if answered and still_the_stroker and not _round_is_ending():
+			_device_heard_from(stroker_id)
+			if not (_paused or _options_open):
+				_start_the_stroker_again()
+		return
+	if answered and still_the_stroker:
+		_device_heard_from(stroker_id)
+	var now: int = Time.get_ticks_msec()
+	var gone_for_secs: float = (now - _device_hold_began_ms) / 1000.0
+	_next_stroker_try_ms = now + int(DeviceHealth.retry_delay_secs(gone_for_secs) * 1000.0)
+	if _count_in_ends_ms == 0:
+		_show_the_tries()  # not over the count
+
+
+func _open_the_serial_port_again() -> void:
+	var port: String = _last_serial_port
+	if port == "":
+		port = SettingsService.get_serial_port()
+	if port == "":
+		return
+	for listed: String in SerialDeviceService.GetAvailablePorts():
+		if listed.nocasecmp_to(port) == 0:
+			SerialDeviceService.Connect(listed, SettingsService.get_serial_baud())
+			return
+	# Not listed: not plugged in yet.
+
+
+# Connects to Intiface afresh, as CONNECT in Options does, and between connections asks it to look for
+# devices. A fresh connection is made when Intiface reads as closed, and also after a look found nothing: a
+# connection that Intiface closed (it was stopped and started again) can still read as open here, and every
+# command on it then fails without a word (seen 2026-12-04). One connection attempt at a time.
+func _reach_the_intiface_device() -> void:
+	var now: int = Time.get_ticks_msec()
+	if now - _last_intiface_connect_ms < INTIFACE_CONNECT_GIVES_UP_MS:
+		return  # the last attempt may still be under way
+	var looked_since_connecting: bool = _last_intiface_scan_ms > _last_intiface_connect_ms
+	var looked_long_enough: bool = now - _last_intiface_scan_ms >= INTIFACE_SCAN_EVERY_MS
+	if not ButtplugService.BpConnected or (looked_since_connecting and looked_long_enough):
+		var address: String = SettingsService.get_intiface_address()
+		if address == "":
+			return
+		_last_intiface_connect_ms = now
+		print("GameLoop: connecting to Intiface again at %s" % address)
+		ButtplugService.ConnectToIntiface(address)
+	elif looked_long_enough:
+		_last_intiface_scan_ms = now
+		print("GameLoop: asking Intiface to look for devices")
+		ButtplugService.StartScan()
+
+
+# The stroker is back: the card says so and counts down, and the round carries on when the count is out.
+func _begin_counting_in() -> void:
+	_count_in_ends_ms = Time.get_ticks_msec() + COUNT_IN_SECS * 1000
+	if _device_card_title != null:
+		_device_card_title.text = (
+			"%s IS BACK" % str(_device_health.stroker().get("name", "")).to_upper()
+		)
+		UITheme.style_label(_device_card_title, UITheme.SUCCESS, 22, true)
+	if _device_card_status != null:
+		_device_card_status.text = "The round carries on where it stopped."
+	if _device_card_play_on != null:
+		_device_card_play_on.visible = false
+	if _device_card_resume_now != null:
+		_device_card_resume_now.visible = true
+		_device_card_resume_now.grab_focus()
+	_show_the_count()
+
+
+func _show_the_count() -> void:
+	if _device_card_advice == null:
+		return
+	var secs_left: int = ceili((_count_in_ends_ms - Time.get_ticks_msec()) / 1000.0)
+	_device_card_advice.text = "Carrying on in %d…" % maxi(1, secs_left)
+
+
+# It dropped again during the count: the card goes back to waiting for it.
+func _stop_counting_in() -> void:
+	_count_in_ends_ms = 0
+	var the_stroker: Dictionary = _device_health.stroker()
+	if _device_card_title != null:
+		_device_card_title.text = DeviceHealth.title_of(str(the_stroker.get("name", "")))
+		UITheme.style_label(_device_card_title, UITheme.AMBER, 22, true)
+	if _device_card_advice != null:
+		_device_card_advice.text = DeviceHealth.advice_for(str(the_stroker.get("reason", "")))
+	if _device_card_resume_now != null:
+		_device_card_resume_now.visible = false
+	if _device_card_play_on != null:
+		_device_card_play_on.visible = true
+		_device_card_play_on.grab_focus()
+	_show_the_tries()
+
+
+# Intiface connected or closed, or one of its devices came or went. Each routed Intiface device is
+# working or dropped according to whether Intiface lists it now, and when one of them has just turned up,
+# perhaps under another number, the round's routing is worked out again at once so that it moves.
+func _on_intiface_changed() -> void:
+	if _reconcile_intiface_devices():
+		FunscriptPlayer.ResolveOutputAgain()
+	_refresh_device_warning()
+
+
+# Intiface refused or failed something. Written down while a round is held for a device, when FHJ is the
+# one asking: Options shows its own errors.
+func _on_intiface_error(message: String) -> void:
+	if _device_hold:
+		print("GameLoop: Intiface: %s" % message)
+
+
+# Marks each routed Intiface device by whether Intiface lists it. True when one that was not listed is.
+func _reconcile_intiface_devices() -> bool:
+	var listed: Dictionary = {}
+	for entry: Variant in ButtplugService.GetDeviceCatalog():
+		listed[str((entry as Dictionary).get("id", ""))] = true
+	var reason: String = (
+		DeviceHealth.REASON_DEVICE if ButtplugService.BpConnected else DeviceHealth.REASON_SERVER
+	)
+	var one_turned_up: bool = false
+	for id: String in _device_health.ids():
+		if not DeviceHealth.is_intiface_id(id):
+			continue
+		if not listed.has(id):
+			_device_dropped(id, reason)
+		elif str(_device_health.device(id)["state"]) != DeviceHealth.STATE_WORKING:
+			one_turned_up = true
+			_device_heard_from(id)
+	return one_turned_up
+
+
+# The Handy's stream is taking points again after a drop. When it came back on a top-up, it is seated
+# again where the video is: what was sent while it took nothing was lost, and the device is somewhere else.
+func _on_handy_came_back(needs_reseating: bool) -> void:
+	_device_heard_from(DeviceHealth.HANDY_ID)
+	if needs_reseating and _handy_ready and not (_paused or _options_open or _device_hold):
+		_handy_resume()
+
+
+# The Autoblow was asked to start or stop its script and did, or did not, answer: the only moments a drop
+# of it can be seen.
+func _on_autoblow_answered(ok: bool) -> void:
+	if ok:
+		_device_heard_from(DeviceHealth.AUTOBLOW_ID)
+	else:
+		_device_dropped(DeviceHealth.AUTOBLOW_ID, DeviceHealth.REASON_UNKNOWN)
 
 
 func _nudge_serial_delay(delta: int) -> void:

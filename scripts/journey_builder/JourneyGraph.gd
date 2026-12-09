@@ -283,6 +283,15 @@ static func aftercare_text_of(graph: Dictionary, id: String) -> String:
 	return str((node(graph, id) as Dictionary).get(AFTERCARE_TEXT_KEY, ""))
 
 
+# Whether a pasted node keeps the id it was copied with, rather than getting a fresh one: only a node that
+# was CUT (`after_a_cut`), so moved, and only while its id is free in `nodes` (a second paste of the same
+# cut is a copy). Its id is how a sequel's STARTS FROM row names it, in this journey and in others.
+static func pasted_node_keeps_its_id(
+	copied_id: String, nodes: Dictionary, after_a_cut: bool
+) -> bool:
+	return after_a_cut and copied_id != "" and not nodes.has(copied_id)
+
+
 # Where a pasted round's aftercare link leads. `linked_to` is the link of the round that was copied or
 # cut, `pasted_id_of` maps each pasted node's old id to its new one, and `nodes` is the graph's nodes.
 # A link into the pasted nodes follows them to their copies. A link to a node outside them is kept only
@@ -561,6 +570,22 @@ static func max_nodes_on_path(graph: Dictionary, from_id: String, targets: Dicti
 static func _max_nodes_on_path(
 	graph: Dictionary, from_id: String, targets: Dictionary, memo: Dictionary, seen: Dictionary
 ) -> int:
+	var weight_of: Dictionary = {}
+	for id: String in targets:
+		weight_of[id] = 1
+	return _heaviest_path(graph, from_id, weight_of, memo, seen)
+
+
+# The most weight any single path from `from_id` to a leaf carries, where a node weighs `weight_of[id]`
+# (an int; a node not listed weighs nothing). One run takes one branch of a fork, so a fork counts only
+# its heaviest. The walk behind max_nodes_on_path, which is this with every target weighing 1.
+static func heaviest_path(graph: Dictionary, from_id: String, weight_of: Dictionary) -> int:
+	return _heaviest_path(graph, from_id, weight_of, {}, {})
+
+
+static func _heaviest_path(
+	graph: Dictionary, from_id: String, weight_of: Dictionary, memo: Dictionary, seen: Dictionary
+) -> int:
 	if from_id == "" or seen.has(from_id):
 		return 0
 	if memo.has(from_id):
@@ -593,7 +618,7 @@ static func _max_nodes_on_path(
 			continue
 		# Every out-edge counted: this node's total is final.
 		var id: String = path_ids[top]
-		total = (1 if targets.has(id) else 0) + path_best_rest[top]
+		total = int(weight_of.get(id, 0)) + path_best_rest[top]
 		seen.erase(id)
 		memo[id] = total
 		path_ids.pop_back()
