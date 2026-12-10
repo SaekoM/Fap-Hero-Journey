@@ -374,6 +374,9 @@ var _resumed_from_save: bool = false  # true until the first item loads after a 
 # True for a run that began with state carried over from the journey this one continues. Kept in the
 # checkpoint save and written to the scoreboard: its score does not compare with a run from nothing.
 var _continued_run: bool = false
+# The parts of the series this run went through before this journey (RunParts records, earliest first), for
+# the end screen; [] for a run that began here.
+var _earlier_parts: Array = []
 const REVEAL_HOLD_SECS: float = 2.6
 # Pool-round "ENCOUNTER!" card hold — punchier than the effect reveal (a mystery
 # beat, not a modifier to read).
@@ -596,6 +599,9 @@ func _ready() -> void:
 	_continued_run = bool(GameState.get_meta("_continued_run", false))
 	if GameState.has_meta("_continued_run"):
 		GameState.remove_meta("_continued_run")
+	_earlier_parts = RunParts.as_parts(GameState.get_meta(RunParts.GAME_LOOP_META, []))
+	if GameState.has_meta(RunParts.GAME_LOOP_META):
+		GameState.remove_meta(RunParts.GAME_LOOP_META)
 	# Rounds restarted before a checkpoint save stay counted through the resume (set by JourneySelect).
 	_restarts_this_run = int(GameState.get_meta("_restarts_so_far", 0))
 	if GameState.has_meta("_restarts_so_far"):
@@ -4111,7 +4117,7 @@ func _go_straight_into(sequel: Dictionary) -> void:
 		# rank and all.
 		if run_rank != null:
 			GameState.set_meta("_run_rank", run_rank)
-		GameState.set_meta(RUN_RESTARTS_META, _restarts_this_run)
+		_hand_the_end_screen_its_run()
 		GameState.set_meta(TransitionStyle.END_SCREEN_COVER_META, true)
 		Transition.change_scene_under_a_cover(END_SCREEN_SCENE, cover_colour)
 		return
@@ -4134,7 +4140,7 @@ func _leave_for_the_end_screen() -> void:
 	if _leaving_for_the_end_screen:
 		return
 	_leaving_for_the_end_screen = true
-	GameState.set_meta(RUN_RESTARTS_META, _restarts_this_run)
+	_hand_the_end_screen_its_run()
 	var look: JourneyStyle = StyleInEffect.for_screen(_style_at_this_node)
 	if look.is_apps_own:
 		Transition.change_scene(END_SCREEN_SCENE)
@@ -4195,7 +4201,38 @@ func _capture_completion_carryover() -> void:
 		),
 		true
 	)
+	# Every part of the series this run went through, this one last: a sequel continued from this finished
+	# run lists them on its end screen.
+	payload[RunParts.CARRYOVER_KEY] = _earlier_parts + [_this_part_as_played()]
 	JourneySaveService.write_carryover(base_id, payload)
+
+
+# This journey's part of the run, as its end screen shows it (RunParts.record). A run that began here takes
+# its part number from the journeys installed; a continued run is the part after the one it continued.
+func _this_part_as_played() -> Dictionary:
+	var journey: Dictionary = GameState.Journey
+	var part: int = RunParts.next_part_number(_earlier_parts)
+	if _earlier_parts.is_empty():
+		var own_link: Variant = journey.get("sequel_link", {})
+		part = RunParts.part_number(
+			own_link if own_link is Dictionary else {},
+			SequelStart.installed_links(SettingsService.get_journeys_dir())
+		)
+	return RunParts.record(
+		part,
+		journey,
+		GameState.CapturePlayLog(),
+		ScoreService.GetRoundBreakdowns(),
+		Array(GameState.get_meta("_round_names", PackedStringArray()) as PackedStringArray),
+		GameState.get_meta("_route_trail", []) as Array
+	)
+
+
+# What the end screen is handed across the scene change, on both ways to it: the rounds this run restarted
+# and the parts of the series it went through before this journey.
+func _hand_the_end_screen_its_run() -> void:
+	GameState.set_meta(RUN_RESTARTS_META, _restarts_this_run)
+	GameState.set_meta(RunParts.END_SCREEN_META, _earlier_parts)
 
 
 # Records this run's outcome to the journey's local scoreboard. `completed` is
@@ -4331,6 +4368,7 @@ func _write_journey_save() -> bool:
 		"continued": _continued_run,
 		"restarts": _restarts_this_run,
 		"restarts_of_round": _restarts_of_this_round,
+		"earlier_parts": _earlier_parts,
 	}
 	# GameState owns the graph-native position fields (current_node,
 	# rounds_entered, flags, discovered) — merge them in under their own names so

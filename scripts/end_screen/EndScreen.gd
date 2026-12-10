@@ -42,6 +42,13 @@ var _split: HBoxContainer = null  # two-column layout: details left, route right
 var _route_box: VBoxContainer = null
 var _route_view: Control = null  # GraphView in map_mode
 var _route_pane: PanelContainer = null
+# A run continued from an earlier journey: the parts of the series it went through before this one
+# (RunParts records, earliest first), each part's journey as installed now ({} when it no longer is), and
+# the tabs that put one part's map in the route pane (the last tab is this journey).
+var _earlier_parts: Array = []
+var _earlier_journeys: Array = []
+var _route_tabs: HFlowContainer = null
+var _route_tab_buttons: Array[Button] = []
 # The style of the part of the journey the run ended in, or the app's own where that brings no look. Everything
 # on the screen takes its colours and boxes from it as it is built (EndScreenStyle).
 var _look: JourneyStyle = null
@@ -138,6 +145,10 @@ func _populate() -> void:
 	if restarts > 0:
 		_journey_lbl.text += "  ·  " + ScoreboardService.restarted_mark(restarts)
 
+	_earlier_parts = RunParts.as_parts(GameState.get_meta(RunParts.END_SCREEN_META, []))
+	if GameState.has_meta(RunParts.END_SCREEN_META):
+		GameState.remove_meta(RunParts.END_SCREEN_META)
+
 	# Use the actual played rounds from the log (fork paths may differ from
 	# the catalogue's top-level round list).
 	var log: Array = GameState.GetPlayLog()
@@ -153,9 +164,11 @@ func _populate() -> void:
 
 	# Store reveal targets — the labels start at zero and count up to these.
 	_score_target = ScoreService.TotalScore
-	_rounds_target = played_rounds.size()
-	_actions_target = total_actions
-	_time_target = total_ms / 1000
+	# The totals are the whole run's: every part of the series it went through, and this one.
+	var earlier_totals: Dictionary = RunParts.totals(_earlier_parts)
+	_rounds_target = played_rounds.size() + int(earlier_totals["rounds"])
+	_actions_target = total_actions + int(earlier_totals["actions"])
+	_time_target = (total_ms + int(earlier_totals["length_ms"])) / 1000
 
 	_hero_score.text = "0 PTS"
 	_stat_rounds.text = "0 ROUNDS"
@@ -183,32 +196,99 @@ func _populate() -> void:
 # the usual ghost ring — so a repeat player sees the map grow run by run.
 # Map-disabled journeys still reveal in full; the map is off, not fogged.
 # Hides the section for empty trails (defensive) or single-node journeys.
+#
+# A run continued from an earlier journey has a map for each part of the series it went through, behind a
+# row of tabs; it opens on this journey's.
 func _populate_route() -> void:
-	var trail: Array = GameState.get_meta("_route_trail", [])
-	var nodes: Dictionary = GameState.Journey.get("nodes", {}) as Dictionary
-	if trail.is_empty() or nodes.size() < 2:
-		_route_box.visible = false
+	_build_route_tabs()
+	_show_route_of_part(_earlier_parts.size())
+
+
+# One tab per part, the earlier ones first. An earlier part's map is drawn from its journey as it is
+# installed now: a part that has been deleted since keeps its rounds in the list and has no map.
+func _build_route_tabs() -> void:
+	if _earlier_parts.is_empty():
 		return
+	for part: Dictionary in _earlier_parts:
+		var journey: Dictionary = {}
+		if DirAccess.dir_exists_absolute(str(part.get("folder", ""))):
+			journey = JourneyScanner.parse_graph(
+				str(part.get("folder", "")), str(part.get("folder_name", ""))
+			)
+		_earlier_journeys.append(journey)
+		var tab: Button = _add_route_tab(int(part.get("part", 0)), str(part.get("title", "")))
+		if journey.is_empty():
+			tab.disabled = true
+			tab.tooltip_text = (
+				tr("%s is no longer installed, so its map can't be shown.")
+				% str(part.get("title", ""))
+			)
+	_add_route_tab(
+		RunParts.next_part_number(_earlier_parts), str(GameState.Journey.get("title", ""))
+	)
+	_route_tabs.visible = true
+
+
+func _add_route_tab(part_number: int, title: String) -> Button:
+	var tab: Button = Button.new()
+	tab.text = tr("PART %d") % part_number
+	tab.tooltip_text = title
+	tab.toggle_mode = true
+	HudStyle.style_card_button(
+		tab, _look.apps_own_or(UITheme.PURPLE_BRIGHT, _look.accent), _look, 13, 6
+	)
+	tab.pressed.connect(_show_route_of_part.bind(_route_tab_buttons.size()))
+	_route_tabs.add_child(tab)
+	_route_tab_buttons.append(tab)
+	return tab
+
+
+# Puts the map of the part at `index` in the route pane: an earlier part's, or (past the last of them) this
+# journey's.
+func _show_route_of_part(index: int) -> void:
+	for tab_index: int in _route_tab_buttons.size():
+		_route_tab_buttons[tab_index].set_pressed_no_signal(tab_index == index)
+	if index >= _earlier_parts.size():
+		_show_route(
+			GameState.Journey, GameState.get_meta("_route_trail", []), _all_time_discovered()
+		)
+		return
+	var part: Dictionary = _earlier_parts[index]
+	_show_route(
+		_earlier_journeys[index],
+		part.get("route_trail", []),
+		ScoreboardService.read_discovered(str(part.get("folder_name", "")))
+	)
+
+
+# Draws `journey`'s graph with `trail` glowing. `discovered` is what a fogged journey shows.
+func _show_route(journey: Dictionary, trail: Array, discovered: Array) -> void:
+	var nodes: Dictionary = journey.get("nodes", {}) as Dictionary
+	# A journey updated since the part was played may have lost nodes the run went through.
+	var known_trail: Array = trail.filter(func(node_id: Variant) -> bool: return nodes.has(node_id))
+	if known_trail.is_empty() or nodes.size() < 2:
+		# Nothing to draw. With no other part to look at the whole section goes; with tabs it stays, empty.
+		_route_box.visible = not _earlier_parts.is_empty()
+		_route_view.visible = false
+		return
+	_route_view.visible = true
 	# Same graph prep as GameLoop's map viewer: copy the nodes, seed positions
 	# for legacy (migrated) journeys that lack them.
 	var map_graph: Dictionary = {
-		"start": str(GameState.Journey.get("start", "")),
+		"start": str(journey.get("start", "")),
 		"nodes": nodes.duplicate(true),
 	}
 	for nid: String in map_graph["nodes"]:
 		if not (map_graph["nodes"][nid] as Dictionary).has("pos"):
 			GraphLayout.seed_positions(map_graph)
 			break
-	_route_view.minigame_lookup = MiniGameLibrary.name_lookup(
-		GameState.Journey.get("minigames", [])
-	)
+	_route_view.minigame_lookup = MiniGameLibrary.name_lookup(journey.get("minigames", []))
 	_route_view.set_graph(map_graph)
-	if bool(GameState.Journey.get("map_fog", false)):
-		_route_view.set_fog(
-			true, _all_time_discovered(), int(GameState.Journey.get("map_fog_reveal", 1))
-		)
-	_route_view.set_route(trail)
-	_route_view.set_marker_at(str(trail[-1]))
+	_route_view.set_fog(
+		bool(journey.get("map_fog", false)), discovered, int(journey.get("map_fog_reveal", 1))
+	)
+	_route_view.set_route(known_trail)
+	_route_view.set_marker_at(str(known_trail[-1]))
 	# Frame the whole structure once the pane has its size.
 	_route_view.call_deferred("fit_to_view")
 
@@ -240,15 +320,45 @@ func _indent_row(row: Control, depth: int) -> Control:
 
 
 func _populate_score() -> void:
-	var breakdowns: Array = ScoreService.GetRoundBreakdowns()
-	var play_log: Array = GameState.GetPlayLog()
 	# GDScript-side round names, populated by GameLoop._on_round_ended.
 	var round_names: PackedStringArray = (
 		GameState.get_meta("_round_names", PackedStringArray()) as PackedStringArray
 	)
 	_total_score_val.text = str(ScoreService.TotalScore) + tr(" PTS")
+	# A run continued from an earlier journey lists every part of the series it went through, each under
+	# its own heading with its rounds numbered from 1; a run that began here has no headings.
+	for part: Dictionary in _earlier_parts:
+		_round_breakdown.add_child(
+			_make_part_heading(int(part.get("part", 0)), str(part.get("title", "")))
+		)
+		_add_part_rows(
+			part.get("play_log", []),
+			part.get("rounds", []),
+			PackedStringArray(part.get("round_names", []))
+		)
+	if not _earlier_parts.is_empty():
+		_round_breakdown.add_child(
+			_make_part_heading(
+				RunParts.next_part_number(_earlier_parts), str(GameState.Journey.get("title", ""))
+			)
+		)
+	_add_part_rows(GameState.GetPlayLog(), ScoreService.GetRoundBreakdowns(), round_names)
 
-	var round_num: int = 0  # 1-based counter across all played rounds
+
+# "PART 2  ·  <TITLE>" above a part's rounds.
+func _make_part_heading(part_number: int, title: String) -> Control:
+	var heading: Label = Label.new()
+	heading.text = tr("PART %d") % part_number + "  ·  " + title.to_upper()
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_color_override("font_color", _look.accent_words(UITheme.PURPLE_BRIGHT))
+	heading.add_theme_font_size_override("font_size", 15)
+	return heading
+
+
+# One part's rows: its forks, rounds and mini-games in the order played. `breakdowns` holds a round's
+# numbers for each round that was not skipped; `round_names` a name for each round.
+func _add_part_rows(play_log: Array, breakdowns: Array, round_names: PackedStringArray) -> void:
+	var round_num: int = 0  # 1-based counter across the part's rounds
 	var bd_idx: int = 0  # index into breakdowns (one per round in log order)
 
 	for entry: Dictionary in play_log:
@@ -833,6 +943,12 @@ func _apply_layout() -> void:
 	route_caption.add_theme_font_size_override("font_size", 15)
 	route_caption.uppercase = true
 	_route_box.add_child(route_caption)
+	_route_tabs = HFlowContainer.new()
+	_route_tabs.alignment = FlowContainer.ALIGNMENT_CENTER
+	_route_tabs.add_theme_constant_override("h_separation", 6)
+	_route_tabs.add_theme_constant_override("v_separation", 6)
+	_route_tabs.visible = false  # only a continued run has parts to pick between
+	_route_box.add_child(_route_tabs)
 
 	var route_pane: PanelContainer = PanelContainer.new()
 	_route_pane = route_pane

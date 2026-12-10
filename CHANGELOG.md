@@ -179,6 +179,9 @@
   last node and opens on the sequel's first, with no end screen between. The earlier journey's score is recorded.
   With a run saved in the sequel, the end screen shows instead and **▶ CONTINUE TO** asks before replacing it.
   With two installed sequels that both go straight on, the end screen offers each: the app doesn't pick.
+- **The end screen of a continued run shows the whole run.** The round list has a heading for each part of the
+  series you went through with its rounds under it, the rounds, actions and time add up every part, and a tab
+  above the map shows your route through each part. Before, it showed only the last part.
 - **A journey and its sequels share one card.** The catalogue shows a series as one card, tagged with how many parts
   it has, and its page has a tab for each part under the title (**✓** finished, **▶** ready to continue into; ← / →
   step between them); each part shows its own cover, PLAY, scores and buttons. Two sequels of one part sit

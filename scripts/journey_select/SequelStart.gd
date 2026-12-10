@@ -28,6 +28,23 @@ static func installed_sequels_of(earlier_id: String, journeys_dir: String) -> Ar
 	return sequels
 
 
+# Every installed journey's link to the journey it continues, under its own journey id: what
+# RunParts.part_number walks to number a part. Reads every journey.json once.
+static func installed_links(journeys_dir: String) -> Dictionary:
+	var links: Dictionary = {}
+	for folder_name: String in DirAccess.get_directories_at(journeys_dir):
+		if folder_name.begins_with("."):
+			continue  # a staging folder left by an interrupted save or import
+		var journey_data: Dictionary = JourneyScanner._read_raw_json(
+			journeys_dir.path_join(folder_name)
+		)
+		var journey_id: String = str(journey_data.get("JourneyId", ""))
+		if journey_id == "" or JourneyRendition.is_rendition(journey_data):
+			continue
+		links[journey_id] = JourneySequel.parse_link(journey_data)
+	return links
+
+
 # The installed sequel of the journey `finished_id` that its author set to GO STRAIGHT ON and that this
 # version of the app can play: a player who finishes the journey goes straight into it
 # (GameLoop._go_straight_into). {} for none, and also when two or more ask for it: the app does not
@@ -96,6 +113,10 @@ static func start_continued(sequel: Dictionary, earlier: Dictionary = {}) -> boo
 			"_carried_start", JourneySequel.carried_start(finished_run, link, play_journey)
 		)
 		GameState.set_meta("_continued_run", true)
+		# The parts the finished run went through, itself included, for this run's end screen.
+		GameState.set_meta(
+			RunParts.GAME_LOOP_META, RunParts.as_parts(finished_run.get(RunParts.CARRYOVER_KEY))
+		)
 	GameState.StartJourney(play_journey)
 	var start_node: String = JourneySequel.start_node_for_run(
 		link, finished_run, play_journey.get("nodes", {}), earlier

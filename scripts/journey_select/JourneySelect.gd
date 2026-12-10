@@ -3714,6 +3714,9 @@ func _on_resume_pressed() -> void:
 	# A run that began as a continuation stays one after a checkpoint, for the scoreboard.
 	if bool(save_data.get("continued", false)):
 		GameState.set_meta("_continued_run", true)
+		GameState.set_meta(
+			RunParts.GAME_LOOP_META, RunParts.as_parts(save_data.get("earlier_parts"))
+		)
 	# So do the rounds it restarted before the save.
 	var restarts_before_the_save: int = int(save_data.get("restarts", 0))
 	if restarts_before_the_save > 0:
