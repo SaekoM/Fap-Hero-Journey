@@ -13,6 +13,8 @@ const DEVICE_VACUGLIDE: String = "vacuglide"
 # The path each device's API lives under, keyed by the deviceType its /connected answers with.
 const API_PREFIXES: Dictionary = {DEVICE_ULTRA: "/autoblow", DEVICE_VACUGLIDE: "/vacuglide"}
 const DEVICE_NAMES: Dictionary = {DEVICE_ULTRA: "Autoblow Ultra", DEVICE_VACUGLIDE: "Vacuglide"}
+# Every cluster is a host under this domain.
+const CLUSTER_DOMAIN: String = ".autoblowapi.com"
 
 # The API's limits on a sync script.
 const MAX_ACTIONS: int = 100000
@@ -72,10 +74,20 @@ static func multipart_file(
 	return {"content_type": "multipart/form-data; boundary=" + boundary, "body": body}
 
 
-# The base URL of the cluster a device is on, or "" when /connected named none. /connected gives the cluster as a
-# whole host ("eu-central-1.autoblowapi.com"), not just the region.
-static func cluster_base_url(cluster_host: String) -> String:
-	var host: String = cluster_host.strip_edges()
+# The host of the cluster a device is on, from what /connected names: a whole host
+# ("eu-central-1.autoblowapi.com") or a bare region ("eu-central-1"). "" for anything else, so the device's
+# token is only ever sent to a host of Autoblow's own. (The check is HiddenAddict's, from pull request 18.)
+static func cluster_host(named_cluster: String) -> String:
+	var region: String = named_cluster.strip_edges().to_lower().trim_suffix(CLUSTER_DOMAIN)
+	var region_pattern: RegEx = RegEx.create_from_string("^[a-z0-9]+(-[a-z0-9]+)+$")
+	if region_pattern.search(region) == null:
+		return ""
+	return region + CLUSTER_DOMAIN
+
+
+# The base URL of the cluster at `host_name` (as cluster_host gives it), or "" for none.
+static func cluster_base_url(host_name: String) -> String:
+	var host: String = host_name.strip_edges()
 	return "https://" + host if host != "" else ""
 
 

@@ -62,6 +62,16 @@ func test_each_device_answers_on_its_own_path() -> void:
 
 # /connected answers {"connected": true, "cluster": "eu-central-1.autoblowapi.com", "deviceType": "vacuglide"}: the
 # cluster is already the whole host.
+func test_cluster_discovery_accepts_a_full_hostname_or_region() -> void:
+	var host: String = "eu-central-1.autoblowapi.com"
+	assert_str(AutoblowScript.cluster_host(host)).is_equal(host)
+	assert_str(AutoblowScript.cluster_host("eu-central-1")).is_equal(host)
+	assert_str(AutoblowScript.cluster_host("  EU-Central-1.autoblowapi.com ")).is_equal(host)
+	assert_str(AutoblowScript.cluster_host("")).is_empty()
+	assert_str(AutoblowScript.cluster_host(host + ".example.org")).is_empty()
+	assert_str(AutoblowScript.cluster_host("example.org/eu-central-1")).is_empty()
+
+
 func test_the_cluster_is_used_as_the_whole_host() -> void:
 	assert_str(AutoblowScript.cluster_base_url("eu-central-1.autoblowapi.com")).is_equal(
 		"https://eu-central-1.autoblowapi.com"

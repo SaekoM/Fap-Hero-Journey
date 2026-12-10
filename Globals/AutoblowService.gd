@@ -105,7 +105,7 @@ func connect_and_check() -> bool:
 			_device_type = str(data.get("deviceType", device_type))
 			if AutoblowScript.api_prefix(_device_type) == "":
 				_device_type = device_type  # an unexpected name: trust the path that answered
-			_cluster_host = str(data.get("cluster", "")).strip_edges()
+			_cluster_host = AutoblowScript.cluster_host(str(data.get("cluster", "")))
 			found = _cluster_host != ""
 			break
 	if found:
