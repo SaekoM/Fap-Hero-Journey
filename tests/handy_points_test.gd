@@ -308,3 +308,14 @@ func test_a_walk_reaches_the_top_then_comes_back_down() -> void:
 
 func test_a_walk_fits_in_one_upload() -> void:
 	assert_int(_walk().size()).is_less_equal(HandyPoints.MAX_POINTS_PER_ADD)
+
+
+# [handy] api_base: empty or not an http(s) URL keeps Handy's cloud; a set address is used without its trailing slash.
+func test_api_base_defaults_to_the_cloud() -> void:
+	var cloud := "https://www.handyfeeling.com/api/handy-rest/v3"
+	assert_str(HandyPoints.api_base("", cloud)).is_equal(cloud)
+	assert_str(HandyPoints.api_base("   ", cloud)).is_equal(cloud)
+	assert_str(HandyPoints.api_base("localhost:9000/handy/v3", cloud)).is_equal(cloud)
+	assert_str(HandyPoints.api_base(" http://127.0.0.1:9000/handy/v3/ ", cloud)).is_equal(
+		"http://127.0.0.1:9000/handy/v3"
+	)

@@ -412,6 +412,12 @@ func get_handy_app_id() -> String:
 	return str(_config.get_value("handy", "app_id", ""))
 
 
+# Handy API v3 base address. Empty = Handy's cloud (HandyService.API_V3). Lets a local bridge that answers the
+# same HSP calls (for example one that relays them to the Handy over Bluetooth) receive the buffered stream.
+func get_handy_api_base() -> String:
+	return str(_config.get_value("handy", "api_base", ""))
+
+
 func get_handy_delay_ms() -> int:
 	return int(_config.get_value("handy", "delay_ms", 0))
 
