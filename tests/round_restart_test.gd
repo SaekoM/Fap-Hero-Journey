@@ -127,6 +127,13 @@ func test_only_a_run_with_restarts_is_marked() -> void:
 	assert_str(ScoreboardService.restarted_mark(3)).is_equal("↺ RESTARTED ×3")
 
 
+# So does a run with rounds that played on while the stroker was dropped.
+func test_only_a_run_with_strokerless_rounds_is_marked() -> void:
+	assert_str(ScoreboardService.strokerless_mark(0)).is_empty()
+	assert_str(ScoreboardService.strokerless_mark(int({}.get("strokerless_rounds", 0)))).is_empty()
+	assert_str(ScoreboardService.strokerless_mark(2)).is_equal("⊘ NO STROKER ×2")
+
+
 # The record lists the rounds that were restarted, numbered as the end screen numbers them; other entries in
 # the log (mini-games, forks) do not count as rounds, and a round the run was quit in is the next one.
 func test_the_record_lists_the_restarted_rounds() -> void:

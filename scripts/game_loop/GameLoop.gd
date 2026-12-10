@@ -42,6 +42,8 @@ const CLIP_FADE_TIME: float = NodeTransition.CLIP_FADE_SECS
 const END_SCREEN_SCENE: String = "res://scenes/end_screen/EndScreen.tscn"
 # The rounds this run restarted, handed to the end screen across the scene change (EndScreen reads it once).
 const RUN_RESTARTS_META: String = "_run_restarts"
+# How far the [ ] and ; ' keys can take a device delay: as far as the delay sliders go.
+const DELAY_HOTKEY_LIMIT_MS: int = 2000
 const GAME_LOOP_SCENE: String = "res://scenes/game_loop/GameLoop.tscn"
 # Process frames the transition keeps the black up after the video reports a texture — see
 # _await_video_ready for why the texture alone isn't proof of a presented frame.
@@ -148,6 +150,11 @@ var _playing_on_without: String = ""
 # Options was opened from a held round, to reconnect the device: that visit costs no score either, even
 # once the device is back and the hold is over.
 var _options_open_over_a_hold: bool = false
+# The hold is over a screen (a storyboard, shop, fork or game), not over a playing round: the screen stands
+# still under the card, and nothing of a round is stopped or started for it.
+var _hold_is_over_a_screen: bool = false
+# Options was opened from a mini-game's screen: the game waits, and it is not the player resting either.
+var _options_open_over_a_game: bool = false
 # The script of the round that is playing, kept so that the Handy or the Autoblow can be started on it
 # again from nothing when it comes back.
 var _round_script_path: String = ""
@@ -182,6 +189,10 @@ var _round_rolls: Dictionary = {}
 var _rolls_to_replay: Dictionary = {}
 # Rounds restarted in this run, for the scoreboard.
 var _restarts_this_run: int = 0
+# Rounds of this run that played, for any part of them, with the stroker dropped (PLAY ON WITHOUT IT, or the
+# pause switched off in Options). The run is marked for it, as it is for restarts.
+var _strokerless_rounds_this_run: int = 0
+var _this_round_counted_as_strokerless: bool = false
 # How often the round on screen has been restarted: logged with the round, so the end screen and the
 # scoreboard record say which round it was.
 var _restarts_of_this_round: int = 0
@@ -606,6 +617,11 @@ func _ready() -> void:
 	_restarts_this_run = int(GameState.get_meta("_restarts_so_far", 0))
 	if GameState.has_meta("_restarts_so_far"):
 		GameState.remove_meta("_restarts_so_far")
+	_strokerless_rounds_this_run = int(
+		GameState.get_meta(ScoreboardService.STROKERLESS_ROUNDS_SO_FAR_META, 0)
+	)
+	if GameState.has_meta(ScoreboardService.STROKERLESS_ROUNDS_SO_FAR_META):
+		GameState.remove_meta(ScoreboardService.STROKERLESS_ROUNDS_SO_FAR_META)
 	_restarts_resumed_into_round = int(GameState.get_meta("_restarts_of_round_so_far", 0))
 	if GameState.has_meta("_restarts_of_round_so_far"):
 		GameState.remove_meta("_restarts_of_round_so_far")
@@ -740,7 +756,8 @@ func _process(delta: float) -> void:
 func _apply_pause_penalty(delta: float) -> void:
 	# A round held for a dropped device is not the player resting, and neither is the visit to Options
 	# made from it to reconnect.
-	if _device_hold or _options_open_over_a_hold or not (_paused or _options_open):
+	var not_resting: bool = _device_hold or _options_open_over_a_hold or _options_open_over_a_game
+	if not_resting or not (_paused or _options_open):
 		_pause_penalty_accum = 0.0
 		return
 	_pause_penalty_accum += delta
@@ -786,7 +803,9 @@ func _push_device_lock() -> void:
 # Rides the same per-second accumulator as the pause penalty, and shares its trigger, so the two can
 # never disagree about whether the game is paused.
 func _apply_pause_regen(delta: float) -> void:
-	var for_the_device: bool = _device_hold or _options_open_over_a_hold
+	var for_the_device: bool = (
+		_device_hold or _options_open_over_a_hold or _options_open_over_a_game
+	)
 	var resting: bool = (_paused or _options_open) and not for_the_device
 	if not resting or not _hp_bar_active or _timeline_data.is_empty():
 		_pause_regen_accum = 0.0
@@ -1036,6 +1055,7 @@ func _show_minigame_screen(node_data: Dictionary) -> void:
 	screen.journey_style = _styled_for(node_data)
 	screen.resolved.connect(_on_minigame_resolved.bind(definition))
 	screen.answers_kept.connect(_apply_quiz_answers)
+	screen.options_requested.connect(_on_options_pressed)
 	add_child(screen)
 	# Full-screen like a shop or a fork, so the HUD bar stays out of the way until it closes.
 	_hud_suppressed = true
@@ -2930,12 +2950,13 @@ func _finish_journey() -> void:
 
 # Exit-to-menu hold-to-confirm. Begins on Esc-key-down or MENU-button-down; a centered overlay fills over
 # EXIT_HOLD_SECS and leaves to the menu at completion. Releasing (key / button up) cancels before then.
-# The open screen leaves Esc to the hold-to-exit. A storyboard always does; in a test play, so do the screens that
-# have no way out of their own, so the test banner's "ESC TO EXIT" holds there too.
+# The open screen leaves Esc to the hold-to-exit. A storyboard and a mini-game always do: a game can be long,
+# or lost, and a player must be able to leave the journey from it. A fork does only in a test play, so the test
+# banner's "ESC TO EXIT" holds there too; in a real run a fork has no way out but a choice.
 func _overlay_exits_by_hold() -> bool:
-	if _current_overlay is StoryboardScreen:
+	if _current_overlay is StoryboardScreen or _current_overlay is MiniGameScreen:
 		return true
-	return _test_mode and (_current_overlay is MiniGameScreen or _current_overlay is ForkScreen)
+	return _test_mode and _current_overlay is ForkScreen
 
 
 func _begin_exit_hold() -> void:
@@ -3592,6 +3613,7 @@ func _on_round_ended(skipped: bool = false) -> void:
 	# length_ms is 0 (its media lives in entries; the chosen one was swapped in).
 	GameState.LogRound(_cur, _cur_name, _active_round_length_ms, skipped, _restarts_of_this_round)
 	_restarts_of_this_round = 0  # logged: no longer a round under way
+	_this_round_counted_as_strokerless = false
 
 	# Append to the GDScript-side round-name log (see _ready). EndScreen reads
 	# this directly, avoiding any potential C#→GDScript Dictionary marshalling
@@ -4232,6 +4254,7 @@ func _this_part_as_played() -> Dictionary:
 # and the parts of the series it went through before this journey.
 func _hand_the_end_screen_its_run() -> void:
 	GameState.set_meta(RUN_RESTARTS_META, _restarts_this_run)
+	GameState.set_meta(ScoreboardService.RUN_STROKERLESS_ROUNDS_META, _strokerless_rounds_this_run)
 	GameState.set_meta(RunParts.END_SCREEN_META, _earlier_parts)
 
 
@@ -4269,6 +4292,7 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 				# Rounds played again after a device dropped (RESTART ROUND), and what the run was played
 				# on: runs compare only on the same app and the same journey.
 				"restarts": _restarts_this_run,
+				"strokerless_rounds": _strokerless_rounds_this_run,
 				"restarted_rounds":
 				ScoreboardService.restarted_rounds(
 					GameState.GetPlayLog(), _restarts_of_this_round, _name_of_the_round_under_way()
@@ -4367,6 +4391,7 @@ func _write_journey_save() -> bool:
 		"play_log": GameState.CapturePlayLog(),
 		"continued": _continued_run,
 		"restarts": _restarts_this_run,
+		"strokerless_rounds": _strokerless_rounds_this_run,
 		"restarts_of_round": _restarts_of_this_round,
 		"earlier_parts": _earlier_parts,
 	}
@@ -4636,7 +4661,13 @@ func _show_toast(text: String, hold: float = 1.6) -> void:
 
 
 func _on_options_pressed() -> void:
+	if _options_open:
+		return
 	_options_open_over_a_hold = _device_hold
+	# From the device card over a game, it is the hold that has stopped the game, and the hold that lets it go.
+	_options_open_over_a_game = _current_overlay is MiniGameScreen and not _device_hold
+	if _options_open_over_a_game:
+		(_current_overlay as MiniGameScreen).stand_still()
 	_count_in_ends_ms = 0  # a count under way starts again, whole, when Options closes
 	_video.paused = true
 	FunscriptPlayer.Pause()
@@ -4655,11 +4686,18 @@ func _on_options_pressed() -> void:
 func _on_options_closed() -> void:
 	_options_open = false
 	_options_open_over_a_hold = false
+	var was_over_a_game: bool = _options_open_over_a_game
+	_options_open_over_a_game = false
 	_update_muffle()
 	# Only resume if the round was not separately paused via the pause button —
 	# in that case the effect clock must stay frozen until the player resumes. Nor while the round is
 	# held for a dropped device: that hold resumes it, when the device is back.
-	if not _paused and not _device_hold:
+	if was_over_a_game:
+		# The round's video and script stay stopped under the game, as they were; only the game carries on.
+		InventoryService.SetPaused(false)
+		if _current_overlay is MiniGameScreen:
+			(_current_overlay as MiniGameScreen).carry_on()
+	elif not _paused and not _device_hold:
 		_video.paused = false
 		FunscriptPlayer.Resume()
 		InventoryService.SetPaused(false)
@@ -4883,6 +4921,7 @@ func _handy_stop() -> void:
 # keeps running deviceless for scoring and the beat bar, as with the Handy. Only offered where
 # AutoblowService.available() (the editor, or the experimental project setting).
 var _autoblow_ready: bool = false  # this round's script is playing on the device
+var _autoblow_beginning: bool = false  # the round is being started on it now (an upload takes seconds)
 
 
 func _autoblow_stroke_selected() -> bool:
@@ -4899,14 +4938,25 @@ func _autoblow_journey_check() -> void:
 		return
 	if not await AutoblowService.ensure_ready():
 		_show_toast("✕  THE AUTOBLOW IS UNREACHABLE — CHECK THE TOKEN / WIFI", 5.0)
+		return
+	# It answered as the journey opened: it has worked in this run, so a drop from here on is held for,
+	# also when the journey opens on a storyboard or a game and a round is a long way off.
+	if is_inside_tree():
+		_device_heard_from(DeviceHealth.AUTOBLOW_ID)
 
 
 # Per round: upload the script (effects and range baked in) and start it where the video is by then. Any failure
 # drops to a toast and the round plays without the device.
 func _autoblow_begin_round(fs_path: String) -> void:
 	_autoblow_ready = false
-	if not _autoblow_stroke_selected() or fs_path == "":
+	if not _autoblow_stroke_selected() or fs_path == "" or _autoblow_beginning:
 		return
+	_autoblow_beginning = true
+	await _autoblow_start_the_round(fs_path)
+	_autoblow_beginning = false
+
+
+func _autoblow_start_the_round(fs_path: String) -> void:
 	AutoblowService.load_actions(JourneyData.read_funscript_actions(fs_path))
 	AutoblowService.set_effects(
 		InventoryService.GetActiveEffects(), SettingsService.get_home_position()
@@ -4937,6 +4987,10 @@ func _autoblow_pause() -> void:
 # Starts the script again where the video is (or where the override is, while one owns the device).
 func _autoblow_resume() -> void:
 	if not _autoblow_ready:
+		# The round began without it, or it dropped, and it has been connected again since (in Options,
+		# say): the round is started on it from nothing, as a round's start does.
+		if AutoblowService.is_connected_ok() and not AutoblowService.is_override_active():
+			_autoblow_begin_round(_round_script_path)
 		return
 	if AutoblowService.is_override_active() and _override_bundle != null:
 		AutoblowService.start_override(_override_bundle.main, _override_immune, _override_ms)
@@ -6569,7 +6623,7 @@ func _input(event: InputEvent) -> void:
 					# Esc: close the Quick Settings drawer or inventory if open, otherwise begin the
 					# hold-to-exit (a stray tap can't dump the run; releasing cancels — see the key-up
 					# branch below). The shop captures Esc itself (it continues) before it reaches here; a
-					# storyboard leaves it to this hold; the fork screen intentionally does not (no escape in
+					# storyboard leaves it to this hold; as does a mini-game; the fork screen intentionally does not (no escape in
 					# real play). The bake
 					# wait mutes the hotkeys through _is_overlay_open too, but it has no timeout —
 					# Esc stays open there so the menu route is always reachable. So it does through a QTE
@@ -6931,6 +6985,8 @@ func _tick_device_hold() -> void:
 	if not _device_hold:
 		if _round_should_be_held_for_the_stroker():
 			_begin_device_hold()
+		else:
+			_count_a_round_played_without_the_stroker()
 		return
 	if _round_is_ending():
 		_drop_device_hold()  # the round went on its way under the card: nothing is left to resume
@@ -6969,6 +7025,20 @@ func _round_is_ending() -> bool:
 	)
 
 
+# A round that plays on while the stroker is dropped (the player chose to, on the card or in Options) is counted
+# once, however long the stroker stays away, and the run is marked for it: it is not the run a stroker played.
+func _count_a_round_played_without_the_stroker() -> void:
+	if _this_round_counted_as_strokerless or not _device_health.stroker_needs_the_round_held():
+		return
+	if _round_is_ending() or _is_overlay_open or not _video.is_playing():
+		return
+	_this_round_counted_as_strokerless = true
+	_strokerless_rounds_this_run += 1
+	print(
+		"GameLoop: round played without the stroker (%d in this run)" % _strokerless_rounds_this_run
+	)
+
+
 func _round_should_be_held_for_the_stroker() -> bool:
 	if not _device_health.stroker_needs_the_round_held():
 		return false
@@ -6976,17 +7046,31 @@ func _round_should_be_held_for_the_stroker() -> bool:
 		return false
 	if not SettingsService.get_pause_on_stroker_drop():
 		return false
-	# Only a round that is playing: not one on its way out, and not while something else has the screen
-	# (a quick-time event is answered first; the player's own pause and Options are left alone).
-	if _round_is_ending() or not _video.is_playing():
+	# Not a round on its way out; and the player's own pause, Options and the map are left alone.
+	if _round_is_ending() or _paused or _options_open or _map_open:
 		return false
-	return not (_is_overlay_open or _paused or _options_open or _map_open)
+	# A storyboard, shop, fork or game is held where it stands: a device can drop there as well as in a round.
+	if _screen_to_hold() != null:
+		return true
+	# Otherwise only a round that is playing, with nothing else over it (a quick-time event is answered first).
+	return _video.is_playing() and not _is_overlay_open
+
+
+# The screen that is up between rounds, if one is: what a hold there makes stand still.
+func _screen_to_hold() -> Control:
+	if not _is_overlay_open or _bake_waiting or _held_qte != null:
+		return null
+	if not is_instance_valid(_current_overlay) or _current_overlay.is_queued_for_deletion():
+		return null
+	return _current_overlay
 
 
 # Stops everything the round drives, as a quick-time event's hold does, and shows the card. Not the
 # player's pause: _paused stays false, so there is no pause penalty and a boss does not heal, and the
 # Restless curse, which forbids the player pausing, does not come into it.
 func _begin_device_hold() -> void:
+	var screen: Control = _screen_to_hold()
+	_hold_is_over_a_screen = screen != null
 	_device_hold = true
 	_device_hold_began_ms = Time.get_ticks_msec()
 	_device_hold_run += 1
@@ -6994,6 +7078,12 @@ func _begin_device_hold() -> void:
 	_next_stroker_try_ms = _device_hold_began_ms + int(DeviceHealth.RETRY_EVERY_SECS * 1000.0)
 	_stroker_tries = 0
 	_count_in_ends_ms = 0
+	if screen != null:
+		# The round's video, script and effects are stopped already under a screen. The screen itself stands
+		# still: its clocks, its auto-advance and its keys.
+		screen.process_mode = Node.PROCESS_MODE_DISABLED
+		_show_device_card()
+		return
 	_is_overlay_open = true  # mutes the round's hotkeys, as a shop does
 	# The HUD goes, as under a quick-time event's hold: the card stops the mouse, but a HUD button that
 	# kept the keyboard's focus would still take Space and Enter from under it.
@@ -7013,7 +7103,10 @@ func _begin_device_hold() -> void:
 # Takes the card away and lets the round carry on. `stroker_is_back`: the device answered again (the round
 # is started on it afresh), as against the player playing on without it.
 func _end_device_hold(stroker_is_back: bool) -> void:
+	var was_over_a_screen: bool = _hold_is_over_a_screen
 	_drop_device_hold()
+	if was_over_a_screen:
+		return  # nothing of a round was stopped for it: the next round starts on the device as any round does
 	# With the player's own pause or Options still up, that is what resumes the round, when it ends.
 	if _paused or _options_open:
 		return
@@ -7037,7 +7130,6 @@ func _end_device_hold(stroker_is_back: bool) -> void:
 # the HUD, the boss's sounds and the end timer, which neither the player's pause nor Options touch.
 func _drop_device_hold() -> void:
 	_device_hold = false
-	_is_overlay_open = false
 	_count_in_ends_ms = 0
 	if is_instance_valid(_device_card):
 		_device_card.queue_free()
@@ -7048,12 +7140,27 @@ func _drop_device_hold() -> void:
 	_device_card_play_on = null
 	_device_card_resume_now = null
 	_device_card_restart = null
+	if _hold_is_over_a_screen:
+		_hold_is_over_a_screen = false
+		_let_the_held_screen_go()
+		return
+	_is_overlay_open = false
 	_hud_suppressed = false
 	if not _curse_hud_hidden and not _hud_held_for_transition:
 		_hud.visible = true
 	_end_timer.paused = _paused
 	if is_instance_valid(_audio_cues):
 		_audio_cues.set_paused(false)
+
+
+# The screen a hold made stand still has the keys and its clocks again.
+func _let_the_held_screen_go() -> void:
+	if not is_instance_valid(_current_overlay):
+		return
+	if _current_overlay is MiniGameScreen:
+		(_current_overlay as MiniGameScreen).carry_on()
+	else:
+		_current_overlay.process_mode = Node.PROCESS_MODE_INHERIT
 
 
 # The stroker is back after a hold. A serial or Intiface device follows the video the moment the script
@@ -7119,7 +7226,7 @@ func _show_device_card() -> void:
 	var play_on: Button = Button.new()
 	play_on.text = "PLAY ON WITHOUT IT"
 	play_on.tooltip_text = UITheme.wrap_tip(
-		"Carry on with the round with no stroker. If the device comes back it rejoins by itself."
+		"Carry on with no stroker. If the device comes back it rejoins by itself."
 	)
 	UITheme.style_button(play_on, UITheme.PURPLE_MID)
 	play_on.pressed.connect(_play_on_without_the_stroker)
@@ -7127,9 +7234,7 @@ func _show_device_card() -> void:
 	_device_card_play_on = play_on
 	var resume_now: Button = Button.new()
 	resume_now.text = "RESUME NOW"
-	resume_now.tooltip_text = UITheme.wrap_tip(
-		"Carry on with the round without waiting for the count."
-	)
+	resume_now.tooltip_text = UITheme.wrap_tip("Carry on without waiting for the count.")
 	UITheme.style_button(resume_now, UITheme.CYAN)
 	resume_now.pressed.connect(_end_device_hold.bind(true))
 	resume_now.visible = false  # only while counting in
@@ -7261,9 +7366,12 @@ func _show_the_tries() -> void:
 		if _stroker_tries == 0
 		else "Trying to reconnect… (tried %d times)" % _stroker_tries
 	)
+	var what_waits: String = (
+		"This screen is waiting" if _hold_is_over_a_screen else "The round is paused"
+	)
 	_device_card_status.text = (
-		"The round is paused, at no cost to your score. %s It carries on when the device is back."
-		% trying
+		"%s, at no cost to your score. %s It carries on when the device is back."
+		% [what_waits, trying]
 	)
 
 
@@ -7359,7 +7467,11 @@ func _begin_counting_in() -> void:
 		)
 		UITheme.style_label(_device_card_title, UITheme.SUCCESS, 22, true)
 	if _device_card_status != null:
-		_device_card_status.text = "The round carries on where it stopped."
+		_device_card_status.text = (
+			"It carries on from here."
+			if _hold_is_over_a_screen
+			else "The round carries on where it stopped."
+		)
 	if _device_card_play_on != null:
 		_device_card_play_on.visible = false
 	if _device_card_resume_now != null:
@@ -7437,16 +7549,19 @@ func _on_handy_came_back(needs_reseating: bool) -> void:
 
 
 # The Autoblow was asked to start or stop its script and did, or did not, answer: the only moments a drop
-# of it can be seen.
+# of it can be seen, with the service's own check every few seconds while the script plays.
 func _on_autoblow_answered(ok: bool) -> void:
 	if ok:
 		_device_heard_from(DeviceHealth.AUTOBLOW_ID)
 	else:
+		_autoblow_ready = false  # whatever it was playing, it is not playing it now
 		_device_dropped(DeviceHealth.AUTOBLOW_ID, DeviceHealth.REASON_UNKNOWN)
 
 
 func _nudge_serial_delay(delta: int) -> void:
-	var v: int = clampi(SettingsService.get_serial_delay_ms() + delta, -500, 500)
+	var v: int = clampi(
+		SettingsService.get_serial_delay_ms() + delta, -DELAY_HOTKEY_LIMIT_MS, DELAY_HOTKEY_LIMIT_MS
+	)
 	SettingsService.set_serial_delay_ms(v)
 	SettingsService.save()
 	FunscriptPlayer.SetSerialDelay(v)
@@ -7456,7 +7571,11 @@ func _nudge_serial_delay(delta: int) -> void:
 
 
 func _nudge_intiface_delay(delta: int) -> void:
-	var v: int = clampi(SettingsService.get_intiface_delay_ms() + delta, -500, 500)
+	var v: int = clampi(
+		SettingsService.get_intiface_delay_ms() + delta,
+		-DELAY_HOTKEY_LIMIT_MS,
+		DELAY_HOTKEY_LIMIT_MS
+	)
 	SettingsService.set_intiface_delay_ms(v)
 	SettingsService.save()
 	FunscriptPlayer.SetIntifaceDelay(v)

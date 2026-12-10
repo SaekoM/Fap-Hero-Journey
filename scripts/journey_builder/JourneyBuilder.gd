@@ -89,6 +89,9 @@ static var edit_journey: Dictionary = {}
 ## The draft to open over the journey being opened (JourneyDraft id), or "" for none. Set by whoever opens
 ## the builder, beside edit_journey, and cleared once read. For a draft of a new journey, edit_journey is {}.
 static var draft_to_open: String = ""
+# Whether the builder was opened from the catalogue (EDIT, or a draft's card) and not from the main menu: leaving
+# goes back to where the author came from. Kept through a test play, which comes back to the builder.
+static var opened_from_the_catalogue: bool = false
 
 const SIDE_PANEL_WIDTH: int = 480
 
@@ -102,6 +105,8 @@ var _saved_signature: String = ""
 var _saved_state: Dictionary = {}
 
 # ── The change view (JourneyChanges; DRAFTS_DESIGN.md section 4) ──
+# A key or a click has landed since the CHANGES count was last worked out, so it may be out of date.
+var _change_count_may_be_stale: bool = false
 var _changes_btn: Button = null  # "CHANGES · 3", in the top bar
 # Whether nodes that are new or changed since the last save are marked on the map.
 var _change_marks_on: bool = false
@@ -114,6 +119,8 @@ var _saved_node_hashes: Dictionary = {}
 # save running) comes back sooner.
 const AUTOSAVE_EVERY_SECS: float = 60.0
 const AUTOSAVE_RETRY_SECS: float = 5.0
+# How often the CHANGES count is brought up to date while the author works.
+const CHANGE_COUNT_EVERY_SECS: float = 1.5
 # The id of this journey's one draft: from the journey for a saved one, minted when a new journey's work is
 # first kept ("" until then).
 var _draft_id: String = ""
@@ -1278,7 +1285,35 @@ func _audit_item_entry(data: Dictionary) -> Dictionary:
 # each round's funscript is parsed once.
 func _run_audit() -> Dictionary:
 	_audit_result = JourneyAudit.audit(_audited_graph(), _audit_context())
+	(_audit_result["findings"] as Array).append_array(_sequel_start_findings())
 	return _audit_result
+
+
+# A STARTS FROM row whose node is gone, as a finding: the audit report is where authors look for warnings, and
+# before this the row's own menu and the save were the only places that said so.
+func _sequel_start_findings() -> Array:
+	var findings: Array = []
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	for row: Dictionary in JourneySequel.rows_without_their_start(_journey_sequel_link, nodes):
+		(
+			findings
+			. append(
+				(
+					JourneyAudit
+					. _finding(
+						JourneyAudit.SEV_WARN,
+						CAUSE_SEQUEL_START_GONE,
+						"",
+						-1,
+						(
+							'STARTS FROM: the node a run continued from "%s" starts at is gone, so that run starts at START. Pick another node under STARTS FROM in the journey\'s info, or clear the row.'
+							% JourneySequel.row_label(row)
+						)
+					)
+				)
+			)
+		)
+	return findings
 
 
 # The graph the audit walks: the journey from START, or from the STARTS FROM node picked in the report
@@ -3043,6 +3078,8 @@ func _connect_signals() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey or event is InputEventMouseButton:
+		_change_count_may_be_stale = true
 	if not (event is InputEventKey):
 		return
 	var k := event as InputEventKey
@@ -3221,8 +3258,12 @@ func _exit_tree() -> void:
 	stop_filler_test()  # never leave a device stroking because a scene changed
 
 
+# Back to where the author came from: the catalogue, or the main menu.
 func _leave_builder() -> void:
-	Transition.change_scene("res://scenes/main/Main.tscn")
+	if opened_from_the_catalogue:
+		Transition.change_scene("res://scenes/journey_select/JourneySelect.tscn")
+	else:
+		Transition.change_scene("res://scenes/main/Main.tscn")
 
 
 const UNSAVED_PROMPT_ROW_HEIGHT: int = 26  # about one row of the change list
@@ -3382,6 +3423,11 @@ func _begin_draft_keeping() -> void:
 	_autosave_timer.timeout.connect(_on_autosave_tick)
 	add_child(_autosave_timer)
 	_autosave_timer.start(AUTOSAVE_EVERY_SECS)
+	var change_count_timer: Timer = Timer.new()
+	change_count_timer.wait_time = CHANGE_COUNT_EVERY_SECS
+	change_count_timer.timeout.connect(_on_change_count_tick)
+	add_child(change_count_timer)
+	change_count_timer.start()
 
 
 # The id of the one draft a saved journey has; "" for a journey not yet saved, whose draft gets an id when
@@ -3597,6 +3643,23 @@ func _count_changes_of(state: Dictionary, signature: String) -> void:
 		_show_change_count(0)
 	else:
 		_show_change_count(int(JourneyChanges.between(_saved_state, state)["count"]))
+
+
+# Brings the CHANGES count up to date soon after an edit, not only when the list is opened or a draft is kept.
+# Nothing is worked out while the author has done nothing, or is in the middle of a drag.
+func _on_change_count_tick() -> void:
+	if not _change_count_may_be_stale or _changes_btn == null or _saved_signature == "":
+		return
+	if (
+		_save_btn.disabled
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)
+	):
+		return
+	_change_count_may_be_stale = false
+	var state: Dictionary = _capture_working_state()
+	_count_changes_of(state, BuilderWorkingState.signature_of(state))
 
 
 func _show_change_count(count: int) -> void:

@@ -503,6 +503,7 @@ func _on_options_pressed() -> void:
 
 
 func _on_build_pressed() -> void:
+	JourneyBuilder.opened_from_the_catalogue = false
 	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
 
 

@@ -89,6 +89,7 @@ const MOMENT_LABELS: Dictionary = {
 	"mistake": "A MISTAKE",
 	"all_found": "ALL FOUND",
 	"solved": "SOLVED",
+	"caught": "CAUGHT",
 }
 
 const LIBRARY_MODAL_SIZE: Vector2i = Vector2i(600, 560)

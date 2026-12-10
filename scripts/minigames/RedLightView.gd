@@ -215,7 +215,7 @@ func _show_catch() -> void:
 	MiniGameFx.burst(_stage, _stage.marker_point(), CATCH_BURST_STRENGTH, _style)
 	_device.play_axis_moves(MiniGameAxes.wrong_try_jolt(_device.has_axis(MiniGameAxes.SWAY)))
 	if _character != null:
-		_character.show_moment("caught")
+		_character.show_moment("caught", MiniGameScreen.REACTION_HOLD_SECS)
 
 
 func _end() -> void:

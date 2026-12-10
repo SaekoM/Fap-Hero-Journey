@@ -72,6 +72,9 @@ const ITEMS_MODAL_MAX: int = 640
 # The audition button beside an audio field. Wide enough to read, narrow enough to stay a utility.
 
 var _owner: JourneyBuilder
+# Which switched groups stand open, by _switched_group_key. Kept for as long as the builder is open, so a group
+# closed to get past it stays closed when the panel is rebuilt.
+var _open_switched_groups: Dictionary = {}
 
 # The selected pool round's bulk drop target: {zone, arr, idx, list, reselect}. Registered by
 # _make_pool_expander and consumed by try_handle_pool_drop (JourneyBuilder routes OS drops to
@@ -516,6 +519,79 @@ func _make_collapsible_group(
 # Takes the contents rather than returning an empty shell, so the caller keeps a direct reference to
 # the node it fills — and so hiding the RESULT hides the border with it, which a toggled expander
 # needs and an early-returning one doesn't care about.
+# A group that is switched on or off (DEVICE FILLER, BOSS ROUND, POOL, EFFECT ROUND). Its header only opens and
+# closes it, and says whether it is on; the switch is the first row inside. They used to be one button, so closing
+# a group to get past it switched the thing off. Adds the header to `wrapper`, and the body when the group is open.
+# Returns the body to fill in when the group is open AND on, else null: there is nothing more to build.
+#   `key`        which group of which node, for remembering whether it stands open
+#   `set_on`     func(on: bool): writes the switch to the node
+#   `show_again` func(): rebuilds the panel for the node
+#   `on_closed`  optional func(): something to stop when the group is closed
+func _add_switched_group(
+	wrapper: VBoxContainer,
+	key: String,
+	title: String,
+	colour: Color,
+	is_on: bool,
+	set_on: Callable,
+	show_again: Callable,
+	on_closed: Callable = Callable()
+) -> VBoxContainer:
+	# A group that is on opens by itself the first time it is seen, so what it holds is never out of sight.
+	var is_open: bool = bool(_open_switched_groups.get(key, is_on))
+	var header: Button = Button.new()
+	header.text = "%s  ·  %s  %s" % [title, "ON" if is_on else "OFF", "▾" if is_open else "▸"]
+	header.toggle_mode = true
+	header.button_pressed = is_open
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.tooltip_text = "Open or close this group. Closing it changes nothing: its switch is inside."
+	UITheme.style_button(header, colour)
+	header.toggled.connect(_on_switched_group_opened.bind(key, show_again, on_closed))
+	wrapper.add_child(header)
+	if not is_open:
+		return null
+
+	var body: VBoxContainer = VBoxContainer.new()
+	body.add_theme_constant_override("separation", 6)
+	wrapper.add_child(_wrap_group_body(body, colour))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", ROW_SEP)
+	body.add_child(row)
+	var label: Label = Label.new()
+	label.text = "USE THIS"
+	label.add_theme_color_override("font_color", colour)
+	label.add_theme_font_size_override("font_size", 12)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	var switch: Button = Button.new()
+	switch.toggle_mode = true
+	switch.button_pressed = is_on
+	switch.text = "✓ ON" if is_on else "OFF"
+	UITheme.style_button(switch, colour)
+	switch.toggled.connect(_on_switched_group_switched.bind(set_on, show_again))
+	row.add_child(switch)
+	return body if is_on else null
+
+
+func _on_switched_group_opened(
+	is_open: bool, key: String, show_again: Callable, on_closed: Callable
+) -> void:
+	_open_switched_groups[key] = is_open
+	if not is_open and on_closed.is_valid():
+		on_closed.call()
+	show_again.call()
+
+
+func _on_switched_group_switched(is_on: bool, set_on: Callable, show_again: Callable) -> void:
+	set_on.call(is_on)
+	show_again.call()
+
+
+# The key a node's group is remembered under: the node's id, or its place in the list when it has none.
+static func _switched_group_key(group: String, node: Dictionary, index: int) -> String:
+	return "%s/%s" % [group, str(node.get("id", index))]
+
+
 func _wrap_group_body(content: Control, accent: Color) -> PanelContainer:
 	var body: PanelContainer = PanelContainer.new()
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -7387,10 +7463,15 @@ func _build_storyboard_awards(body: VBoxContainer, arr: Array, idx: int) -> void
 # in place of the player's — for a storyboard meant to be paced rather than read: a slow build over a
 # set of images, without having to bake them into a video and script it.
 #
-# Collapsible, and the header IS the switch, exactly as EFFECT ROUND is on a round: a storyboard that
-# doesn't drive the device costs one line in the panel rather than a screenful of controls to scroll
-# past. TEST drives the real device from here, because a stroke range is not something anyone can judge
+# Collapsible (_add_switched_group): a storyboard that doesn't drive the device costs one line in the panel
+# rather than a screenful of controls to scroll past. TEST drives the real device from here, because a stroke range is not something anyone can judge
 # from two numbers.
+func _switch_filler(is_on: bool, filler: Dictionary) -> void:
+	filler["enabled"] = is_on
+	if not is_on:
+		_owner.stop_filler_test()
+
+
 func _make_filler_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	var filler: Dictionary = JourneyData.normalize_storyboard_filler(arr[idx].get("filler", {}))
 	# Edited in place from here; the save drops it if it stays off. A node already in that form (a loaded
@@ -7405,33 +7486,18 @@ func _make_filler_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	var wrapper: VBoxContainer = VBoxContainer.new()
 	wrapper.add_theme_constant_override("separation", 0)  # the body tucks under the header
 
-	var toggle_btn: Button = Button.new()
-	toggle_btn.text = "◍  DEVICE FILLER  ✓ ▾" if is_on else "◍  DEVICE FILLER  ▸"
-	toggle_btn.toggle_mode = true
-	toggle_btn.button_pressed = is_on
-	toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toggle_btn.tooltip_text = (
-		UITheme
-		. wrap_tip(
-			"Give this scene its own device stroke, overriding the player's filler range and speed. Players who switch off 'let journeys set it' in Options keep their own."
-		)
+	var body: VBoxContainer = _add_switched_group(
+		wrapper,
+		_switched_group_key("filler", arr[idx], idx),
+		"◍  DEVICE FILLER",
+		UITheme.PURPLE_BRIGHT if is_on else UITheme.PURPLE_MID,
+		is_on,
+		_switch_filler.bind(filler),
+		reselect.bind(idx),
+		_owner.stop_filler_test  # a closed group must never leave a device stroking
 	)
-	UITheme.style_button(toggle_btn, UITheme.PURPLE_BRIGHT if is_on else UITheme.PURPLE_MID)
-	toggle_btn.toggled.connect(
-		func(pressed: bool) -> void:
-			filler["enabled"] = pressed
-			if not pressed:
-				_owner.stop_filler_test()  # collapsing must never leave a device stroking
-			reselect.call(idx)
-	)
-	wrapper.add_child(toggle_btn)
-
-	if not is_on:
+	if body == null:
 		return wrapper
-
-	var body: VBoxContainer = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 6)
-	wrapper.add_child(_wrap_group_body(body, UITheme.PURPLE_MID))
 
 	var hint: Label = Label.new()
 	hint.text = "A plain up/down stroke while this storyboard is on screen, at your range and speed instead of the player's."
@@ -8792,37 +8858,28 @@ func _make_boss_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	var wrapper: VBoxContainer = VBoxContainer.new()
 	wrapper.add_theme_constant_override("separation", 0)  # the body tucks under the header
 
-	var toggle_btn: Button = Button.new()
-	toggle_btn.text = "☠  BOSS ROUND  ▾" if is_boss else "☠  BOSS ROUND  ▸"
-	toggle_btn.toggle_mode = true
-	toggle_btn.button_pressed = is_boss
-	toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_button(toggle_btn, UITheme.MAGENTA)
-	wrapper.add_child(toggle_btn)
-
-	# Rebuild on toggle so the round-type stays consistent with the Cursed toggle
-	# (turning boss on clears cursed, and vice versa — they share round_type).
-	toggle_btn.toggled.connect(
-		func(pressed: bool) -> void:
-			arr[idx]["round_type"] = "boss" if pressed else "normal"
-			reselect.call(idx)
+	# The panel is rebuilt on the switch so the round type stays consistent with the other round groups
+	# (turning boss on turns effect and pool off, and the other way round: they share round_type).
+	var boss_panel: VBoxContainer = _add_switched_group(
+		wrapper,
+		_switched_group_key("boss", arr[idx], idx),
+		"☠  BOSS ROUND",
+		UITheme.MAGENTA,
+		is_boss,
+		_switch_round_type.bind(arr[idx], "boss"),
+		reselect.bind(idx)
 	)
 
-	# The toggle rebuilds the panel, so the body below is only ever seen on a boss — the same rule the
+	# The switch rebuilds the panel, so the body below is only ever seen on a boss — the same rule the
 	# effect and pool expanders already follow. It used to be built hidden on every round and every pool
 	# encounter at each selection: a whole effect catalog, the sensory picker, the encounter button (which
 	# probes the video's length) and an item list each time. The one thing that build did to the data is
 	# kept here: the sensory picker gives the round an empty `sensory` list when it has none.
-	if not is_boss:
-		if not arr[idx].has("sensory"):
-			arr[idx]["sensory"] = []
+	if not arr[idx].has("sensory"):
+		arr[idx]["sensory"] = []
+	if boss_panel == null:
 		return wrapper
-
-	var boss_panel: VBoxContainer = VBoxContainer.new()
 	boss_panel.add_theme_constant_override("separation", 8)
-	var boss_body: PanelContainer = _wrap_group_body(boss_panel, UITheme.MAGENTA)
-	boss_body.visible = is_boss
-	wrapper.add_child(boss_body)
 
 	var hint: Label = Label.new()
 	hint.text = "BOSS ROUNDS APPLY FORCED MODIFIERS THE PLAYER CANNOT REMOVE AND OPEN WITH A TELEGRAPHED INTRO CARD. ITEMS ARE LOCKED OUT UNLESS AN ENCOUNTER ALLOWS THEM."
@@ -8923,6 +8980,14 @@ func _make_boss_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 # list of encounter entries; the runtime weighted-picks one each play behind a
 # mystery "ENCOUNTER!" card. Each entry is its own media set (video + funscript +
 # name + weight); the round's own Video/Funscript fields are ignored for pool rounds.
+# Makes a round the `round_type` a group stands for, or a normal round again when the group is switched off.
+# A round is one type at a time, so switching one group on switches the others off.
+func _switch_round_type(is_on: bool, node: Dictionary, round_type: String) -> void:
+	node["round_type"] = round_type if is_on else "normal"
+	if is_on and round_type == "pool" and not node.has("pool_entries"):
+		node["pool_entries"] = []
+
+
 func _make_pool_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	if not arr[idx].has("round_type"):
 		arr[idx]["round_type"] = "normal"
@@ -8931,29 +8996,17 @@ func _make_pool_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	var wrapper: VBoxContainer = VBoxContainer.new()
 	wrapper.add_theme_constant_override("separation", 0)  # the body tucks under the header
 
-	var toggle_btn: Button = Button.new()
-	toggle_btn.text = (
-		"🎲  POOL (RANDOM ENCOUNTER)  ✓ ▾" if is_pool else "🎲  POOL (RANDOM ENCOUNTER)  ▸"
+	var body: VBoxContainer = _add_switched_group(
+		wrapper,
+		_switched_group_key("pool", arr[idx], idx),
+		"🎲  POOL (RANDOM ENCOUNTER)",
+		UITheme.CYAN,
+		is_pool,
+		_switch_round_type.bind(arr[idx], "pool"),
+		reselect.bind(idx)
 	)
-	toggle_btn.toggle_mode = true
-	toggle_btn.button_pressed = is_pool
-	toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_button(toggle_btn, UITheme.CYAN)
-	toggle_btn.toggled.connect(
-		func(pressed: bool) -> void:
-			arr[idx]["round_type"] = "pool" if pressed else "normal"
-			if pressed and not arr[idx].has("pool_entries"):
-				arr[idx]["pool_entries"] = []
-			reselect.call(idx)
-	)
-	wrapper.add_child(toggle_btn)
-
-	if not is_pool:
+	if body == null:
 		return wrapper
-
-	var body: VBoxContainer = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 6)
-	wrapper.add_child(_wrap_group_body(body, UITheme.CYAN))
 
 	if not arr[idx].has("pool_entries"):
 		arr[idx]["pool_entries"] = []
@@ -9353,25 +9406,17 @@ func _make_effect_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	var wrapper: VBoxContainer = VBoxContainer.new()
 	wrapper.add_theme_constant_override("separation", 0)  # the body tucks under the header
 
-	var toggle_btn: Button = Button.new()
-	toggle_btn.text = "✦  EFFECT ROUND  ✓ ▾" if is_effect else "✦  EFFECT ROUND  ▸"
-	toggle_btn.toggle_mode = true
-	toggle_btn.button_pressed = is_effect
-	toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_button(toggle_btn, UITheme.PURPLE_BRIGHT if is_effect else UITheme.PURPLE_MID)
-	toggle_btn.toggled.connect(
-		func(pressed: bool) -> void:
-			arr[idx]["round_type"] = "effect" if pressed else "normal"
-			reselect.call(idx)
+	var body: VBoxContainer = _add_switched_group(
+		wrapper,
+		_switched_group_key("effect", arr[idx], idx),
+		"✦  EFFECT ROUND",
+		UITheme.PURPLE_BRIGHT if is_effect else UITheme.PURPLE_MID,
+		is_effect,
+		_switch_round_type.bind(arr[idx], "effect"),
+		reselect.bind(idx)
 	)
-	wrapper.add_child(toggle_btn)
-
-	if not is_effect:
+	if body == null:
 		return wrapper
-
-	var body: VBoxContainer = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 6)
-	wrapper.add_child(_wrap_group_body(body, UITheme.PURPLE_MID))
 
 	var hint: Label = Label.new()
 	hint.text = "Applies a mix of gameplay effects (hindrances and/or boons) plus optional sensory modifiers at the start. Items stay usable. Add no effects for a pure visual round (intro card + border only)."

@@ -144,6 +144,13 @@ func _populate() -> void:
 		GameState.remove_meta("_run_restarts")
 	if restarts > 0:
 		_journey_lbl.text += "  ·  " + ScoreboardService.restarted_mark(restarts)
+	var strokerless_rounds: int = int(
+		GameState.get_meta(ScoreboardService.RUN_STROKERLESS_ROUNDS_META, 0)
+	)
+	if GameState.has_meta(ScoreboardService.RUN_STROKERLESS_ROUNDS_META):
+		GameState.remove_meta(ScoreboardService.RUN_STROKERLESS_ROUNDS_META)
+	if strokerless_rounds > 0:
+		_journey_lbl.text += "  ·  " + ScoreboardService.strokerless_mark(strokerless_rounds)
 
 	_earlier_parts = RunParts.as_parts(GameState.get_meta(RunParts.END_SCREEN_META, []))
 	if GameState.has_meta(RunParts.END_SCREEN_META):

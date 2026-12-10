@@ -149,6 +149,20 @@ func _begin_ready(echo_game: EchoGame) -> void:
 	waiting_changed.emit(true)
 
 
+# The game stood still for a while (Options was open), but a rhythm is kept by the clock on the wall. One that
+# was playing is played again from its lead-in; an echo the player had begun is dropped, and theirs to begin
+# again. Neither costs a replay.
+func resume_after_a_break() -> void:
+	if _state != State.PLAYING:
+		return
+	var echo_game: EchoGame = _game
+	if _step == Step.LEAD_IN or _step == Step.LISTENING:
+		_begin_lead_in()
+	elif _step == Step.ECHOING:
+		echo_game.forget_the_echo()
+		_begin_ready(echo_game)
+
+
 func _replay() -> void:
 	var echo_game: EchoGame = _game
 	if _state != State.PLAYING or _step != Step.READY or not echo_game.use_replay():
@@ -211,6 +225,14 @@ func handle_input(event: InputEvent) -> bool:
 	return super(event)
 
 
+# A click is a tap only on the pad: anywhere else on the screen it is nothing.
+func handle_pointer(event: InputEvent) -> void:
+	var click: InputEventMouseButton = event as InputEventMouseButton
+	if click != null and click.pressed and not _pad.is_on_the_pad(click.global_position):
+		return
+	super(event)
+
+
 # The pad, and under it a strip with the rhythm's beats on one row and the player's taps on the row below. The
 # rhythm's beats are diamonds and the player's taps are discs, so the rows never rest on colour.
 class EchoPad:
@@ -218,6 +240,7 @@ class EchoPad:
 
 	const PAD_RADIUS: float = 46.0
 	const PAD_PULSE_GROWTH: float = 12.0
+	const PAD_CLICK_ROOM: float = 10.0
 	const PAD_RING_WIDTH: float = 3.0
 	const PAD_REST_ALPHA: float = 0.25
 	const PULSE_SECS: float = 0.2
@@ -269,6 +292,11 @@ class EchoPad:
 		pulse_is_tap = is_tap
 		pulse = 1.0
 		create_tween().tween_property(self, "pulse", 0.0, PULSE_SECS).set_ease(Tween.EASE_OUT)
+
+	# Whether `screen_point` is on the pad, with a little room round it for a hurried click.
+	func is_on_the_pad(screen_point: Vector2) -> bool:
+		var point: Vector2 = get_global_transform().affine_inverse() * screen_point
+		return point.distance_to(impact_point()) <= PAD_RADIUS + PAD_PULSE_GROWTH + PAD_CLICK_ROOM
 
 	func _draw() -> void:
 		draw_set_transform(Vector2(shake_x, 0.0))

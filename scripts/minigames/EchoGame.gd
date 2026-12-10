@@ -243,6 +243,12 @@ func current_rhythm() -> Array:
 	return _rhythms[current_turn()]
 
 
+# Drops the taps of an echo that was interrupted, so the player begins it again.
+func forget_the_echo() -> void:
+	if not is_finished():
+		_taps.clear()
+
+
 func has_begun_echo() -> bool:
 	return not _taps.is_empty()
 

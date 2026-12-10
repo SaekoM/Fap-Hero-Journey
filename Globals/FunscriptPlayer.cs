@@ -224,6 +224,12 @@ public partial class FunscriptPlayer : Node
     private const double OscillateTickIntervalMs = 100.0;
     private const double OscillateSendStep = 0.01;
     private const double OscillateMaxChangePerSec = 1.5;
+    // A beat (a note in Echo): stroke-driven channels jump to this share of full speed until the beat is over,
+    // and drop back as sharply. A beat that eased in and out would be a swell, not a beat.
+    // How hard a game's beat drives a device that has a level and no position (an oscillator, a vibrator).
+    private const double GameBeatFraction = 0.85;
+    private ulong _gameBeatUntilMs = 0;
+    private bool _oscWasOnBeat = false;
     private const double ActivityDecayHalfLifeMs = 2000.0;
     private bool _outputResolved = false;
     private int _rangeMin = 0;
@@ -1865,6 +1871,19 @@ public partial class FunscriptPlayer : Node
         }
     }
 
+    /// One beat, lasting `lastsMs`, on the devices that have a level and no position: the oscillating
+    /// devices that follow the stroke, and every vibrator. A mini-game's note, for devices that can't
+    /// answer a single stroke. Only while a game's stroke runs between rounds.
+    public void BeatLevelDevices(int lastsMs)
+    {
+        if (!_fillerActive || _playing || (_oscRoutes.Count == 0 && _vibeRoutes.Count == 0))
+            return;
+        _gameBeatUntilMs = Time.GetTicksMsec() + (ulong)Math.Max(1, lastsMs);
+        // On the next frame, not up to a tick later.
+        _oscTickMs = OscillateTickIntervalMs;
+        _fillerVibTickMs = FillerVibTickIntervalMs;
+    }
+
     // Eases each oscillate channel toward the speed its source asks for and sends it when it moved.
     // Nothing runs while playback is stopped or paused, except a storyboard's filler stroke.
     private void TickOscillate(double dtSec)
@@ -1874,6 +1893,11 @@ public partial class FunscriptPlayer : Node
             return;
         bool running = _playing || _fillerActive;
         double strokeFraction = OscillateStrokeFraction();
+        bool onBeat = _fillerActive && !_playing && Time.GetTicksMsec() < _gameBeatUntilMs;
+        bool beatJustEnded = _oscWasOnBeat && !onBeat;
+        _oscWasOnBeat = onBeat;
+        if (onBeat)
+            strokeFraction = GameBeatFraction;
         for (int i = 0; i < _oscRoutes.Count; i++)
         {
             var route = _oscRoutes[i];
@@ -1884,7 +1908,9 @@ public partial class FunscriptPlayer : Node
                 _ => strokeFraction,
             };
             double target = running ? OscillateSpeed(fraction, route.Min, route.Max) : 0.0;
-            double speed = OscillateEase(_oscSpeed[i], target, dtSec);
+            bool followsTheStroke = route.Source != "vibe1" && route.Source != "vibe2";
+            bool sharp = followsTheStroke && (onBeat || beatJustEnded);
+            double speed = sharp ? target : OscillateEase(_oscSpeed[i], target, dtSec);
             _oscSpeed[i] = speed;
             bool stopping = speed <= 0.0 && _oscSent[i] != 0.0;
             if (stopping || Math.Abs(speed - _oscSent[i]) >= OscillateSendStep)
@@ -2161,7 +2187,8 @@ public partial class FunscriptPlayer : Node
         var bp = _buttplug;
         if (bp == null || !bp.BpConnected)
             return;
-        double intensity = Math.Clamp(pos / 100.0 * _vibeIntensity, 0.0, 1.0);
+        double level = Time.GetTicksMsec() < _gameBeatUntilMs ? GameBeatFraction : pos / 100.0;
+        double intensity = Math.Clamp(level * _vibeIntensity, 0.0, 1.0);
         foreach (var route in _vibeRoutes)
             bp.SendVibrateChannel(route.Index, route.Channel, intensity);
     }

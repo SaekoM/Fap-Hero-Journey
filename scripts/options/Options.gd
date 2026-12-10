@@ -200,6 +200,9 @@ var _serial_interp_lbl: Label = null
 var _intiface_delay_slider: HSlider = null
 var _intiface_delay_lbl: Label = null
 var _transcode_section: VBoxContainer = null
+# SUPPORT (ABOUT tab): EXPORT DIAGNOSTICS and the line that says how it went.
+var _support_section: VBoxContainer = null
+var _diagnostics_status_lbl: Label = null
 # ACCESSIBILITY, right after DISPLAY: colour mode with its preview, text sizes, sensory strength.
 var _accessibility_section: VBoxContainer = null
 var _language_section: VBoxContainer = null
@@ -261,6 +264,7 @@ const RESTIM_AXIS_GROUPS: Array = [
 
 
 func _ready() -> void:
+	_leave_the_wheel_to_the_page()
 	_apply_layout()
 	_apply_theme()
 	_populate_resolution_dropdown()
@@ -1372,6 +1376,7 @@ func _apply_layout() -> void:
 
 	# ── Transcoding section (built entirely in code) ─────────────────────────
 	_build_transcode_section()
+	_build_support_section()
 
 	# ── Credits section ───────────────────────────────────────────────────────
 	var credits_section: VBoxContainer = VBoxContainer.new()
@@ -1453,7 +1458,7 @@ func _tab_pages() -> Array:
 		# TIMING
 		[_timing_section],
 		# ABOUT
-		[_updates_section, _credits_section],
+		[_updates_section, _support_section, _credits_section],
 	]
 
 
@@ -2329,6 +2334,62 @@ func _on_open_journeys_folder_pressed() -> void:
 # Builds the Transcoding section: a custom ffmpeg-folder picker (with a Test
 # button), and the auto-transcode master toggle. Appended to the
 # content column like the other code-built sections.
+# The mouse wheel scrolls the page and nothing else. A slider would otherwise take the wheel whenever the
+# pointer happened to be over it, so scrolling down GENERAL changed the UI scale, a volume or a delay on the way.
+# Sliders are still dragged, clicked, and moved with the arrow keys.
+func _leave_the_wheel_to_the_page() -> void:
+	for slider: Node in find_children("*", "Slider", true, false):
+		(slider as Slider).scrollable = false
+	get_tree().node_added.connect(_on_node_added_anywhere)
+
+
+# Most of Options is built in code, and device cards are rebuilt as devices come and go: every slider that
+# joins it later is told the same.
+func _on_node_added_anywhere(node: Node) -> void:
+	if node is Slider and is_ancestor_of(node):
+		(node as Slider).scrollable = false
+
+
+# SUPPORT: one button that saves a player's diagnostics as a .zip to attach to a bug report
+# (DiagnosticsExport). The words under it say what is in the file before anyone saves it.
+func _build_support_section() -> void:
+	_support_section = _make_section("SUPPORT")
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_support_section.add_child(row)
+	var export_btn: Button = Button.new()
+	export_btn.text = "EXPORT DIAGNOSTICS"
+	export_btn.tooltip_text = "Save a .zip to send with a bug report. Nothing is sent by FHJ."
+	_style_button(export_btn, UITheme.PURPLE_BRIGHT)
+	export_btn.pressed.connect(_on_export_diagnostics_pressed)
+	row.add_child(export_btn)
+	_diagnostics_status_lbl = Label.new()
+	_diagnostics_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_diagnostics_status_lbl.clip_text = true
+	_style_label(_diagnostics_status_lbl, UITheme.TEXT_HINT, 12, false)
+	row.add_child(_diagnostics_status_lbl)
+	var what_it_holds: Label = Label.new()
+	what_it_holds.text = (
+		"Saves one .zip to your Downloads folder to send with a bug report: the logs of your last"
+		+ " sessions, your settings without the Handy and Stash keys, a summary of your system and"
+		+ " devices, and the record of your last run. Your user name is taken out of file paths;"
+		+ " journey and file names are kept. FHJ sends nothing anywhere."
+	)
+	what_it_holds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	what_it_holds.custom_minimum_size = Vector2(400, 0)  # an autowrap label with no width grows tall
+	_style_label(what_it_holds, UITheme.TEXT_HINT, 12, false)
+	_support_section.add_child(what_it_holds)
+
+
+func _on_export_diagnostics_pressed() -> void:
+	var result: Dictionary = DiagnosticsExport.write_to(DiagnosticsExport.destination_folder())
+	if not bool(result.get("ok", false)):
+		_diagnostics_status_lbl.text = (tr("✕  Not saved: %s") % tr(str(result.get("error", ""))))
+		return
+	_diagnostics_status_lbl.text = tr("✓  Saved %s") % str(result.get("path", "")).get_file()
+	OS.shell_show_in_file_manager(str(result.get("path", "")))
+
+
 func _build_transcode_section() -> void:
 	var section: VBoxContainer = VBoxContainer.new()
 	section.add_theme_constant_override("separation", 12)

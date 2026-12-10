@@ -12,6 +12,8 @@ const AXIS_STREAM_MOVE_MS: int = 50
 # A resting device is a stroke with no length, so it stays ready for taps. Its half cycle only says how seldom the
 # device is told again to stay where it is.
 const REST_HALF_CYCLE_MS: int = 60000
+# The stroke a game is given back after standing still when its last one was a walk, which has no one pace.
+const CARRY_ON_HALF_CYCLE_MS: int = 900
 
 var _lo: int = NOT_RUNNING
 var _hi: int = NOT_RUNNING
@@ -22,6 +24,8 @@ var _unsent_axis_positions: Dictionary = {}
 var _followed_axis_positions: Dictionary = {}
 # Counts every new request, so an ending queued behind a movement (play_axis_moves_then) knows if it's still wanted.
 var _requests: int = 0
+# The game is standing still (Options or a dropped device has the screen), and its stroke was stopped for it.
+var _standing_still: bool = false
 
 
 func is_running() -> bool:
@@ -184,7 +188,30 @@ func ease_out() -> void:
 
 
 # An abrupt ending.
+# The game stands still, so the device does: the stroke stops, and is remembered for carry_on.
+func stand_still() -> void:
+	if not is_running() or _standing_still:
+		return
+	_requests += 1
+	_standing_still = true
+	DeviceFiller.stop()
+
+
+# The game carries on, and its stroke with it, as it was when it stopped.
+func carry_on() -> void:
+	if not _standing_still:
+		return
+	_requests += 1
+	_standing_still = false
+	if is_running():
+		var half_cycle_ms: int = (
+			CARRY_ON_HALF_CYCLE_MS if _half_cycle_ms == NOT_RUNNING else _half_cycle_ms
+		)
+		DeviceFiller.start(_lo, _hi, half_cycle_ms)
+
+
 func stop() -> void:
+	_standing_still = false
 	_requests += 1
 	if is_running():
 		_forget()

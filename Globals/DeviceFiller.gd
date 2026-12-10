@@ -12,6 +12,8 @@ extends Node
 ## connected, so callers say "fill" once and every device that can hear it does.
 
 const MIN_HALF_CYCLE_MS: int = 50
+# How long a note lasts on a device that can't answer a single stroke (an Intiface oscillator): a jump in speed.
+const BEAT_MS: int = 220
 
 # The serial and Buttplug half of a running walk().
 var _walk_tween: Tween = null
@@ -19,6 +21,8 @@ var _walk_tween: Tween = null
 var _axis_moves_tween: Tween = null
 # The serial and Buttplug half of a rhythm of notes in progress (play_notes), or of one stroke (stroke_once).
 var _notes_tween: Tween = null
+# The same rhythm for the devices that take each note as a beat (play_notes).
+var _beats_tween: Tween = null
 # A Handy has been told ahead what the stroke will do (stroke_ahead), so start and set_params leave it alone.
 var _handy_told_ahead: bool = false
 
@@ -107,6 +111,9 @@ func move_stroke(position: int, duration_ms: int) -> void:
 func stroke_once(height: int, rise_ms: int, fall_ms: int) -> void:
 	_end_notes()
 	move_stroke(height, rise_ms)
+	# These have no single stroke: the tap is a jump in speed.
+	AutoblowService.beat_once(rise_ms)
+	FunscriptPlayer.BeatLevelDevices(maxi(rise_ms, BEAT_MS))
 	_notes_tween = create_tween()
 	_notes_tween.tween_interval(rise_ms / 1000.0)
 	_notes_tween.tween_callback(move_stroke.bind(0, fall_ms))
@@ -127,6 +134,22 @@ func play_notes(times_ms: Array) -> void:
 		_notes_tween.tween_callback(move_stroke.bind(int(points[index]["x"]), move_ms))
 		_notes_tween.tween_interval(move_ms / 1000.0)
 	HandyService.start_filler_notes(points)
+	AutoblowService.start_filler_notes(times_ms)
+	_beat_at_each_of(times_ms)
+
+
+# A beat on the oscillating devices and the vibrators at each of `times_ms` from now, each over before the next begins.
+func _beat_at_each_of(times_ms: Array) -> void:
+	_beats_tween = create_tween()
+	var waited_ms: int = 0
+	for index: int in times_ms.size():
+		var note_ms: int = int(times_ms[index])
+		var lasts_ms: int = BEAT_MS
+		if index + 1 < times_ms.size():
+			lasts_ms = mini(lasts_ms, (int(times_ms[index + 1]) - note_ms) / 2)
+		_beats_tween.tween_interval(maxi(0, note_ms - waited_ms) / 1000.0)
+		_beats_tween.tween_callback(FunscriptPlayer.BeatLevelDevices.bind(lasts_ms))
+		waited_ms = maxi(waited_ms, note_ms)
 
 
 ## Moves secondary axes, {axis: position}, over `duration_ms`. Serial only: every other device ignores this.
@@ -198,6 +221,9 @@ func _end_notes() -> void:
 	if _notes_tween != null:
 		_notes_tween.kill()
 		_notes_tween = null
+	if _beats_tween != null:
+		_beats_tween.kill()
+		_beats_tween = null
 
 
 func _end_walk() -> void:

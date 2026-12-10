@@ -25,6 +25,15 @@ const MAX_LAST_ACTION_MS: int = 16777214
 const FASTEST_HALF_STROKE_MS: int = 150
 const SLOWEST_HALF_STROKE_MS: int = 1500
 const SLOWEST_SPEED: int = 5
+# How much a stroke's travel counts toward the speed of a device that only has a speed, as points to draw a line
+# through: (share of the full stroke, weight). The same curve an Intiface oscillator reads (FunscriptPlayer), so a
+# short stroke is gentle and a full one is the whole speed of its rhythm.
+const TRAVEL_WEIGHTS: Array = [[0.0, 0.0], [0.2, 0.3], [0.5, 0.7], [1.0, 1.0]]
+# A rhythm of notes (Echo) on a device that only has a speed: it idles, and jumps to the beat speed on each note
+# for this long, or for half the wait before the next note if that is shorter.
+const NOTE_IDLE_SPEED: int = 10
+const NOTE_BEAT_SPEED: int = 85
+const NOTE_BEAT_MS: int = 220
 # The Ultra's oscillator needs its low and high points at least this far apart.
 const MIN_OSCILLATE_SPAN: int = 10
 
@@ -102,6 +111,44 @@ static func filler_speed(half_cycle_ms: int) -> int:
 		float(SLOWEST_HALF_STROKE_MS), float(FASTEST_HALF_STROKE_MS), float(half_cycle_ms)
 	)
 	return clampi(roundi(lerpf(SLOWEST_SPEED, 100.0, clampf(share, 0.0, 1.0))), SLOWEST_SPEED, 100)
+
+
+# The speed of a device that has no stroke length, for a filler stroke that travels `travel` (0-100) each
+# half-cycle: the rhythm's speed, weighed by how far the stroke goes. So a game that deepens its stroke as the
+# player gets closer speeds such a device up, as it does a stroker's hand. A stroke that goes nowhere is 0: stopped.
+static func stroke_speed(half_cycle_ms: int, travel: int) -> int:
+	var share: float = clampf(travel / 100.0, 0.0, 1.0)
+	if share <= 0.0:
+		return 0
+	var weight: float = 1.0
+	for index: int in range(1, TRAVEL_WEIGHTS.size()):
+		var below: Array = TRAVEL_WEIGHTS[index - 1]
+		var above: Array = TRAVEL_WEIGHTS[index]
+		if share <= float(above[0]):
+			weight = remap(
+				share, float(below[0]), float(above[0]), float(below[1]), float(above[1])
+			)
+			break
+	return clampi(roundi(filler_speed(half_cycle_ms) * weight), SLOWEST_SPEED, 100)
+
+
+# A rhythm of notes as speeds to set and when: [[at_ms, speed]] in order, from now. `times_ms` are the notes'
+# times from now; each is aimed `lead_ms` early, the time a command takes to arrive. The device idles from the
+# start, jumps to the beat speed on each note, and stops after the last.
+static func note_pulses(times_ms: Array, lead_ms: int) -> Array:
+	var pulses: Array = []
+	if times_ms.is_empty():
+		return pulses
+	pulses.append([0, NOTE_IDLE_SPEED])
+	for index: int in times_ms.size():
+		var at_ms: int = maxi(0, int(times_ms[index]) - lead_ms)
+		var is_last: bool = index + 1 >= times_ms.size()
+		var lasts_ms: int = NOTE_BEAT_MS
+		if not is_last:
+			lasts_ms = mini(lasts_ms, (int(times_ms[index + 1]) - int(times_ms[index])) / 2)
+		pulses.append([at_ms, NOTE_BEAT_SPEED])
+		pulses.append([at_ms + lasts_ms, 0 if is_last else NOTE_IDLE_SPEED])
+	return pulses
 
 
 # The Ultra oscillator's low and high points for a filler stroke, kept the API's minimum distance apart.

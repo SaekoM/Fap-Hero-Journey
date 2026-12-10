@@ -709,6 +709,7 @@ func _on_edit_pressed() -> void:
 func _open_in_the_builder(journey: Dictionary, draft_id: String) -> void:
 	JourneyBuilder.edit_journey = journey
 	JourneyBuilder.draft_to_open = draft_id
+	JourneyBuilder.opened_from_the_catalogue = true
 	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
 
 
@@ -3241,6 +3242,19 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 		restarted_lbl.add_theme_font_size_override("font_size", 11)
 		row.add_child(restarted_lbl)
 
+	# Rounds that played on with the stroker dropped.
+	var strokerless: String = ScoreboardService.strokerless_mark(
+		int(run.get("strokerless_rounds", 0))
+	)
+	if strokerless != "":
+		var strokerless_lbl: Label = Label.new()
+		strokerless_lbl.text = strokerless
+		strokerless_lbl.add_theme_color_override(
+			"font_color", _page_look.quiet_words(UITheme.TEXT_HINT)
+		)
+		strokerless_lbl.add_theme_font_size_override("font_size", 11)
+		row.add_child(strokerless_lbl)
+
 	var date_lbl: Label = Label.new()
 	date_lbl.text = _format_short_date(str(run.get("date", "")))
 	date_lbl.custom_minimum_size = Vector2(56, 0)
@@ -3721,6 +3735,11 @@ func _on_resume_pressed() -> void:
 	var restarts_before_the_save: int = int(save_data.get("restarts", 0))
 	if restarts_before_the_save > 0:
 		GameState.set_meta("_restarts_so_far", restarts_before_the_save)
+	var strokerless_rounds_before_the_save: int = int(save_data.get("strokerless_rounds", 0))
+	if strokerless_rounds_before_the_save > 0:
+		GameState.set_meta(
+			ScoreboardService.STROKERLESS_ROUNDS_SO_FAR_META, strokerless_rounds_before_the_save
+		)
 	# A save made in the middle of a round (a Safe Word) resumes at that round, already restarted this often.
 	var restarts_of_the_saved_round: int = int(save_data.get("restarts_of_round", 0))
 	if restarts_of_the_saved_round > 0:

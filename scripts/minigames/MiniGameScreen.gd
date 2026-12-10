@@ -13,6 +13,8 @@ extends Control
 # the screen also shows.
 
 signal resolved(tier_id: String)
+# The player asked for Options. Whoever opens it calls stand_still, and carry_on when it closes.
+signal options_requested
 # What the player's answers in a Quiz change in the journey, for the result being kept: each a dictionary of
 # set_flags, clear_flags and set_counters. Sent just before `resolved`, and only when there is something to change.
 signal answers_kept(changes: Array)
@@ -107,6 +109,7 @@ var _kept_changes: Array = []
 var _pairs_view: MemoryPairsView = null
 var _puzzle_view: SlidePuzzleView = null
 var _red_light_view: RedLightView = null
+var _options_button: Button = null
 var _turn_mouse_catcher: Control = null  # covers the screen during a turn game, so a click anywhere counts
 
 
@@ -188,6 +191,40 @@ func _build_frame() -> void:
 	_countdown.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UITheme.style_label(_countdown, UITheme.AMBER, 15)
 	add_child(_countdown)
+	_options_button = _build_options_button()
+	add_child(_options_button)
+
+
+# ⚙ OPTIONS in the corner: a device that misbehaves in a game can be put right without leaving the journey.
+# It takes no keyboard focus, because E, Enter and Space belong to the game.
+func _build_options_button() -> Button:
+	var button: Button = Button.new()
+	button.text = "⚙ OPTIONS"
+	button.tooltip_text = "Open Options. The game waits until you close it."
+	button.focus_mode = Control.FOCUS_NONE
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	button.offset_right = -18
+	button.offset_top = 14
+	StylePanel.style_button(button, _style.text_dim, _style)
+	button.pressed.connect(func() -> void: options_requested.emit())
+	return button
+
+
+# Something has the screen over the game (Options, or the card for a dropped device): nothing in the game runs,
+# counts down or takes a key until carry_on.
+func stand_still() -> void:
+	process_mode = Node.PROCESS_MODE_DISABLED
+	_device.stand_still()
+
+
+# The game has the screen again. One that keeps time by the clock on the wall picks its moment up again.
+func carry_on() -> void:
+	process_mode = Node.PROCESS_MODE_INHERIT
+	_device.carry_on()
+	if _turn_view != null and _turn_view.has_method("resume_after_a_break"):
+		_turn_view.call("resume_after_a_break")
 
 
 # Empties the body, except `keep` if given: it stays where it is, ahead of whatever is added next.
@@ -902,6 +939,7 @@ func _build_red_light_view(seed_value: int) -> void:
 	_turn_mouse_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_turn_mouse_catcher.gui_input.connect(_red_light_view.handle_pointer)
 	add_child(_turn_mouse_catcher)
+	_keep_options_over_the_catcher()
 
 
 # What Red Light, Green Light asks of the player, for its intro.
@@ -950,6 +988,13 @@ func _build_turn_view(view: TurnGameView, game: TurnScoreGame) -> void:
 	_turn_mouse_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_turn_mouse_catcher.gui_input.connect(_turn_view.handle_pointer)
 	add_child(_turn_mouse_catcher)
+	_keep_options_over_the_catcher()
+
+
+# The catcher covers the screen, ⚙ OPTIONS included: the button goes back on top, so a click on it is its own.
+func _keep_options_over_the_catcher() -> void:
+	if _options_button != null:
+		move_child(_options_button, -1)
 
 
 # Memory Pairs and Slide Puzzle play in their own views and end on a score.

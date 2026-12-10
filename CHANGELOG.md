@@ -301,6 +301,8 @@
 
 ### ◆ Devices
 
+- **A stroker that drops between rounds is waited for too.** On a storyboard, in a shop, at a fork or in a
+  mini-game, the same card appears and the screen waits where it is until the device is back.
 - **FHJ notices when a device drops, for every kind of device.** The banner now names the device and says what to
   check: the device itself, Intiface, or your network. Before, a Handy or an Autoblow that dropped mid-round was
   never noticed, and the banner only looked at serial and Intiface devices.
@@ -310,6 +312,9 @@
   IT** carries on with no stroker; **RESTART ROUND** plays the round again exactly as it began (same clip and twists,
   coins and items as they were, its score taken back); **OPTIONS** opens the connection settings. **OPTIONS → DEVICE ROUTING → IF THE
   STROKER DISCONNECTS → Keep playing** turns the pause off.
+- **A run with rounds played on without the stroker is marked ⊘ NO STROKER**, with how many, on its end screen
+  and on the journey's scoreboard. It counts a round once, whether you chose PLAY ON WITHOUT IT or switched the
+  pause off in Options.
 - **A run that restarted a round is marked ↺ RESTARTED**, with how many, on its end screen and on the journey's
   scoreboard, beside ASSISTED and CONTINUED. The end screen's round list marks the round that was restarted with ↺ RESTARTED,
   and the run's record keeps which rounds they were. A Save & Quit keeps the count. Each run on the scoreboard now also
@@ -320,8 +325,37 @@
 - **An Intiface device that returns under another number moves again at once**, without a pause.
 - A vibrator, constrict or oscillate device, or restim, that drops shows a notice and rejoins when it is back.
 
+### ◆ Support
+
+- **EXPORT DIAGNOSTICS** (**OPTIONS → ABOUT → SUPPORT**) saves one .zip to send with a bug report: the logs of your
+  last sessions, your settings without the Handy and Stash keys, a summary of your system and devices, and the
+  record of your last run. Your user name is taken out of file paths. FHJ sends nothing anywhere: the file goes to
+  your Downloads folder.
+
 ### ◆ Fixes
 
+- **Leaving the builder goes back to the catalogue** when that is where you opened it from, so moving between
+  the parts of a series is one click less.
+- **The CHANGES count keeps itself up to date** as you edit. It only moved when you opened the list or saved.
+- **The audit lists a STARTS FROM row whose node was deleted.** Only the row's own menu and the save said so.
+- **Closing a group in the builder no longer switches it off.** DEVICE FILLER, BOSS ROUND, POOL and EFFECT ROUND
+  used one button to open the group and to turn it on, so closing one to get past it turned it off. The header
+  now only opens and closes (and says ON or OFF); the **USE THIS** switch is inside.
+- **Echo: vibrators and oscillating devices pulse on each beat**, the rhythm's and your own taps. Before,
+  only strokers answered a beat.
+- **Echo: a click is a tap only on the pad**, not anywhere on the screen.
+- **Red Light, Green Light: the game character goes back to rest after a catch.** It stayed on its caught
+  picture for the rest of the game.
+- **Options can be opened from a mini-game** with **⚙ OPTIONS** in the corner of its screen. The game waits,
+  its clock included, until Options closes.
+- **You can leave a journey from a mini-game.** Holding **Esc** did nothing on a game's screen, so a long or lost
+  game had no way out.
+- **The mouse wheel no longer changes Options sliders.** Scrolling a page with the pointer over a slider moved
+  it, so scrolling down GENERAL could change the UI scale or a volume. The wheel now only scrolls.
+- **The delay keys** ( **[** **]** and **;** **'** ) now reach as far as the delay sliders, 2000 ms either way. They stopped at
+  500 ms, and one press pulled a larger delay back to 500.
+- **A game character on a Red Light, Green Light game** can be set up: its **CAUGHT** moment had no name, and
+  picking a character failed.
 - **Leaving a new journey asks about your work.** **< BACK** left a journey that had never been saved without
   a word, and the work was gone. It asks now, as it does for a saved journey.
 - **A new cover or map backdrop counts as an unsaved change.** Changing only those and pressing **< BACK** left

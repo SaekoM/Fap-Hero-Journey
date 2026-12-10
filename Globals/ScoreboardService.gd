@@ -20,7 +20,7 @@ extends Node
 #     "runs": [
 #       { "score": int, "completed": bool, "rounds_done": int,
 #         "rounds_total": int, "date": String (ISO), "assisted": bool (absent on older runs),
-#         "continued": bool, "restarts": int, "restarted_rounds": [{round, name, restarts}],
+#         "continued": bool, "restarts": int, "strokerless_rounds": int, "restarted_rounds": [{round, name, restarts}],
 #         "app_version": String, "journey_revision": int
 #         (each absent on runs recorded before it was kept) },
 #       ...
@@ -31,6 +31,10 @@ extends Node
 #   GetNode("/root/ScoreboardService").Call("add_run", folder, entry)
 # ---------------------------------------------------------------------------
 
+# How the count of rounds played without the stroker crosses a scene change: to the end screen, and into a run
+# resumed from a save.
+const RUN_STROKERLESS_ROUNDS_META: String = "_run_strokerless_rounds"
+const STROKERLESS_ROUNDS_SO_FAR_META: String = "_strokerless_rounds_so_far"
 const SCOREBOARD_DIR: String = "user://scoreboards"
 const SCHEMA_VERSION: int = 1
 const MAX_RUNS: int = 10  # the board keeps the top N runs by score
@@ -108,6 +112,14 @@ func restarted_mark(restarts: int) -> String:
 	if restarts <= 0:
 		return ""
 	return tr("↺ RESTARTED ×%d") % restarts
+
+
+# The mark a run carries when rounds of it played on with the stroker dropped, with how many, or "" for a run
+# the stroker played all of.
+func strokerless_mark(strokerless_rounds: int) -> String:
+	if strokerless_rounds <= 0:
+		return ""
+	return tr("⊘ NO STROKER ×%d") % strokerless_rounds
 
 
 # Which rounds of a run were restarted, for its record: [{"round", "name", "restarts"}], numbered as the
