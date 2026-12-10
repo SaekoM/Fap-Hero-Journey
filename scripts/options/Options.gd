@@ -2305,6 +2305,7 @@ func _connect_signals() -> void:
 	_serial_auto_toggle.toggled.connect(_on_serial_auto_toggled)
 
 	ButtplugService.connect("Connected", _on_bp_connected)
+	StrokerChoice.changed.connect(_on_stroker_changed)
 	ButtplugService.connect("Disconnected", _on_bp_disconnected)
 	ButtplugService.connect("DeviceAdded", _on_bp_device_added)
 	ButtplugService.connect("DeviceRemoved", _on_bp_device_removed)
@@ -2965,7 +2966,13 @@ func _on_bp_scan_finished() -> void:
 	_scan_btn.disabled = false
 	var count: int = _device_dropdown.item_count
 	if count > 0:
-		_set_status("✓ %d DEVICE%s FOUND" % [count, "S" if count > 1 else ""], UITheme.OK)
+		_set_status(
+			(
+				"✓ %d DEVICE%s FOUND" % [count, "S" if count > 1 else ""]
+				+ _stroker_note(DeviceRouting.BP_BACKEND)
+			),
+			UITheme.OK
+		)
 	else:
 		_set_status("✕ NO DEVICES FOUND", UITheme.ERROR)
 
@@ -3156,7 +3163,7 @@ func _build_routing_section() -> void:
 	section.add_child(_routing_cards_vbox)
 
 	var hint: Label = Label.new()
-	hint.text = "Scan for Buttplug devices, then map each actuator. Exactly one linear device (or serial) is the stroker; constrict runs automatically from stroke activity."
+	hint.text = "The stroker you connect is used by itself; with more than one connected, press STROKER on the one to use. Map each vibrator below; constrict runs automatically from stroke activity."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_label(hint, UITheme.TEXT_HINT, 11, false)
 	section.add_child(hint)
@@ -3302,8 +3309,6 @@ func _build_handy_section() -> void:
 # ── Autoblow Ultra / Vacuglide (WiFi, experimental) ─────────────────────────
 
 
-# Only built where AutoblowService.available(): the editor, or the experimental project setting. Untested on a real
-# device, and it says so.
 func _build_autoblow_section() -> void:
 	var section: VBoxContainer = VBoxContainer.new()
 	section.add_theme_constant_override("separation", 10)
@@ -3311,7 +3316,7 @@ func _build_autoblow_section() -> void:
 	_autoblow_section = section
 
 	var header: Label = Label.new()
-	header.text = "AUTOBLOW ULTRA / VACUGLIDE (WIFI) — EXPERIMENTAL"
+	header.text = "AUTOBLOW ULTRA / VACUGLIDE (WIFI)"
 	_style_label(header, UITheme.PURPLE_BRIGHT, 13, true)
 	section.add_child(header)
 
@@ -3378,11 +3383,10 @@ func _build_autoblow_section() -> void:
 
 	var disclosure: Label = Label.new()
 	disclosure.text = (
-		"EXPERIMENTAL — not yet tried on a real device. Plays each round's script through Autoblow's cloud "
+		"Plays each round's script through Autoblow's cloud "
 		+ "service (autoblowapi.com) and needs an internet connection; turn on the device's online mode first. "
 		+ "The whole script is uploaded at the start of a round, so the device joins a moment after the video. "
-		+ "Stroke items, curses and your stroke range reach it, landing a second or two after a change. "
-		+ "How the Vacuglide reads stroke depth isn't documented, so the range may do little on it."
+		+ "Stroke items, curses and your stroke range reach it, landing a second or two after a change."
 	)
 	disclosure.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_label(disclosure, UITheme.TEXT_HINT, 11, false)
@@ -3399,7 +3403,10 @@ func _refresh_autoblow_status() -> void:
 	if SettingsService.get_autoblow_token() == "":
 		_set_autoblow_status("No token set", UITheme.PURPLE_TEXT)
 	elif AutoblowService.is_connected_ok():
-		_set_autoblow_status("✓ " + AutoblowService.device_name(), UITheme.SUCCESS)
+		_set_autoblow_status(
+			"✓ " + AutoblowService.device_name() + _stroker_note(DeviceRouting.AUTOBLOW_TARGET),
+			UITheme.SUCCESS
+		)
 	else:
 		_set_autoblow_status("Not checked", UITheme.PURPLE_TEXT)
 
@@ -3701,7 +3708,9 @@ func _refresh_handy_status() -> void:
 	if SettingsService.get_handy_connection_key() == "":
 		_set_handy_status("No key set", UITheme.PURPLE_TEXT)
 	elif HandyService.is_connected_ok():
-		_set_handy_status("✓ Connected", UITheme.SUCCESS)
+		_set_handy_status(
+			"✓ Connected" + _stroker_note(DeviceRouting.HANDY_TARGET), UITheme.SUCCESS
+		)
 	else:
 		_set_handy_status("Not checked", UITheme.PURPLE_TEXT)
 
@@ -3820,7 +3829,7 @@ func _refresh_routing_cards() -> void:
 		var autoblow_body: VBoxContainer = _make_routing_card("AUTOBLOW (WIFI)", UITheme.CYAN)
 		_add_stroker_row(autoblow_body, DeviceRouting.AUTOBLOW_TARGET, "Linear (cloud script)")
 		var autoblow_note: Label = Label.new()
-		autoblow_note.text = ("Experimental. Stroke items, curses & range reach it; a change mid-round lands a second or two later.")
+		autoblow_note.text = ("Stroke items, curses & range reach it; a change mid-round lands a second or two later.")
 		autoblow_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_style_label(autoblow_note, UITheme.TEXT_HINT, 10, false)
 		autoblow_body.add_child(autoblow_note)
@@ -4228,16 +4237,33 @@ func _test_bp_device(device_index: int, is_linear: bool, btn: Button) -> void:
 		btn.disabled = false
 
 
+# The player's own pick among the strokers. One is always the stroker: pressing the one in use changes nothing.
 func _set_stroker(target_id: String) -> void:
-	# Radio behaviour across all backends; a second press on the current stroker clears it.
-	var cur: String = SettingsService.get_stroke_target()
-	SettingsService.set_stroke_target("" if cur == target_id else target_id)
-	SettingsService.save()
+	StrokerChoice.choose(target_id)  # the page follows through _on_stroker_changed
+
+
+# The stroker changed, by the player's pick or because FHJ took the device that just connected.
+func _on_stroker_changed() -> void:
 	_refresh_routing_cards()
 	# Only serial carries axes beyond the stroke, so moving the stroke on or off serial changes what the
-	# device profile counts as — and with it whether Auto Twist runs.
-	FunscriptPlayer.SetAutoTwist(SettingsService.get_auto_twist_gain())
+	# device profile counts as.
 	_refresh_device_profile_state()
+	_refresh_connection_statuses()
+
+
+# Each connection row says so when its device is the stroker, so a player with one device never needs the
+# routing cards.
+func _refresh_connection_statuses() -> void:
+	if _is_connected:
+		_set_status("✓ CONNECTED" + _stroker_note(DeviceRouting.BP_BACKEND), UITheme.OK)
+	_sync_serial_state()
+	_refresh_handy_status()
+	_refresh_autoblow_status()
+
+
+# What a connected row adds to its status when its device is the stroker.
+func _stroker_note(backend: String) -> String:
+	return "  ·  YOUR STROKER" if StrokerChoice.stroker_is_on(backend) else ""
 
 
 func _on_device_profile_selected() -> void:
@@ -4341,7 +4367,7 @@ func _set_connected_ui(connected: bool) -> void:
 	if connected:
 		_style_button(_connect_btn, UITheme.MAGENTA)
 		_connect_btn.text = "> DISCONNECT"
-		_set_status("✓ CONNECTED", UITheme.OK)
+		_set_status("✓ CONNECTED" + _stroker_note(DeviceRouting.BP_BACKEND), UITheme.OK)
 	else:
 		_style_button(_connect_btn, UITheme.PURPLE_BRIGHT)
 		_connect_btn.text = "> CONNECT"
@@ -4406,7 +4432,7 @@ func _on_serial_test_pressed() -> void:
 
 func _on_serial_connected() -> void:
 	_serial_connect_btn.disabled = false
-	_set_serial_status("✓ CONNECTED", UITheme.OK)
+	_set_serial_status("✓ CONNECTED" + _stroker_note(DeviceRouting.SERIAL_TARGET), UITheme.OK)
 	_style_button(_serial_connect_btn, UITheme.MAGENTA)
 	_serial_connect_btn.text = "> DISCONNECT"
 
@@ -4430,7 +4456,7 @@ func _set_serial_status(text: String, color: Color) -> void:
 
 func _sync_serial_state() -> void:
 	if SerialDeviceService.SerialConnected:
-		_set_serial_status("✓ CONNECTED", UITheme.OK)
+		_set_serial_status("✓ CONNECTED" + _stroker_note(DeviceRouting.SERIAL_TARGET), UITheme.OK)
 		_style_button(_serial_connect_btn, UITheme.MAGENTA)
 		_serial_connect_btn.text = "> DISCONNECT"
 	else:

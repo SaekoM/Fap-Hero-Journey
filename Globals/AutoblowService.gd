@@ -3,9 +3,8 @@ extends Node
 # ---------------------------------------------------------------------------
 # AutoblowService  (autoload)
 #
-# Autoblow Ultra and Vacuglide over Autoblow's cloud API (developers.autoblow.com, HTTP API v1). EXPERIMENTAL and
-# untested on a real device: only switched on in the editor or with the EXPERIMENTAL_SETTING project setting (see
-# available()), so release builds don't show it until it's been tried on hardware. See AUTOBLOW_DESIGN.md.
+# Autoblow Ultra and Vacuglide over Autoblow's cloud API (developers.autoblow.com, HTTP API v1). Tried on both
+# devices (2026-12), and offered in every build since. See AUTOBLOW_DESIGN.md.
 #
 # How it plays a round: the whole script (with stroke effects and the player's stroke range baked in) is uploaded
 # once, then started at the video's position. Pause stops it, resume and seek start it again at the video's
@@ -23,7 +22,6 @@ signal connection_changed(connected: bool)
 ## can be seen (DEVICE_REMEDIATION_DESIGN.md 2.2).
 signal answered(ok: bool)
 
-const EXPERIMENTAL_SETTING: String = "fhj/experimental/autoblow"
 const DISCOVERY_HOST: String = "https://latency.autoblowapi.com"
 
 const LATENCY_PROBE_PATH: String = "/state"
@@ -77,11 +75,10 @@ var _watch_run: int = 0
 var _range_reupload_pending: bool = false
 
 
-# Whether this build drives Autoblow devices at all.
+# Whether this build drives Autoblow devices at all. Every build does, now that both devices have been tried;
+# it was the editor only until then.
 func available() -> bool:
-	return (
-		OS.has_feature("editor") or bool(ProjectSettings.get_setting(EXPERIMENTAL_SETTING, false))
-	)
+	return true
 
 
 func has_token() -> bool:

@@ -334,6 +334,16 @@
 
 ### ◆ Fixes
 
+- **The stroker you connect is used by itself.** You no longer have to mark a device as the stroker before
+  anything moves: the first stroker to connect is taken, and one that isn't connected gives way to one that is.
+  With two connected, the **STROKER** button picks between them, and FHJ goes back to your pick whenever it
+  is connected. Each connection row says **YOUR STROKER** on the device in use.
+- **Intiface scans for devices as it connects**, and a saved Handy key or Autoblow token is checked when FHJ
+  starts.
+- **FHJ says so before a journey starts when your stroker isn't connected**, with PLAY WITHOUT IT and OPEN
+  OPTIONS.
+- **Autoblow Ultra and Vacuglide are supported**, over Autoblow's cloud service (OPTIONS → CONNECTION). They
+  were hidden while untried; both have now been played on.
 - **Leaving the builder goes back to the catalogue** when that is where you opened it from, so moving between
   the parts of a series is one click less.
 - **The CHANGES count keeps itself up to date** as you edit. It only moved when you opened the list or saved.

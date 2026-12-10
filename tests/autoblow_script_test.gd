@@ -132,12 +132,8 @@ func test_a_header_is_found_whatever_its_case() -> void:
 # ── Switched off in release builds ───────────────────────────────────────────
 
 
-func test_it_is_offered_in_the_editor_or_by_the_experimental_setting() -> void:
-	var expected: bool = (
-		OS.has_feature("editor")
-		or bool(ProjectSettings.get_setting(AutoblowService.EXPERIMENTAL_SETTING, false))
-	)
-	assert_bool(AutoblowService.available()).is_equal(expected)
+func test_it_is_offered_in_every_build() -> void:
+	assert_bool(AutoblowService.available()).is_true()
 
 
 # A device with only a speed follows how far a game's stroke travels: Safe-Cracker deepens its stroke as the

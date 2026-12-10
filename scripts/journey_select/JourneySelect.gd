@@ -154,6 +154,8 @@ var _blur_material: ShaderMaterial = null
 # Set true for one call when the user chose "Open Anyway" past the newer-version warning, so
 # the re-invoked play/resume/edit handler skips the gate instead of looping the dialog.
 var _bypass_version_gate: bool = false
+# The player chose to play although their stroker is not connected (_warn_no_stroker_then).
+var _bypass_stroker_gate: bool = false
 
 # Search / filter state
 var _search_text: String = ""
@@ -632,28 +634,93 @@ func _app_supports_current() -> bool:
 
 # Pops a "made for a newer version" warning. On "Open Anyway", sets the one-shot bypass and
 # re-runs `retry` (the originating play/resume/edit handler), which then skips the gate.
+# Whether the player is about to start a run with the stroker they set up not connected. A player with no
+# stroker set up at all is not asked: they may have none.
+func _stroker_is_missing() -> bool:
+	return SettingsService.get_stroke_target() != "" and not StrokerChoice.stroker_is_connected()
+
+
+# Says the stroker is not connected before a run starts, where it can still be put right. PLAY WITHOUT IT
+# re-runs `retry` (the play / resume / continue handler), which then skips this.
+func _warn_no_stroker_then(retry: Callable) -> void:
+	_themed_modal(
+		"Your Stroker Is Not Connected",
+		(
+			tr(
+				"%s is set as your stroker, and it is not connected.\n\nConnect it under OPTIONS → CONNECTION, or play without it."
+			)
+			% DeviceHealth.name_of(_stroker_device_id())
+		),
+		[
+			{
+				"text": "CANCEL",
+				"accent": UITheme.PURPLE_MID,
+				"on_press": _on_no_stroker_warning_cancelled,
+			},
+			{"text": "OPEN OPTIONS", "accent": UITheme.CYAN, "on_press": _open_options},
+			{
+				"text": "PLAY WITHOUT IT",
+				"accent": UITheme.PURPLE_BRIGHT,
+				"on_press": _on_play_without_the_stroker.bind(retry),
+			},
+		]
+	)
+
+
+func _on_no_stroker_warning_cancelled() -> void:
+	_bypass_version_gate = false  # nothing started: the next journey is asked afresh
+
+
+func _on_play_without_the_stroker(retry: Callable) -> void:
+	_bypass_stroker_gate = true
+	retry.call()
+
+
+func _open_options() -> void:
+	Transition.change_scene("res://scenes/options/Options.tscn")
+
+
+# The stroker as DeviceHealth names devices: a backend's own id, or the Intiface device's.
+func _stroker_device_id() -> String:
+	var target: String = SettingsService.get_stroke_target()
+	if DeviceRouting.stroke_backend(target) != DeviceRouting.BP_BACKEND:
+		return target
+	return str(DeviceRouting.parse_actuator_id(target).get("device", target))
+
+
 func _warn_version_then(retry: Callable) -> void:
 	var need: String = str(_current_journey.get("min_version", ""))
-	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "Newer Version Needed"
-	dialog.dialog_text = (
-		tr(
-			"This journey was made for FHJ v%s or newer. You're on v%s, so it may not open or play correctly.\n\nUpdate from the main menu to be safe."
-		)
-		% [need, UpdateService.current_version()]
+	_ask_before_a_risky_step(
+		"Newer Version Needed",
+		(
+			tr(
+				"This journey was made for FHJ v%s or newer. You're on v%s, so it may not open or play correctly.\n\nUpdate from the main menu to be safe."
+			)
+			% [need, UpdateService.current_version()]
+		),
+		"OPEN ANYWAY",
+		_open_despite_the_version.bind(retry)
 	)
-	dialog.ok_button_text = "OPEN ANYWAY"
-	dialog.cancel_button_text = "CANCEL"
-	dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
-	dialog.confirmed.connect(
-		func() -> void:
-			_bypass_version_gate = true
-			dialog.queue_free()
-			retry.call()
+
+
+func _open_despite_the_version(retry: Callable) -> void:
+	_bypass_version_gate = true
+	retry.call()
+
+
+# A question before something that can't be taken back, in the app's own panel: CANCEL, and the step itself
+# in the colour of danger. `on_confirm` runs when the player goes ahead.
+func _ask_before_a_risky_step(
+	title: String, body: String, confirm_text: String, on_confirm: Callable
+) -> void:
+	_themed_modal(
+		title,
+		body,
+		[
+			{"text": "CANCEL", "accent": UITheme.PURPLE_MID},
+			{"text": confirm_text, "accent": UITheme.DANGER, "on_press": on_confirm},
+		]
 	)
-	dialog.canceled.connect(func() -> void: dialog.queue_free())
-	add_child(dialog)
-	dialog.popup_centered()
 
 
 func _on_play_pressed() -> void:
@@ -662,27 +729,28 @@ func _on_play_pressed() -> void:
 	if not _bypass_version_gate and not _app_supports_current():
 		_warn_version_then(_on_play_pressed)
 		return
+	if not _bypass_stroker_gate and _stroker_is_missing():
+		_bypass_version_gate = true  # already answered: not asked again when this runs once more
+		_warn_no_stroker_then(_on_play_pressed)
+		return
 	_bypass_version_gate = false
+	_bypass_stroker_gate = false
 	# When a save exists, "Play" means New Run — confirm overwrite first so
 	# the user doesn't lose progress they may have forgotten about.
 	var folder_name: String = _current_journey.get("folder_name", "")
 	if JourneySaveService.has_save(folder_name):
 		var title: String = _current_journey.get("title", "this journey")
-		var dialog: ConfirmationDialog = ConfirmationDialog.new()
-		dialog.title = "Start a New Run?"
-		dialog.dialog_text = (
-			tr(
-				'You have a saved run for "%s". Starting a new run will permanently delete that save.\n\nUse the Resume button instead to continue where you left off.'
-			)
-			% title
+		_ask_before_a_risky_step(
+			"Start a New Run?",
+			(
+				tr(
+					'You have a saved run for "%s". Starting a new run will permanently delete that save.\n\nUse the Resume button instead to continue where you left off.'
+				)
+				% title
+			),
+			"DELETE SAVE & PLAY",
+			_on_play_pressed_unguarded
 		)
-		dialog.ok_button_text = "DELETE SAVE & PLAY"
-		dialog.cancel_button_text = "CANCEL"
-		dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
-		dialog.confirmed.connect(_on_play_pressed_unguarded)
-		dialog.canceled.connect(func() -> void: dialog.queue_free())
-		add_child(dialog)
-		dialog.popup_centered()
 		return
 	_on_play_pressed_unguarded()
 
@@ -1143,19 +1211,7 @@ func _on_delete_pressed() -> void:
 	var draft_id: String = JourneyDraft.id_for_folder(str(_current_journey.get("folder_name", "")))
 	if JourneyDraft.has_draft(draft_id) or JourneyDraft.has_backups(draft_id):
 		body += "\n\nIts draft, your unsaved work on it, is deleted too."
-	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "Delete Journey"
-	dialog.dialog_text = body
-	dialog.ok_button_text = "DELETE"
-	dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
-	dialog.confirmed.connect(
-		func() -> void:
-			_confirm_delete()
-			dialog.queue_free()
-	)
-	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered()
+	_ask_before_a_risky_step("Delete Journey", body, "DELETE", _confirm_delete)
 
 
 func _confirm_delete() -> void:
@@ -3296,20 +3352,17 @@ func _on_clear_scores_pressed() -> void:
 	if _current_journey.is_empty():
 		return
 	var title: String = _current_journey.get("title", "this journey")
-	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "Clear Run History"
-	dialog.dialog_text = tr('Clear all recorded runs for "%s"?\n\nThis cannot be undone.') % title
-	dialog.ok_button_text = "CLEAR"
-	dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
-	dialog.confirmed.connect(
-		func() -> void:
-			ScoreboardService.clear(_current_journey.get("folder_name", ""))
-			_populate_scoreboard(_current_journey)
-			dialog.queue_free()
+	_ask_before_a_risky_step(
+		"Clear Run History",
+		tr('Clear all recorded runs for "%s"?\n\nThis cannot be undone.') % title,
+		"CLEAR",
+		_clear_the_scores_of_this_journey
 	)
-	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered()
+
+
+func _clear_the_scores_of_this_journey() -> void:
+	ScoreboardService.clear(_current_journey.get("folder_name", ""))
+	_populate_scoreboard(_current_journey)
 
 
 # Fills the stats row and the round, fork, shop and storyboard list for `journey`.
@@ -3695,7 +3748,12 @@ func _on_resume_pressed() -> void:
 	if not _bypass_version_gate and not _app_supports_current():
 		_warn_version_then(_on_resume_pressed)
 		return
+	if not _bypass_stroker_gate and _stroker_is_missing():
+		_bypass_version_gate = true  # already answered: not asked again when this runs once more
+		_warn_no_stroker_then(_on_resume_pressed)
+		return
 	_bypass_version_gate = false
+	_bypass_stroker_gate = false
 	var folder_name: String = _current_journey.get("folder_name", "")
 	var save_data: Dictionary = JourneySaveService.read_save(folder_name)
 	if save_data.is_empty():
@@ -4055,25 +4113,26 @@ func _on_continue_pressed() -> void:
 	if not _bypass_version_gate and not _app_supports_current():
 		_warn_version_then(_on_continue_pressed)
 		return
+	if not _bypass_stroker_gate and _stroker_is_missing():
+		_bypass_version_gate = true  # already answered: not asked again when this runs once more
+		_warn_no_stroker_then(_on_continue_pressed)
+		return
 	_bypass_version_gate = false
+	_bypass_stroker_gate = false
 	# A continued run is a new run, so it replaces a saved one. Ask first, as PLAY does.
 	var folder_name: String = _current_journey.get("folder_name", "")
 	if JourneySaveService.has_save(folder_name):
-		var dialog: ConfirmationDialog = ConfirmationDialog.new()
-		dialog.title = "Start a New Run?"
-		dialog.dialog_text = (
-			tr(
-				'You have a saved run for "%s". Continuing from the earlier journey starts a new run and permanently deletes that save.\n\nUse the Resume button instead to go on where you left off.'
-			)
-			% str(_current_journey.get("title", "this journey"))
+		_ask_before_a_risky_step(
+			"Start a New Run?",
+			(
+				tr(
+					'You have a saved run for "%s". Continuing from the earlier journey starts a new run and permanently deletes that save.\n\nUse the Resume button instead to go on where you left off.'
+				)
+				% str(_current_journey.get("title", "this journey"))
+			),
+			"DELETE SAVE & CONTINUE",
+			_start_continued_run
 		)
-		dialog.ok_button_text = "DELETE SAVE & CONTINUE"
-		dialog.cancel_button_text = "CANCEL"
-		dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
-		dialog.confirmed.connect(_start_continued_run)
-		dialog.canceled.connect(func() -> void: dialog.queue_free())
-		add_child(dialog)
-		dialog.popup_centered()
 		return
 	_start_continued_run()
 

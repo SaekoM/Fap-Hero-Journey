@@ -49,6 +49,35 @@ static func stroke_backend(stroke_target: String) -> String:
 	return BP_BACKEND if stroke_target != "" else ""
 
 
+# Which device is the stroker once `just_connected` has connected, so a player never has to mark one by hand:
+#   - the one they picked themselves (`preferred`), whenever it is connected;
+#   - else the one in use (`current`), while it is still connected;
+#   - else the one that just connected, or any other connected stroker.
+# With none connected the one in use stays: it may only be switched off for now. All are stroke targets;
+# `connected` lists those that can take a stroke now.
+static func stroker_after_a_connect(
+	current: String, preferred: String, connected: Array, just_connected: String
+) -> String:
+	if preferred != "" and connected.has(preferred):
+		return preferred
+	if connected.has(current):
+		return current
+	if connected.has(just_connected):
+		return just_connected
+	if not connected.is_empty():
+		return str(connected[0])
+	return current
+
+
+# The stroke targets among Intiface's devices, from its `catalog`: one for each device that strokes.
+static func intiface_stroke_targets(catalog: Array) -> Array:
+	var targets: Array = []
+	for entry: Variant in catalog:
+		if bool((entry as Dictionary).get("linear", false)):
+			targets.append(make_actuator_id(str((entry as Dictionary).get("id", "")), "linear", 0))
+	return targets
+
+
 static func make_actuator_id(device_id: String, kind: String, channel: int) -> String:
 	return "%s:%s:%d" % [device_id, kind, channel]
 

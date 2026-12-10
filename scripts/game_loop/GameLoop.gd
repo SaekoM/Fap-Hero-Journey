@@ -4913,7 +4913,7 @@ func _handy_stop() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Autoblow Ultra / Vacuglide (cloud stroke, experimental)
+# Autoblow Ultra / Vacuglide (cloud stroke)
 # ---------------------------------------------------------------------------
 
 # AutoblowService plays the round's whole script, uploaded at round start and started on the video clock.

@@ -373,6 +373,12 @@ func get_stroke_target() -> String:
 	return str(_config.get_value("routing", "stroke_target", DEFAULT_STROKE_TARGET))
 
 
+# The stroker the player picked themselves (the STROKER button). StrokerChoice goes back to it whenever it is
+# connected; "" until they pick one.
+func get_preferred_stroke_target() -> String:
+	return str(_config.get_value("routing", "preferred_stroke_target", ""))
+
+
 func get_pause_on_stroker_drop() -> bool:
 	return bool(
 		_config.get_value("routing", "pause_on_stroker_drop", DEFAULT_PAUSE_ON_STROKER_DROP)
@@ -431,7 +437,7 @@ func get_handy_delay_ms() -> int:
 	return int(_config.get_value("handy", "delay_ms", 0))
 
 
-# Autoblow Ultra / Vacuglide (cloud API, experimental — AutoblowService.available()): the device token from
+# Autoblow Ultra / Vacuglide (cloud API): the device token from
 # Autoblow's online setup, and its own delay (positive = the device fires later).
 func get_autoblow_token() -> String:
 	return str(_config.get_value("autoblow", "device_token", ""))
@@ -807,6 +813,10 @@ func set_device_profile(profile_id: String) -> void:
 # ── Device routing ──
 func set_stroke_target(value: String) -> void:
 	_config.set_value("routing", "stroke_target", value)
+
+
+func set_preferred_stroke_target(value: String) -> void:
+	_config.set_value("routing", "preferred_stroke_target", value)
 
 
 func set_pause_on_stroker_drop(value: bool) -> void:

@@ -47,6 +47,7 @@ UISound="*res://Globals/UISound.gd"
 HandyService="*res://Globals/HandyService.gd"
 AutoblowService="*res://Globals/AutoblowService.gd"
 DeviceFiller="*res://Globals/DeviceFiller.gd"
+StrokerChoice="*res://Globals/StrokerChoice.gd"
 
 [display]
 
