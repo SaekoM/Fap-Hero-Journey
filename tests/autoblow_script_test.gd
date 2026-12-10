@@ -54,6 +54,14 @@ func test_the_upload_body_wraps_the_file_between_boundaries() -> void:
 # ── Devices ──────────────────────────────────────────────────────────────────
 
 
+func test_cluster_discovery_accepts_a_full_hostname_or_region() -> void:
+	var host: String = "eu-central-1.autoblowapi.com"
+	assert_str(AutoblowScript.cluster_host(host)).is_equal(host)
+	assert_str(AutoblowScript.cluster_host("eu-central-1")).is_equal(host)
+	assert_str(AutoblowScript.cluster_host("")).is_empty()
+	assert_str(AutoblowScript.cluster_host(host + ".example.org")).is_empty()
+
+
 func test_each_device_answers_on_its_own_path() -> void:
 	assert_str(AutoblowScript.api_prefix(AutoblowScript.DEVICE_ULTRA)).is_equal("/autoblow")
 	assert_str(AutoblowScript.api_prefix(AutoblowScript.DEVICE_VACUGLIDE)).is_equal("/vacuglide")

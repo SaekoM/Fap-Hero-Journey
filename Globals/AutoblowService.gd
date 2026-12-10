@@ -21,7 +21,6 @@ signal connection_changed(connected: bool)
 
 const EXPERIMENTAL_SETTING: String = "fhj/experimental/autoblow"
 const DISCOVERY_HOST: String = "https://latency.autoblowapi.com"
-const CLUSTER_HOST: String = "https://%s.autoblowapi.com"
 const REQUEST_TIMEOUT_S: float = 10.0
 const UPLOAD_TIMEOUT_S: float = 60.0  # the API asks for at least 60 s on uploads
 const RESYNC_AFTER_MS: int = 600000  # re-check the device (and its latency) after 10 minutes
@@ -100,7 +99,7 @@ func connect_and_check() -> bool:
 			_device_type = str(data.get("deviceType", device_type))
 			if AutoblowScript.api_prefix(_device_type) == "":
 				_device_type = device_type  # an unexpected name: trust the path that answered
-			_cluster = str(data.get("cluster", ""))
+			_cluster = AutoblowScript.cluster_host(str(data.get("cluster", "")))
 			found = _cluster != ""
 			break
 	if found:
@@ -371,7 +370,7 @@ func test_stroke() -> bool:
 
 
 func _cluster_url(path: String) -> String:
-	return (CLUSTER_HOST % _cluster) + AutoblowScript.api_prefix(_device_type) + path
+	return "https://" + _cluster + AutoblowScript.api_prefix(_device_type) + path
 
 
 func _device_get(path: String) -> Dictionary:

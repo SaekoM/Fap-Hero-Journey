@@ -13,6 +13,7 @@ const DEVICE_VACUGLIDE: String = "vacuglide"
 # The path each device's API lives under, keyed by the deviceType its /connected answers with.
 const API_PREFIXES: Dictionary = {DEVICE_ULTRA: "/autoblow", DEVICE_VACUGLIDE: "/vacuglide"}
 const DEVICE_NAMES: Dictionary = {DEVICE_ULTRA: "Autoblow Ultra", DEVICE_VACUGLIDE: "Vacuglide"}
+const CLUSTER_SUFFIX: String = ".autoblowapi.com"
 
 # The API's limits on a sync script.
 const MAX_ACTIONS: int = 100000
@@ -75,6 +76,15 @@ static func multipart_file(
 # The API path prefix for a device type, or "" for one this build doesn't drive (the VacuPump, by decision).
 static func api_prefix(device_type: String) -> String:
 	return str(API_PREFIXES.get(device_type, ""))
+
+
+# Discovery can return a hostname or a bare region. Resolve both to an Autoblow host.
+static func cluster_host(cluster: String) -> String:
+	var region: String = cluster.strip_edges().to_lower().trim_suffix(CLUSTER_SUFFIX)
+	var region_pattern: RegEx = RegEx.create_from_string("^[a-z0-9]+(-[a-z0-9]+)+$")
+	if region_pattern.search(region) == null:
+		return ""
+	return region + CLUSTER_SUFFIX
 
 
 # A filler stroke's half-cycle as the API's 0-100 % speed: shorter half-strokes are faster.
