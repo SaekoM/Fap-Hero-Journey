@@ -16,6 +16,13 @@ const WALK_STEP_PER_STROKE: int = 6
 const WALK_TAIL_MS: int = 6000
 
 
+# The Handy API base address: the configured one when it is an http(s) URL (without a trailing slash), else
+# `default_base` (Handy's cloud). An empty or malformed setting never sends requests anywhere unexpected.
+static func api_base(configured: String, default_base: String) -> String:
+	var s: String = configured.strip_edges().trim_suffix("/")
+	return s if s.begins_with("http://") or s.begins_with("https://") else default_base
+
+
 # Vector2(at_ms, pos) → [{t:int ms, x:int 0-100}], clamped and int-coerced.
 # `actions` is the time-sorted shape JourneyData.read_funscript_actions returns.
 static func actions_to_points(actions: Array) -> Array:

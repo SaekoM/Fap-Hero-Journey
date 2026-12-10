@@ -833,7 +833,8 @@ func _request(endpoint: String, method: HTTPClient.Method, body: PackedByteArray
 	var req: HTTPRequest = HTTPRequest.new()
 	req.timeout = REQUEST_TIMEOUT_S
 	add_child(req)
-	var err: Error = req.request_raw(API_V3 + endpoint, _headers(), method, body)
+	var base: String = HandyPoints.api_base(SettingsService.get_handy_api_base(), API_V3)
+	var err: Error = req.request_raw(base + endpoint, _headers(), method, body)
 	if err != OK:
 		req.queue_free()
 		return {}
