@@ -125,3 +125,42 @@ func test_only_a_run_with_restarts_is_marked() -> void:
 	assert_str(ScoreboardService.restarted_mark(int({}.get("restarts", 0)))).is_empty()
 	assert_str(ScoreboardService.restarted_mark(1)).is_equal("↺ RESTARTED ×1")
 	assert_str(ScoreboardService.restarted_mark(3)).is_equal("↺ RESTARTED ×3")
+
+
+# The record lists the rounds that were restarted, numbered as the end screen numbers them; other entries in
+# the log (mini-games, forks) do not count as rounds, and a round the run was quit in is the next one.
+func test_the_record_lists_the_restarted_rounds() -> void:
+	var play_log: Array = [
+		{"type": "round", "name": "Warm up", "restarts": 0},
+		{"type": "minigame", "name": "Safe"},
+		{"type": "round", "name": "Boss", "restarts": 2},
+		{"type": "round", "name": "From an older save"},
+	]
+	assert_array(ScoreboardService.restarted_rounds(play_log, 0, "")).is_equal(
+		[{"round": 2, "name": "Boss", "restarts": 2}]
+	)
+	(
+		assert_array(ScoreboardService.restarted_rounds(play_log, 1, "Finale"))
+		. is_equal(
+			[
+				{"round": 2, "name": "Boss", "restarts": 2},
+				{"round": 4, "name": "Finale", "restarts": 1},
+			]
+		)
+	)
+	assert_array(ScoreboardService.restarted_rounds([], 0, "")).is_empty()
+
+
+func test_a_restarted_rounds_line_shows_the_count_past_one() -> void:
+	assert_str(ScoreboardService.restarted_round_mark(0)).is_empty()
+	assert_str(ScoreboardService.restarted_round_mark(1)).is_equal("↺ RESTARTED")
+	assert_str(ScoreboardService.restarted_round_mark(3)).is_equal("↺ RESTARTED ×3")
+
+
+# The log keeps how often each round was restarted, through a save as well.
+func test_the_play_log_keeps_a_rounds_restarts() -> void:
+	GameState.StartJourney(_journey())
+	GameState.LogRound({}, "A", 1000, false, 2)
+	var saved: Array = GameState.CapturePlayLog()
+	GameState.RestorePlayLog(saved)
+	assert_int(int((GameState.GetPlayLog()[0] as Dictionary).get("restarts", 0))).is_equal(2)

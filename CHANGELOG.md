@@ -308,7 +308,8 @@
   coins and items as they were, its score taken back); **OPTIONS** opens the connection settings. **OPTIONS → DEVICE ROUTING → IF THE
   STROKER DISCONNECTS → Keep playing** turns the pause off.
 - **A run that restarted a round is marked ↺ RESTARTED**, with how many, on its end screen and on the journey's
-  scoreboard, beside ASSISTED and CONTINUED. A Save & Quit keeps the count. Each run on the scoreboard now also
+  scoreboard, beside ASSISTED and CONTINUED. The end screen's round list marks the round that was restarted with ↺ RESTARTED,
+  and the run's record keeps which rounds they were. A Save & Quit keeps the count. Each run on the scoreboard now also
   keeps the app version and the journey's revision it was played on. Older runs read as before.
 - **A Handy that drops is reported.** When the Handy has taken nothing from the round's stream for five seconds,
   FHJ says so, and says whether it is your network or the device. It goes on trying exactly as before, and says

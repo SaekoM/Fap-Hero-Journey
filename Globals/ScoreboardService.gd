@@ -20,7 +20,8 @@ extends Node
 #     "runs": [
 #       { "score": int, "completed": bool, "rounds_done": int,
 #         "rounds_total": int, "date": String (ISO), "assisted": bool (absent on older runs),
-#         "continued": bool, "restarts": int, "app_version": String, "journey_revision": int
+#         "continued": bool, "restarts": int, "restarted_rounds": [{round, name, restarts}],
+#         "app_version": String, "journey_revision": int
 #         (each absent on runs recorded before it was kept) },
 #       ...
 #     ]   # ranked by score desc, capped to MAX_RUNS
@@ -107,6 +108,39 @@ func restarted_mark(restarts: int) -> String:
 	if restarts <= 0:
 		return ""
 	return tr("↺ RESTARTED ×%d") % restarts
+
+
+# Which rounds of a run were restarted, for its record: [{"round", "name", "restarts"}], numbered as the
+# end screen numbers them (R1, R2, ... along the play log). `under_way_restarts` and `under_way_name` are
+# for a round the run ended in before it was logged (a quit): it counts as the next round.
+func restarted_rounds(play_log: Array, under_way_restarts: int, under_way_name: String) -> Array:
+	var restarted: Array = []
+	var round_number: int = 0
+	for entry: Variant in play_log:
+		if not (entry is Dictionary) or str((entry as Dictionary).get("type", "")) != "round":
+			continue
+		round_number += 1
+		var restarts: int = int((entry as Dictionary).get("restarts", 0))
+		if restarts > 0:
+			restarted.append(
+				{
+					"round": round_number,
+					"name": str((entry as Dictionary).get("name", "")),
+					"restarts": restarts
+				}
+			)
+	if under_way_restarts > 0:
+		restarted.append(
+			{"round": round_number + 1, "name": under_way_name, "restarts": under_way_restarts}
+		)
+	return restarted
+
+
+# The mark on a restarted round's own line on the end screen: the count only when it is more than one.
+func restarted_round_mark(restarts: int) -> String:
+	if restarts <= 0:
+		return ""
+	return tr("↺ RESTARTED") if restarts == 1 else tr("↺ RESTARTED ×%d") % restarts
 
 
 func add_run(journey_folder_name: String, entry: Dictionary) -> int:

@@ -3718,6 +3718,10 @@ func _on_resume_pressed() -> void:
 	var restarts_before_the_save: int = int(save_data.get("restarts", 0))
 	if restarts_before_the_save > 0:
 		GameState.set_meta("_restarts_so_far", restarts_before_the_save)
+	# A save made in the middle of a round (a Safe Word) resumes at that round, already restarted this often.
+	var restarts_of_the_saved_round: int = int(save_data.get("restarts_of_round", 0))
+	if restarts_of_the_saved_round > 0:
+		GameState.set_meta("_restarts_of_round_so_far", restarts_of_the_saved_round)
 	# Restore the log of what was played and its round names, so the end screen lists the whole run.
 	# The names are numbered along the log, so a save from before the log was kept restores neither:
 	# its end screen lists the rounds played after the resume, each under its own name.

@@ -365,6 +365,19 @@ func _populate_score() -> void:
 				pts_lbl.add_theme_font_size_override("font_size", 17)
 
 				row.add_child(name_lbl)
+				# A round played again from its start after a device dropped says so on its own line, in
+				# its own colour so it is not read past.
+				var restarted_mark: String = ScoreboardService.restarted_round_mark(
+					int(entry.get("restarts", 0))
+				)
+				if restarted_mark != "":
+					var restarted_lbl: Label = Label.new()
+					restarted_lbl.text = restarted_mark
+					restarted_lbl.add_theme_color_override(
+						"font_color", _look.meaning_words(UITheme.AMBER)
+					)
+					restarted_lbl.add_theme_font_size_override("font_size", 15)
+					row.add_child(restarted_lbl)
 				row.add_child(time_lbl)
 				row.add_child(act_lbl)
 				row.add_child(detail_lbl)

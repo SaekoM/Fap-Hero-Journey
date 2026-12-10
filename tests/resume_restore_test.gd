@@ -62,9 +62,9 @@ func test_a_resumed_run_starts_with_no_item_effects_running() -> void:
 
 func test_the_play_log_survives_a_save_and_a_resume() -> void:
 	GameState.RestorePlayLog([])
-	GameState.LogRound({"name": "Warm Up", "video": "content/a.mp4"}, "Warm Up", 60000, false)
+	GameState.LogRound({"name": "Warm Up", "video": "content/a.mp4"}, "Warm Up", 60000, false, 0)
 	GameState.LogMiniGame("The Vault", "Perfect")
-	GameState.LogRound({"name": "Sprint"}, "Sprint", 30000, true)
+	GameState.LogRound({"name": "Sprint"}, "Sprint", 30000, true, 0)
 
 	# The save file is JSON, which hands every number back as a float.
 	var saved: Array = JSON.parse_string(JSON.stringify(GameState.CapturePlayLog()))

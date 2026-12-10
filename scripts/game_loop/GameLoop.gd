@@ -182,6 +182,11 @@ var _round_rolls: Dictionary = {}
 var _rolls_to_replay: Dictionary = {}
 # Rounds restarted in this run, for the scoreboard.
 var _restarts_this_run: int = 0
+# How often the round on screen has been restarted: logged with the round, so the end screen and the
+# scoreboard record say which round it was.
+var _restarts_of_this_round: int = 0
+# The same count from a save made in the middle of a round (a Safe Word), for the round the resume begins.
+var _restarts_resumed_into_round: int = 0
 # Safe Words used since the round began: each made a save that stays, so a restart does not give it back.
 var _safe_words_used_this_round: int = 0
 # Seeds the choice of a boss's unruled branches (RoundTimelineScheduler), so a restarted round draws the
@@ -595,6 +600,9 @@ func _ready() -> void:
 	_restarts_this_run = int(GameState.get_meta("_restarts_so_far", 0))
 	if GameState.has_meta("_restarts_so_far"):
 		GameState.remove_meta("_restarts_so_far")
+	_restarts_resumed_into_round = int(GameState.get_meta("_restarts_of_round_so_far", 0))
+	if GameState.has_meta("_restarts_of_round_so_far"):
+		GameState.remove_meta("_restarts_of_round_so_far")
 	if is_resuming:
 		GameState.remove_meta("_resuming")
 	else:
@@ -3576,7 +3584,8 @@ func _on_round_ended(skipped: bool = false) -> void:
 	var _cur_name: String = _cur.get("name", "") as String
 	# Use the effective length captured at round start — a pool round's own
 	# length_ms is 0 (its media lives in entries; the chosen one was swapped in).
-	GameState.LogRound(_cur, _cur_name, _active_round_length_ms, skipped)
+	GameState.LogRound(_cur, _cur_name, _active_round_length_ms, skipped, _restarts_of_this_round)
+	_restarts_of_this_round = 0  # logged: no longer a round under way
 
 	# Append to the GDScript-side round-name log (see _ready). EndScreen reads
 	# this directly, avoiding any potential C#→GDScript Dictionary marshalling
@@ -4223,6 +4232,10 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 				# Rounds played again after a device dropped (RESTART ROUND), and what the run was played
 				# on: runs compare only on the same app and the same journey.
 				"restarts": _restarts_this_run,
+				"restarted_rounds":
+				ScoreboardService.restarted_rounds(
+					GameState.GetPlayLog(), _restarts_of_this_round, _name_of_the_round_under_way()
+				),
 				"app_version": UpdateService.current_version(),
 				"journey_revision": _journey_revision(),
 			}
@@ -4232,6 +4245,11 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 	# an abandoned run's rank is never celebrated).
 	if completed:
 		GameState.set_meta("_run_rank", rank)
+
+
+# The name of the round on screen, for a run that ends before the round is logged.
+func _name_of_the_round_under_way() -> String:
+	return str(GameState.CurrentRound().get("name", ""))
 
 
 # The revision of the journey being played (JourneyRelease), or 0 for one never given a revision.
@@ -4312,6 +4330,7 @@ func _write_journey_save() -> bool:
 		"play_log": GameState.CapturePlayLog(),
 		"continued": _continued_run,
 		"restarts": _restarts_this_run,
+		"restarts_of_round": _restarts_of_this_round,
 	}
 	# GameState owns the graph-native position fields (current_node,
 	# rounds_entered, flags, discovered) — merge them in under their own names so
@@ -7109,6 +7128,8 @@ func _show_device_card() -> void:
 # which RESTART ROUND then pays once, against this state.
 func _take_the_round_start() -> void:
 	_safe_words_used_this_round = 0
+	_restarts_of_this_round = _restarts_resumed_into_round
+	_restarts_resumed_into_round = 0
 	_round_start = {
 		"node_id": GameState.CurrentNodeId(),
 		"coins": CoinService.Balance,
@@ -7153,7 +7174,11 @@ func _restart_round() -> void:
 	# clock and all, as the round is loaded again.
 	InventoryService.SetPaused(true)
 	_rolls_to_replay = _round_rolls.duplicate(true)
+	# Never empty, so a round that rolled nothing still reads as a restart when it is loaded again and keeps
+	# the start (and the restart count) it has.
+	_rolls_to_replay["restarted"] = true
 	_restarts_this_run += 1
+	_restarts_of_this_round += 1
 	print("GameLoop: round restarted (%d in this run)" % _restarts_this_run)
 	await _transition_swap(_reload_the_restarted_round)
 
