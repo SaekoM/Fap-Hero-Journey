@@ -673,32 +673,9 @@ static func convert(
 	if DirAccess.dir_exists_absolute(staging_abs):
 		JourneyData.delete_dir_recursive(staging_abs)
 	DirAccess.make_dir_recursive_absolute(staging_abs)
-	for index: int in copies.size():
-		var copy: Dictionary = copies[index]
-		var from_abs: String = (
-			ProjectSettings
-			. globalize_path(str(folders[int(copy["layer"])]))
-			. path_join(str(copy["from"]))
-		)
-		var to_abs: String = staging_abs.path_join(str(copy["to"]))
-		DirAccess.make_dir_recursive_absolute(to_abs.get_base_dir())
-		# Only video is linked, as in the builder's save: it is what takes the room, and nobody edits
-		# it in place. A script or picture is copied, so one changed later in the base's folder does
-		# not change the new journey with it.
-		var linked: bool = (
-			to_abs.get_extension().to_lower() in JourneyData.VIDEO_EXTENSIONS
-			and JourneyUpdate.is_plain_for_the_command_line(from_abs)
-			and JourneyUpdate.is_plain_for_the_command_line(to_abs)
-			and MediaPoolService.try_hardlink(from_abs, to_abs)
-		)
-		if not linked and DirAccess.copy_absolute(from_abs, to_abs) != OK:
-			JourneyData.delete_dir_recursive(staging_abs)
-			return _failed(
-				"Could not copy %s (drive full?). Nothing was changed." % str(copy["from"])
-			)
-		if on_progress.is_valid():
-			on_progress.call(float(index + 1) / float(maxi(copies.size(), 1)))
-		await (Engine.get_main_loop() as SceneTree).process_frame
+	var not_copied: String = await copy_files_into(copies, folders, staging_abs, on_progress)
+	if not_copied != "":
+		return _failed("Could not copy %s (drive full?). Nothing was changed." % not_copied)
 
 	if bool(lock["sealed"]):
 		JourneySeal.mark_sealed(journey, lock["password"])
@@ -719,6 +696,42 @@ static func convert(
 		"folder": journeys_root + "/" + folder_name,
 		"name": str(journey.get("Name", "")),
 	}
+
+
+# Puts each planned file into the folder `staging_abs`, being built for a new journey. `copies` are
+# [{layer, from, to}] as plan_files makes them, and `folders` the folder each layer's files come from.
+# Video is hard-linked where the drive allows it, so the new journey does not take the room a second
+# time; anything else is copied. Also used by the builder's SPLIT INTO A SEQUEL (JourneySplit).
+# Returns "" when every file is in place, else the name of the file that could not be copied, after
+# deleting the staging folder.
+static func copy_files_into(
+	copies: Array, folders: Array, staging_abs: String, on_progress: Callable = Callable()
+) -> String:
+	for index: int in copies.size():
+		var copy: Dictionary = copies[index]
+		var from_abs: String = (
+			ProjectSettings
+			. globalize_path(str(folders[int(copy["layer"])]))
+			. path_join(str(copy["from"]))
+		)
+		var to_abs: String = staging_abs.path_join(str(copy["to"]))
+		DirAccess.make_dir_recursive_absolute(to_abs.get_base_dir())
+		# Only video is linked, as in the builder's save: it is what takes the room, and nobody edits
+		# it in place. A script or picture is copied, so one changed later in the base's folder does
+		# not change the new journey with it.
+		var linked: bool = (
+			to_abs.get_extension().to_lower() in JourneyData.VIDEO_EXTENSIONS
+			and JourneyUpdate.is_plain_for_the_command_line(from_abs)
+			and JourneyUpdate.is_plain_for_the_command_line(to_abs)
+			and MediaPoolService.try_hardlink(from_abs, to_abs)
+		)
+		if not linked and DirAccess.copy_absolute(from_abs, to_abs) != OK:
+			JourneyData.delete_dir_recursive(staging_abs)
+			return str(copy["from"])
+		if on_progress.is_valid():
+			on_progress.call(float(index + 1) / float(maxi(copies.size(), 1)))
+		await (Engine.get_main_loop() as SceneTree).process_frame
+	return ""
 
 
 # How the result is locked, given the journey data of everything it is made from (as read, with the

@@ -2233,7 +2233,8 @@ func _show_canvas_context_menu(world_pos: Vector2) -> void:
 
 # Right-click on a node → a small popup to make it the journey's start. The "start" is the single
 # entry point the runtime plays from and the save-time reachability check walks out from; every node
-# not reachable from it is flagged as an unplayable island. Mirrors the canvas menu's styling.
+# not reachable from it is flagged as an unplayable island. Mirrors the canvas menu's styling. The same
+# menu selects everything after the node, and splits nodes off into a sequel (_begin_split).
 func _on_node_context_menu_requested(node_id: String) -> void:
 	_show_node_context_menu(node_id)
 
@@ -2285,6 +2286,35 @@ func _show_node_context_menu(node_id: String) -> void:
 				_toggle_node_as_finish(node_id)
 		)
 		vbox.add_child(finish_b)
+
+	# SPLIT INTO A SEQUEL takes the selection when this node is part of one, else this node alone.
+	vbox.add_child(_ctx_menu_separator())
+	var after_b: Button = _ctx_menu_button(
+		"→ SELECT EVERYTHING AFTER THIS",
+		UITheme.PURPLE_MID,
+		func() -> void:
+			popup.queue_free()
+			_select_everything_after(node_id)
+	)
+	vbox.add_child(after_b)
+	# A selected node splits the whole selection, with the notes and groups picked alongside it.
+	var splits_the_selection: bool = _selected_graph_node_ids.has(node_id)
+	var split_ids: Array = (
+		_selected_graph_node_ids.duplicate() if splits_the_selection else [node_id]
+	)
+	var split_picks: Dictionary = _canvas_picks() if splits_the_selection else {}
+	var split_b: Button = _ctx_menu_button(
+		(
+			"⏭ SPLIT INTO A SEQUEL (%d)" % split_ids.size()
+			if splits_the_selection
+			else "⏭ SPLIT INTO A SEQUEL"
+		),
+		UITheme.AMBER,
+		func() -> void:
+			popup.queue_free()
+			_begin_split(split_ids, split_picks)
+	)
+	vbox.add_child(split_b)
 
 	popup.reset_size()
 	popup.position = Vector2i(get_global_mouse_position())
@@ -5185,6 +5215,18 @@ func _undo() -> void:
 	var snap: Dictionary = _undo_stack.pop_back()
 	_redo_stack.append(_graph_snapshot())
 	_restore_graph_snapshot(snap)
+	# The step SPLIT INTO A SEQUEL left (_finish_split) puts the nodes back here only: the new journey
+	# stays on disk, and the nodes' files are read from its folder until this journey is saved.
+	var split_into: String = str(snap.get(SPLIT_UNDO_KEY, ""))
+	if split_into != "":
+		_show_status(
+			(
+				'Undo: the split nodes are back. "%s" stays on disk as a journey of its own; save this journey before you delete it, as the nodes\' files are read from it until then.'
+				% split_into
+			),
+			false
+		)
+		return
 	_show_status("Undo.", false)
 
 
@@ -5487,7 +5529,10 @@ func _start_test_play(journey: Dictionary, seek_node: String, as_a_run: bool = f
 # returns false has already shown the user a specific error modal. Staging-
 # folder cleanup is centralised here so the per-phase code stays focused on
 # its own responsibility.
-func _do_save() -> bool:
+# `stay_in_the_builder` (SPLIT INTO A SEQUEL) skips the way back to the catalogue. The paths the builder
+# holds are then of files the save replaced (each save names its pooled files anew), so the caller puts the
+# journey as saved back on screen (_reload_the_saved_journey).
+func _do_save(stay_in_the_builder: bool = false) -> bool:
 	# Kept first: the save rebuilds the journey's whole folder, and one that stops half-way must not take
 	# the work with it. The draft goes only once the save is on disk (below).
 	_keep_draft_if_changed()
@@ -5541,7 +5586,7 @@ func _do_save() -> bool:
 	_name_when_opened = _journey_name.strip_edges()
 	if not _pending_test_location.is_empty():
 		_launch_test_play(paths)
-	else:
+	elif not stay_in_the_builder:
 		_finalize_save_success()
 	return true
 
@@ -6426,6 +6471,14 @@ func _pool_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 				saved_out = await _save_fork_node_edges(
 					node.get("out", []), abs_dir, abs_media_dir, id, copied_images, modal
 				)
+				# Each choice's ONLY WITH A SEQUEL tick, written only when ticked and allowed (read from the
+				# builder's nodes: whether a choice may have it depends on the node it leads to).
+				for ei: int in saved_out.size():
+					(saved_out[ei] as Dictionary).merge(
+						JourneySequel.sequel_tick_on_disk(
+							data_in, (node.get("out", []) as Array)[ei], nodes_in
+						)
+					)
 				# Optional fork audio accent — pooled like the storyboard's, replacing the author's
 				# absolute source path (carried in by coerce's data.duplicate) with the pooled rel.
 				var fork_audio: String = _pool_small_file(str(data_in.get("audio", "")), abs_dir)
@@ -7156,6 +7209,624 @@ func _finalize_save_success() -> void:
 	_show_status(message, false)
 	await get_tree().create_timer(hold).timeout
 	Transition.change_scene("res://scenes/journey_select/JourneySelect.tscn")
+
+
+# ---------------------------------------------------------------------------
+# SPLIT INTO A SEQUEL (RENDITION_SERIES_DESIGN.md section 5.2)
+# ---------------------------------------------------------------------------
+# Selected nodes become a new journey that continues this one. The checks and both journeys' data are
+# JourneySplit's, worked out from the file on disk. Here: the dialog, then the steps in the owner's order:
+# this journey is saved, the new journey is written from the file just saved, and this journey is saved
+# again without the moved nodes. One undo step puts the nodes back; the new journey stays on disk.
+
+# Marks the undo step a split leaves, and holds the new journey's name for the undo's message.
+const SPLIT_UNDO_KEY: String = "split_into"
+
+
+# Right-click → SELECT EVERYTHING AFTER THIS: the node and every node a run can reach from it. An ordinary
+# selection afterwards, so Ctrl-click adjusts it.
+func _select_everything_after(node_id: String) -> void:
+	var ids: Array = JourneyGraph.reachable_ids(_graph_model, node_id).keys()
+	_graph.set_selection(ids)
+	_show_status(
+		(
+			"Selected %d node%s: this one and everything after it."
+			% [ids.size(), "" if ids.size() == 1 else "s"]
+		),
+		false
+	)
+
+
+# SPLIT INTO A SEQUEL from the panel for several selected nodes: those nodes, and the notes and groups
+# selected with them.
+func _split_selection() -> void:
+	_begin_split(_selected_graph_node_ids.duplicate(), _canvas_picks())
+
+
+# The notes and group frames picked on the canvas with the selected nodes, by their places in the journey's
+# notes and groups: {notes, groups}. A split takes them along with the nodes.
+func _canvas_picks() -> Dictionary:
+	return {"notes": _graph.get_selected_comments(), "groups": _graph.get_selected_frames()}
+
+
+# SPLIT INTO A SEQUEL on the nodes `ids`: the list of what stops it, or the dialog. `canvas_picks` are the
+# unpinned notes and the groups selected with the nodes (_canvas_picks), which go with them.
+func _begin_split(ids: Array, canvas_picks: Dictionary) -> void:
+	if _save_btn.disabled:
+		return  # a save is running
+	_commit_focused_field()
+	var refusals: Array = JourneySplit.check(
+		_graph_model, ids, _journey_finish_node, _journey_sequel_link
+	)
+	if not refusals.is_empty():
+		_show_split_refused(refusals)
+		return
+	_show_split_dialog(ids, canvas_picks, JourneySplit.plan_of(_graph_model, ids))
+
+
+func _show_split_refused(refusals: Array) -> void:
+	_show_save_error_modal(
+		"CAN'T SPLIT INTO A SEQUEL",
+		"These stop the split. Nothing was changed.",
+		JourneySplit.refusal_rows(refusals, _graph_model.get("nodes", {}), _journey_minigames)
+	)
+
+
+# What the split will do, shown before anything changes: the new journey's name (editable), its START when
+# more than one node leads into the selection, how many nodes move, each hand-off card and ending it makes
+# here, and the installed sequels that lose an ending. Then SPLIT and CANCEL.
+func _show_split_dialog(ids: Array, canvas_picks: Dictionary, plan: Dictionary) -> void:
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var viewport_size: Vector2 = get_viewport_rect().size
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"SPLIT INTO A SEQUEL",
+		UITheme.CYAN,
+		Vector2i(mini(780, int(viewport_size.x * 0.9)), mini(720, int(viewport_size.y * 0.88)))
+	)
+	var modal: Control = parts["modal"]
+	var vbox: VBoxContainer = parts["vbox"]
+
+	vbox.add_child(_split_dialog_heading("NEW JOURNEY'S NAME"))
+	var name_edit: LineEdit = LineEdit.new()
+	name_edit.text = JourneySplit.default_name(_journey_name)
+	UITheme.style_line_edit(name_edit)
+	vbox.add_child(name_edit)
+
+	var start_choices: Array = plan["start_choices"]
+	var start_pick: OptionButton = null
+	if start_choices.size() > 1:
+		vbox.add_child(_split_dialog_heading("THE NEW JOURNEY'S START"))
+		start_pick = OptionButton.new()
+		for start_id: Variant in start_choices:
+			start_pick.add_item(
+				JourneyData.graph_node_label(nodes, str(start_id), _journey_minigames)
+			)
+		UITheme.style_option_button(start_pick)
+		vbox.add_child(start_pick)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+	var list: VBoxContainer = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	scroll.add_child(list)
+	_fill_split_summary(list, ids, plan)
+
+	var problem_lbl: Label = _split_dialog_line("", UITheme.ERROR_SOFT)
+	problem_lbl.visible = false
+	vbox.add_child(problem_lbl)
+
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	button_row.add_theme_constant_override("separation", 12)
+	var cancel_btn: Button = Button.new()
+	cancel_btn.text = "CANCEL"
+	cancel_btn.custom_minimum_size = Vector2(120, 0)
+	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
+	cancel_btn.pressed.connect(modal.queue_free)
+	button_row.add_child(cancel_btn)
+	var split_btn: Button = Button.new()
+	split_btn.text = "SPLIT"
+	split_btn.custom_minimum_size = Vector2(160, 0)
+	UITheme.style_button(split_btn, UITheme.CYAN)
+	split_btn.pressed.connect(
+		_on_split_confirmed.bind(
+			modal, name_edit, start_pick, problem_lbl, ids, canvas_picks, start_choices
+		)
+	)
+	button_row.add_child(split_btn)
+	vbox.add_child(button_row)
+
+	add_child(modal)
+	name_edit.grab_focus()
+
+
+# The split dialog's list: how many nodes move, the hand-off cards and endings it makes here, the installed
+# sequels that lose an ending, and what happens on SPLIT.
+func _fill_split_summary(list: VBoxContainer, ids: Array, plan: Dictionary) -> void:
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var moving: int = (plan["moving"] as Array).size()
+	(
+		list
+		. add_child(
+			_split_dialog_line(
+				(
+					"%d node%s move%s into the new journey. It continues this one, carries over everything (coins, score, items, flags, counters) and goes straight on from each ending below, and from no other ending."
+					% [moving, "" if moving == 1 else "s", "s" if moving == 1 else ""]
+				),
+				UITheme.WHITE_SOFT
+			)
+		)
+	)
+	var hand_offs: Array = plan["hand_offs"]
+	if not hand_offs.is_empty():
+		list.add_child(_split_dialog_heading("HAND-OFF CARDS MADE HERE"))
+		(
+			list
+			. add_child(
+				_split_dialog_line(
+					'Each choice below now leads to a storyboard "Continues in <new journey> — <choice>" in this journey, which ends the run. Edit its words afterwards.',
+					UITheme.TEXT_HINT
+				)
+			)
+		)
+		for hand_off: Dictionary in hand_offs:
+			(
+				list
+				. add_child(
+					_split_dialog_line(
+						(
+							"•  %s  ⇒  %s"
+							% [
+								JourneySplit.describe_hand_off(hand_off, nodes, _journey_minigames),
+								JourneyData.graph_node_label(
+									nodes, str(hand_off["entry"]), _journey_minigames
+								),
+							]
+						),
+						UITheme.PURPLE_BRIGHT
+					)
+				)
+			)
+	var endings: Array = plan["endings"]
+	if not endings.is_empty():
+		list.add_child(_split_dialog_heading("ENDINGS MADE HERE"))
+		list.add_child(
+			_split_dialog_line(
+				"These nodes lose their way into the moved nodes, so each ends the run here.",
+				UITheme.TEXT_HINT
+			)
+		)
+		for ending: Dictionary in endings:
+			(
+				list
+				. add_child(
+					_split_dialog_line(
+						(
+							"•  %s  ⇒  %s"
+							% [
+								JourneyData.graph_node_label(
+									nodes, str(ending["node"]), _journey_minigames
+								),
+								JourneyData.graph_node_label(
+									nodes, str(ending["entry"]), _journey_minigames
+								),
+							]
+						),
+						UITheme.PURPLE_BRIGHT
+					)
+				)
+			)
+	var losing: Array = JourneySplit.sequels_losing_endings(
+		_installed_sequels_of_this_journey(), _moving_endings(ids)
+	)
+	if not losing.is_empty():
+		list.add_child(_split_dialog_heading("INSTALLED SEQUELS THAT LOSE AN ENDING"))
+		for sequel: Dictionary in losing:
+			(
+				list
+				. add_child(
+					_split_dialog_line(
+						(
+							'⚠  "%s" continues from %s, which moves into the new journey. It will no longer continue from there.'
+							% [
+								str(sequel["name"]),
+								", ".join(PackedStringArray(sequel["endings"])),
+							]
+						),
+						UITheme.AMBER
+					)
+				)
+			)
+	if _journey_finish_node != "" and _moves_rounds_using_default_aftercare(ids):
+		(
+			list
+			. add_child(
+				_split_dialog_line(
+					"⚠  This journey's default aftercare stays here. Moved rounds without an aftercare link of their own won't offer \"I came\" in the new journey until you set a default aftercare there.",
+					UITheme.AMBER
+				)
+			)
+		)
+	list.add_child(_split_dialog_heading("ON SPLIT"))
+	(
+		list
+		. add_child(
+			_split_dialog_line(
+				"This journey is saved first, with any unsaved work. Then the new journey is written beside it, and this journey is saved again without the moved nodes. Ctrl+Z puts the nodes back here; the new journey stays on disk.",
+				UITheme.WHITE_SOFT
+			)
+		)
+	)
+	var scores_line: Label = _line_about_scores("Splitting")
+	if scores_line != null:
+		list.add_child(scores_line)
+
+
+func _split_dialog_heading(text: String) -> Label:
+	var heading: Label = Label.new()
+	heading.text = text
+	UITheme.style_label(heading, UITheme.CYAN, 12, true)
+	return heading
+
+
+func _split_dialog_line(text: String, colour: Color) -> Label:
+	var line: Label = Label.new()
+	line.text = text
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+	UITheme.style_label(line, colour, 12, false)
+	return line
+
+
+# The endings of this journey (JourneySequel.endings_of) among the nodes `ids`.
+func _moving_endings(ids: Array) -> Array:
+	var selected: Dictionary = JourneySplit.selected_set(_graph_model, ids)
+	var journey: Dictionary = {
+		"start": str(_graph_model.get("start", "")),
+		"nodes": _graph_model.get("nodes", {}),
+		"minigames": _journey_minigames,
+		"sequel_link": _journey_sequel_link,
+	}
+	var moving: Array = []
+	for ending: Dictionary in JourneySequel.endings_of(journey):
+		if selected.has(str(ending["id"])):
+			moving.append(ending)
+	return moving
+
+
+# Every installed journey that continues this one, as [{name, sequel_link}]; none for a journey never
+# saved, which nothing can continue yet.
+func _installed_sequels_of_this_journey() -> Array:
+	var sequels: Array = []
+	if _journey_id.strip_edges() == "":
+		return sequels
+	var journeys_dir: String = SettingsService.get_journeys_dir()
+	for folder_name: String in DirAccess.get_directories_at(journeys_dir):
+		if folder_name.begins_with("."):
+			continue  # a staging folder left by an interrupted save or import
+		var journey_data: Dictionary = JourneyScanner._read_raw_json(
+			journeys_dir.path_join(folder_name)
+		)
+		if journey_data.is_empty() or JourneyRendition.is_rendition(journey_data):
+			continue
+		var link: Dictionary = JourneySequel.parse_link(journey_data)
+		if JourneySequel.continues(link, str(journey_data.get("JourneyId", "")), _journey_id):
+			sequels.append(
+				{"name": str(journey_data.get("Name", folder_name)), "sequel_link": link}
+			)
+	return sequels
+
+
+# Whether the nodes `ids` hold a round with no aftercare link of its own, which offers "I came" through the
+# journey's default aftercare.
+func _moves_rounds_using_default_aftercare(ids: Array) -> bool:
+	for id: Variant in ids:
+		if (
+			str(JourneyGraph.node(_graph_model, str(id)).get("type", "")) == "round"
+			and JourneyGraph.aftercare_of(_graph_model, str(id)) == ""
+		):
+			return true
+	return false
+
+
+# Why the new journey can't be called `new_name`, or "" when it can.
+func _split_name_problem(new_name: String) -> String:
+	if new_name == "":
+		return "Give the new journey a name."
+	if new_name == _journey_name.strip_edges():
+		return "The new journey needs a name of its own."
+	var folder_name: String = JourneyData.sanitize_folder_name(new_name)
+	if folder_name == _save_folder_name():
+		return "That name would save into this journey's own folder. Pick another."
+	var folder_abs: String = ProjectSettings.globalize_path(
+		SettingsService.get_journeys_dir() + "/" + folder_name
+	)
+	if DirAccess.dir_exists_absolute(folder_abs):
+		return "A journey folder named %s already exists. Pick another name." % folder_name
+	return ""
+
+
+func _on_split_confirmed(
+	modal: Control,
+	name_edit: LineEdit,
+	start_pick: OptionButton,
+	problem_lbl: Label,
+	ids: Array,
+	canvas_picks: Dictionary,
+	start_choices: Array
+) -> void:
+	var new_name: String = name_edit.text.strip_edges()
+	var problem: String = _split_name_problem(new_name)
+	if problem != "":
+		problem_lbl.text = problem
+		problem_lbl.visible = true
+		return
+	var start: String = str(ids[0])
+	if start_pick != null and start_pick.selected >= 0:
+		start = str(start_choices[start_pick.selected])
+	elif not start_choices.is_empty():
+		start = str(start_choices[0])
+	modal.queue_free()
+	_run_split(ids, canvas_picks, start, new_name)
+
+
+# The split, step by step. A step that fails stops it and says what is where: before the new journey is
+# written nothing is split, and this journey is at most saved.
+func _run_split(ids: Array, canvas_picks: Dictionary, start: String, new_name: String) -> void:
+	if _save_btn.disabled:
+		return
+	_save_btn.disabled = true
+	_reset_save_state()
+	# 1. This journey as it is now, unsaved work included, with the save's own dialogs and progress. It
+	# stays open: the steps below go on from it.
+	_drop_badge_caches()
+	var saved: bool = await _do_save(true)
+	_drop_badge_caches()
+	if not saved:
+		_save_btn.disabled = false
+		_show_status("Nothing was split: this journey has to be saved first.", true)
+		return
+	# Up until the split is done, so nothing is edited in between.
+	var progress: Control = _create_split_progress_modal()
+	add_child(progress)
+	var problem: String = ""
+	if not _reload_the_saved_journey():
+		problem = "This journey was saved, but could not be read back, so nothing was split. Open it again from the catalogue."
+	else:
+		problem = await _split_the_saved_journey(ids, canvas_picks, start, new_name, progress)
+	progress.queue_free()
+	_save_btn.disabled = false
+	if problem != "":
+		_show_save_error_modal(
+			"SPLIT NOT FINISHED",
+			"The split stopped part way.",
+			[
+				{
+					"cause": "split",
+					"item": "Split into a sequel",
+					"detail": problem,
+					"hint": "",
+				}
+			]
+		)
+
+
+# Steps 2 and 3, from this journey as just saved and read back: the new journey is built from the saved
+# file (JourneySplit) and written beside it, then this journey's file is written again without the moved
+# nodes. Returns "" when both are on disk, else what went wrong.
+func _split_the_saved_journey(
+	ids: Array, canvas_picks: Dictionary, start: String, new_name: String, progress: Control
+) -> String:
+	var folder: String = _original_journey_folder
+	var saved_data: Dictionary = JourneyScanner._read_raw_json(folder)
+	if saved_data.is_empty():
+		return "This journey was saved, but its file could not be read back. Nothing was split."
+	match JourneySplit.can_split_journey(saved_data):
+		JourneySplit.REFUSED_LOCKED:
+			return "A locked journey can't be split. It is saved; nothing was split."
+		JourneySplit.REFUSED_RENDITION:
+			return "An old rendition can't be split. Convert it first. Nothing was split."
+		JourneySplit.REFUSED_OLD_FORMAT:
+			return "This journey was saved in an old format that can't be split. Nothing was split."
+	var graph: Dictionary = JourneyGraph.from_json(saved_data.duplicate(true))
+	var saved_default_aftercare: String = (
+		str(saved_data.get("FinishNode", "")) if bool(saved_data.get("AllowFinish", false)) else ""
+	)
+	if not (
+		JourneySplit
+		. check(graph, ids, saved_default_aftercare, JourneySequel.parse_link(saved_data))
+		. is_empty()
+	):
+		return "As saved, the selection can no longer be split. This journey is saved; nothing was split. Select the nodes again and split again."
+	var plan: Dictionary = JourneySplit.plan_of(graph, ids)
+	var start_choices: Array = plan["start_choices"]
+	if not start_choices.has(start) and not start_choices.is_empty():
+		start = str(start_choices[0])
+	var notes: Array = canvas_picks.get("notes", [])
+	var groups: Array = canvas_picks.get("groups", [])
+	var sequel: Dictionary = JourneySplit.sequel_journey(
+		saved_data, ids, notes, plan, start, JourneyData.new_journey_id(), new_name, groups
+	)
+	var remainder: Dictionary = JourneySplit.journey_without(
+		saved_data, ids, notes, plan, new_name, groups
+	)
+	var folder_files: Array = _files_in_journey_folder(folder)
+
+	# 2. The new journey.
+	_update_modal_label(progress, 'Writing "%s"…' % new_name)
+	var sequel_folder_name: String = JourneyData.sanitize_folder_name(new_name)
+	var not_written: String = await _write_split_sequel(
+		sequel,
+		RenditionConverter.copies_a_journey_names(folder_files, sequel),
+		folder,
+		sequel_folder_name,
+		progress
+	)
+	if not_written != "":
+		return "%s This journey is saved as it was; nothing was split." % not_written
+
+	# 3. This journey again, without the moved nodes. The undo step is the journey as it was saved a moment
+	# ago, whose paths are good, except that the moved nodes' files are now read from the new journey's
+	# folder: below, they leave this one.
+	_update_modal_label(progress, "Saving this journey again…")
+	var sequel_folder: String = SettingsService.get_journeys_dir() + "/" + sequel_folder_name
+	var before_split: Dictionary = _graph_snapshot()
+	var nodes_before: Dictionary = before_split["nodes"]
+	for id: Variant in ids:
+		if nodes_before.has(str(id)):
+			nodes_before[str(id)] = JourneySplit.repointed(
+				nodes_before[str(id)], folder, sequel_folder
+			)
+	before_split[SPLIT_UNDO_KEY] = new_name
+	if not JourneySeal.write_file(folder + "/journey.json", remainder):
+		return (
+			'The new journey "%s" was written, but this journey could not be saved again without the moved nodes, so both hold them now. Delete them from one of the two.'
+			% new_name
+		)
+	# What only the moved nodes named is in the new journey now. Left here, a release of this journey, which
+	# packs its whole folder, would carry it.
+	var folder_abs: String = ProjectSettings.globalize_path(folder)
+	for file_name: String in JourneySplit.files_left_behind(
+		folder_files, saved_data, remainder, sequel
+	):
+		DirAccess.remove_absolute(folder_abs.path_join(file_name))
+	if not _reload_the_saved_journey():
+		return (
+			'The new journey "%s" is written and this journey is saved without the moved nodes, but it could not be read back. Open it again from the catalogue.'
+			% new_name
+		)
+	_finish_split(remainder, before_split, plan, new_name)
+	return ""
+
+
+# The files in the content/ and media/ folders of the journey in `folder`, in the shape RenditionConverter
+# plans copies in ([{layer, from, to}]), each keeping its name.
+func _files_in_journey_folder(folder: String) -> Array:
+	var folder_abs: String = ProjectSettings.globalize_path(folder)
+	var entries: Array = []
+	JourneyPackager._collect_dir(folder_abs, "content", entries)
+	JourneyPackager._collect_dir(folder_abs, "media", entries)
+	var files: Array = []
+	for entry: Dictionary in entries:
+		files.append({"layer": 0, "from": str(entry["rel"]), "to": str(entry["rel"])})
+	return files
+
+
+# Writes the new journey `sequel` (its journey.json data) into the journeys folder as `folder_name`, with
+# the files `copies` from `from_folder` (video hard-linked where the drive allows, as the converter does).
+# It is built aside under the name a save of it would use, so an interrupted split is offered for
+# clean-up like an interrupted save (_find_stale_staging_folders), and moved into place only when whole.
+# Returns "" once it is in place, else what went wrong.
+func _write_split_sequel(
+	sequel: Dictionary, copies: Array, from_folder: String, folder_name: String, progress: Control
+) -> String:
+	var journeys_root: String = SettingsService.get_journeys_dir()
+	var final_abs: String = ProjectSettings.globalize_path(journeys_root + "/" + folder_name)
+	if DirAccess.dir_exists_absolute(final_abs):
+		return "A journey folder named %s already exists." % folder_name
+	var staging_abs: String = ProjectSettings.globalize_path(
+		journeys_root + "/.~save_" + folder_name
+	)
+	if DirAccess.dir_exists_absolute(staging_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+	DirAccess.make_dir_recursive_absolute(staging_abs)
+	var bar: ProgressBar = progress.find_child("Bar", true, false) as ProgressBar
+	var not_copied: String = await RenditionConverter.copy_files_into(
+		copies, [from_folder], staging_abs, _show_split_progress.bind(bar)
+	)
+	if not_copied != "":
+		return "Could not copy %s into the new journey (drive full?)." % not_copied
+	if not JourneySeal.write_file(staging_abs.path_join("journey.json"), sequel):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return "The new journey's file could not be written."
+	if not JourneyPackager._swap_into_place(staging_abs, final_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return "The new journey's folder could not be created."
+	return ""
+
+
+func _show_split_progress(fraction: float, bar: ProgressBar) -> void:
+	if bar != null:
+		bar.value = fraction
+
+
+func _create_split_progress_modal() -> Control:
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"SPLITTING INTO A SEQUEL", UITheme.CYAN, Vector2i(520, 200)
+	)
+	var vbox: VBoxContainer = parts["vbox"]
+	var step_lbl: Label = Label.new()
+	step_lbl.name = "RoundLabel"  # the name _update_modal_label looks for
+	UITheme.style_label(step_lbl, UITheme.WHITE_SOFT, 13, false)
+	step_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(step_lbl)
+	var bar: ProgressBar = ProgressBar.new()
+	bar.name = "Bar"
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 14)
+	vbox.add_child(bar)
+	return parts["modal"]
+
+
+# Puts this journey as it is saved back on screen, in place. After a save that stays in the builder the
+# paths it held are of files that save replaced, and the undo history is of them too, so it goes.
+func _reload_the_saved_journey() -> bool:
+	var folder: String = _original_journey_folder
+	var journey: Dictionary = JourneyScanner.parse_graph(folder, folder.get_file())
+	if journey.is_empty():
+		return false
+	_deselect_node()
+	_load_graph(journey)
+	_name_when_opened = _journey_name.strip_edges()
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_forget_the_audit()
+	_drop_badge_caches()
+	# The earlier journey's candidates and endings are read again when next asked for.
+	_sequel_candidates_read = false
+	_sequel_endings_folder = ""
+	_refresh_graph()
+	_side_renderer.show_journey_info_panel()
+	return true
+
+
+# The split is on disk and this journey is back on screen without the moved nodes: its saved length is
+# worked out again, `before_split` becomes the one undo step, and the hand-off cards and new endings are
+# selected so the author sees them.
+func _finish_split(
+	remainder: Dictionary, before_split: Dictionary, plan: Dictionary, new_name: String
+) -> void:
+	# The length saved a moment ago was of the journey with the moved nodes.
+	remainder["EstimatedDurationMs"] = _estimated_duration_ms()
+	JourneySeal.write_file(_original_journey_folder + "/journey.json", remainder)
+	_undo_stack.append(before_split)
+	_redo_stack.clear()
+	var made_here: Array = []
+	for hand_off: Dictionary in plan["hand_offs"]:
+		made_here.append(str(hand_off["id"]))
+	for ending: Dictionary in plan["endings"]:
+		made_here.append(str(ending["node"]))
+	_graph.set_selection(made_here)
+	_show_status(
+		(
+			'Split: "%s" is a new journey of %d node%s that continues this one. This journey is saved with %d hand-off card%s and %d new ending%s (selected). Ctrl+Z puts the nodes back here.'
+			% [
+				new_name,
+				(plan["moving"] as Array).size(),
+				"" if (plan["moving"] as Array).size() == 1 else "s",
+				(plan["hand_offs"] as Array).size(),
+				"" if (plan["hand_offs"] as Array).size() == 1 else "s",
+				(plan["endings"] as Array).size(),
+				"" if (plan["endings"] as Array).size() == 1 else "s",
+			]
+		),
+		false
+	)
 
 
 # ---------------------------------------------------------------------------
@@ -8459,6 +9130,7 @@ func _save_check_fork_graph(node: Dictionary, ctx: String, issues: Array) -> voi
 					}
 				)
 			)
+	_save_check_sequel_ticks(node, ctx, issues)
 	for ei in edges.size():
 		# A missing choice image used to slip through presave and fail deep inside the save instead,
 		# as a file-copy abort carrying no node — so the error row couldn't navigate to the fork.
@@ -8489,6 +9161,45 @@ func _save_check_fork_graph(node: Dictionary, ctx: String, issues: Array) -> voi
 					}
 				)
 			)
+
+
+# The fork's ONLY WITH A SEQUEL THAT CONTINUES FROM HERE ticks (SERIES_DESIGN.md section 3.9.3). A player
+# without the sequel must have a choice left to pick, so a fork with every choice ticked can't be saved. A
+# ticked timeout choice saves with a warning: for that player the timer takes another choice at random.
+func _save_check_sequel_ticks(node: Dictionary, ctx: String, issues: Array) -> void:
+	var fork_data: Dictionary = node.get("data", {})
+	var edges: Array = node.get("out", [])
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	if JourneySequel.every_choice_needs_sequel(fork_data, edges, nodes):
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_FORK_UNDERFILLED,
+					"item": ctx,
+					"detail":
+					"Every choice is ticked ONLY WITH A SEQUEL THAT CONTINUES FROM HERE, so a player without the sequel would have nothing to pick.",
+					"hint": "Untick at least one choice, so every player has a way on.",
+				}
+			)
+		)
+	elif JourneySequel.timeout_choice_needs_sequel(fork_data, edges, nodes):
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_FORK_UNDERFILLED,
+					"item": ctx,
+					"detail":
+					(
+						"The auto-advance timeout takes Choice %d, which is only offered with a sequel installed. A player without the sequel gets a random choice instead."
+						% (int(fork_data.get("timeout_path", -1)) + 1)
+					),
+					"hint": "Pick another choice under ON AUTO-ADVANCE TIMEOUT.",
+					"warn_only": true,
+				}
+			)
+		)
 
 
 func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> void:

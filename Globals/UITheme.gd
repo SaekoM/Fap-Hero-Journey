@@ -874,6 +874,11 @@ func style_menu_button(menu_button: MenuButton) -> void:
 	_apply_dropdown_style(menu_button)
 
 
+# The dropdown look for a plain Button that opens a list of its own (a searchable picker in the builder).
+func style_dropdown_button(button: Button) -> void:
+	_apply_dropdown_style(button)
+
+
 # The shared dropdown look — applies to any Button (OptionButton / MenuButton) via Button-level overrides.
 func _apply_dropdown_style(btn: Button) -> void:
 	btn.add_theme_color_override("font_color", WHITE_SOFT)

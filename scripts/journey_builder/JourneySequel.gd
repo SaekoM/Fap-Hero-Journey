@@ -665,6 +665,203 @@ static func _leads_nowhere(edge: Variant) -> bool:
 	return JourneyGraph.edge_leads_nowhere(edge)
 
 
+# ── A fork choice only for players who have the sequel (SERIES_DESIGN.md section 3.9) ──
+#
+# The earlier part never names a sequel. A choice the author ticks ONLY WITH A SEQUEL THAT CONTINUES FROM
+# HERE asks "does anything installed continue from the ending this choice leads to", and the sequels' own
+# files answer it (follows). A choice's keys, each written only when it is not its default:
+#   "needs_sequel": true           offered only when an installed sequel continues from its ending
+#   "locked_without_sequel": true  without one it shows locked, with a line; absent = hidden
+#   "locked_line": String          that line; absent = LOCKED_LINE_DEFAULT
+
+const NEEDS_SEQUEL_KEY: String = "needs_sequel"
+const LOCKED_WITHOUT_SEQUEL_KEY: String = "locked_without_sequel"
+const LOCKED_LINE_KEY: String = "locked_line"
+# What a locked choice says when its author wrote nothing.
+const LOCKED_LINE_DEFAULT: String = "Continues in a part you don't have"
+# Set only on the player's map's own copy of the graph (map_without_missing_choices): this choice shows
+# locked there. Never saved.
+const LOCKED_ON_MAP_KEY: String = "locked_on_map"
+
+
+# The node a run ends on when it takes `edge`, a choice of the fork `fork_id`, when taking it ends the run:
+# the fork itself for a choice connected to nothing (a finished run then records the fork as its
+# reached_node), or the node the choice leads straight to when that node has no way on (a hand-off card).
+# "" when the choice leads on.
+static func ending_of_choice(fork_id: String, edge: Variant, nodes: Dictionary) -> String:
+	if _leads_nowhere(edge):
+		return fork_id
+	var target_id: String = str((edge as Dictionary).get("to", ""))
+	return target_id if _has_no_way_on(nodes.get(target_id)) else ""
+
+
+# Whether taking `edge`, a fork's choice, ends the run (ending_of_choice).
+static func choice_ends_the_run(edge: Variant, nodes: Dictionary) -> bool:
+	return (
+		_leads_nowhere(edge) or _has_no_way_on(nodes.get(str((edge as Dictionary).get("to", ""))))
+	)
+
+
+# Whether `node` is a node a run stops at: not a fork, and nothing after it. As endings_of reads a node that
+# is not a fork: it moves along its first edge only.
+static func _has_no_way_on(node: Variant) -> bool:
+	if not (node is Dictionary):
+		return false  # a choice into a node that is gone: the save refuses it before this matters
+	if str((node as Dictionary).get("type", "")) == JourneyGraph.FORK_TYPE:
+		return false
+	var out: Array = _as_array((node as Dictionary).get("out", []))
+	return out.is_empty() or _leads_nowhere(out[0])
+
+
+# Whether the author may tick ONLY WITH A SEQUEL THAT CONTINUES FROM HERE on `edge`, a choice of the fork
+# whose data is `fork_data`. Only on a player-choice fork: a random, conditional or sacrifice fork resolves
+# by rules a hidden choice would have to be masked from. And only on a choice that ends the run, so the
+# ending it stands for is never a guess.
+static func choice_can_need_sequel(fork_data: Dictionary, edge: Variant, nodes: Dictionary) -> bool:
+	if not (edge is Dictionary) or str(fork_data.get("resolution", "choice")) != "choice":
+		return false
+	return choice_ends_the_run(edge, nodes)
+
+
+# Whether `edge` is ticked and may be (choice_can_need_sequel). A tick left on a choice that can no longer
+# have it (its fork became random, or the choice was connected onward) counts for nothing, and the save drops
+# it.
+static func choice_needs_sequel(fork_data: Dictionary, edge: Variant, nodes: Dictionary) -> bool:
+	return (
+		edge is Dictionary
+		and bool((edge as Dictionary).get(NEEDS_SEQUEL_KEY, false))
+		and choice_can_need_sequel(fork_data, edge, nodes)
+	)
+
+
+# Whether a ticked choice shows locked to a player without the sequel, rather than not at all.
+static func locked_without_sequel(edge: Dictionary) -> bool:
+	return bool(edge.get(LOCKED_WITHOUT_SEQUEL_KEY, false))
+
+
+# The line the author wrote for a locked choice; "" when they wrote none (the screen shows
+# LOCKED_LINE_DEFAULT, in the player's language).
+static func locked_line(edge: Dictionary) -> String:
+	return str(edge.get(LOCKED_LINE_KEY, "")).strip_edges()
+
+
+# The keys a fork choice is saved with for its tick, each only when it is not its default: none for a
+# choice that is not ticked or can't be, so every other choice saves byte for byte as before. `edge` is the
+# choice as the builder holds it, `fork_data` its fork's data and `nodes` the journey's.
+static func sequel_tick_on_disk(
+	fork_data: Dictionary, edge: Dictionary, nodes: Dictionary
+) -> Dictionary:
+	var keys: Dictionary = {}
+	if not choice_needs_sequel(fork_data, edge, nodes):
+		return keys
+	keys[NEEDS_SEQUEL_KEY] = true
+	if locked_without_sequel(edge):
+		keys[LOCKED_WITHOUT_SEQUEL_KEY] = true
+		if locked_line(edge) != "":
+			keys[LOCKED_LINE_KEY] = locked_line(edge)
+	return keys
+
+
+# The places in `out` (a fork's choices) of the choices that are ticked and may be.
+static func choices_needing_sequel(fork_data: Dictionary, out: Array, nodes: Dictionary) -> Array:
+	var ticked: Array = []
+	for index: int in out.size():
+		if choice_needs_sequel(fork_data, out[index], nodes):
+			ticked.append(index)
+	return ticked
+
+
+# Whether every choice of a fork is ticked: a player without the sequel would have nothing to pick. The save
+# refuses it.
+static func every_choice_needs_sequel(fork_data: Dictionary, out: Array, nodes: Dictionary) -> bool:
+	return not out.is_empty() and choices_needing_sequel(fork_data, out, nodes).size() == out.size()
+
+
+# Whether the fork's ON AUTO-ADVANCE TIMEOUT choice is ticked. For a player without the sequel the timer
+# never takes it (ForkScreen._is_selectable) and takes another choice at random; the save warns.
+static func timeout_choice_needs_sequel(
+	fork_data: Dictionary, out: Array, nodes: Dictionary
+) -> bool:
+	var timeout_index: int = int(fork_data.get("timeout_path", -1))
+	return (
+		timeout_index >= 0
+		and timeout_index < out.size()
+		and choice_needs_sequel(fork_data, out[timeout_index], nodes)
+	)
+
+
+# The ticked choices of `journey` a player can't take, because no installed sequel continues from the ending
+# each one leads to: {fork id: [choice index, ...]}, with only the forks that have one. `journey` is the
+# journey as played ({nodes, minigames, release, start, sequel_link}); `sequel_links` are the links of its
+# installed sequels this app can play (SequelStart.playable_sequel_links), [] for none. Each choice's ending is
+# put to every link as the finished run that ended there would be (finished_on, then follows), so a choice is
+# offered exactly when taking it leads into a sequel. GameLoop asks once, as a run starts or resumes.
+static func choices_missing_their_sequel(journey: Dictionary, sequel_links: Array) -> Dictionary:
+	var missing: Dictionary = {}
+	var nodes: Dictionary = journey.get("nodes", {})
+	for fork_id: String in nodes:
+		var fork: Dictionary = nodes[fork_id]
+		if str(fork.get("type", "")) != JourneyGraph.FORK_TYPE:
+			continue
+		var fork_data: Dictionary = fork.get("data", {})
+		var out: Array = _as_array(fork.get("out", []))
+		for index: int in choices_needing_sequel(fork_data, out, nodes):
+			# As GameLoop records a run that ended on it: an open choice ends on its fork, with its place.
+			var ended_here: Dictionary = finished_on(
+				journey,
+				ending_of_choice(fork_id, out[index], nodes),
+				index if _leads_nowhere(out[index]) else -1
+			)
+			var followed: bool = sequel_links.any(
+				func(link: Variant) -> bool:
+					return link is Dictionary and follows(link, ended_here, journey)
+			)
+			if followed:
+				continue
+			if not missing.has(fork_id):
+				missing[fork_id] = []
+			(missing[fork_id] as Array).append(index)
+	return missing
+
+
+# The player's map without what the player can't take (SERIES_DESIGN.md section 3.9.4), in place on the
+# map's own copy of the graph, `map_graph` ({start, nodes}): a hidden choice is left off, and so is the node
+# it leads to when nothing else leads there; a locked one is marked LOCKED_ON_MAP_KEY. `missing` is
+# choices_missing_their_sequel's answer.
+static func map_without_missing_choices(map_graph: Dictionary, missing: Dictionary) -> void:
+	var nodes: Dictionary = map_graph.get("nodes", {})
+	var left_off_targets: Array = []
+	for fork_id: Variant in missing:
+		if not nodes.has(fork_id):
+			continue
+		var out: Array = _as_array((nodes[fork_id] as Dictionary).get("out", []))
+		var indexes: Array = _as_array(missing[fork_id]).duplicate()
+		indexes.sort()
+		indexes.reverse()  # from the last, so taking one out leaves the places of the rest as they were
+		for index: Variant in indexes:
+			if int(index) < 0 or int(index) >= out.size() or not (out[int(index)] is Dictionary):
+				continue
+			var edge: Dictionary = out[int(index)]
+			if locked_without_sequel(edge):
+				edge[LOCKED_ON_MAP_KEY] = true
+			else:
+				left_off_targets.append(str(edge.get("to", "")))
+				out.remove_at(int(index))
+	var start: String = str(map_graph.get("start", ""))
+	for target: String in left_off_targets:
+		if target != "" and target != start and nodes.has(target) and not _is_led_to(nodes, target):
+			nodes.erase(target)
+
+
+# Whether any node's out-edge leads to `target`.
+static func _is_led_to(nodes: Dictionary, target: String) -> bool:
+	for id: Variant in nodes:
+		for edge: Variant in _as_array((nodes[id] as Dictionary).get("out", [])):
+			if edge is Dictionary and str((edge as Dictionary).get("to", "")) == target:
+				return true
+	return false
+
+
 # ── Which journeys can be continued ──────────────────────────────────────────
 
 

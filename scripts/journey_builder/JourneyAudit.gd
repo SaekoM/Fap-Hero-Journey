@@ -104,6 +104,7 @@ static func audit(graph: Dictionary, ctx: Dictionary) -> Dictionary:
 	findings.append_array(_counter_name_findings(graph, ctx))
 	findings.append_array(_default_choice_findings(graph))
 	findings.append_array(_ending_choice_findings(graph))
+	findings.append_array(sequel_choice_findings(graph))
 	findings.append_array(_axis_effect_findings(graph))
 	findings.append_array(multi_axis_tag_findings(ctx))
 	findings.append_array(minigame_tag_findings(graph, ctx))
@@ -2182,6 +2183,40 @@ static func _ending_choice_findings(graph: Dictionary) -> Array:
 				)
 			)
 	return out
+
+
+# Choices ticked ONLY WITH A SEQUEL THAT CONTINUES FROM HERE (SERIES_DESIGN.md section 3.9.4). The audit and
+# the traffic play them as a player who has the sequel would, so they are counted as available; one line
+# says so, for the whole journey.
+static func sequel_choice_findings(graph: Dictionary) -> Array:
+	var nodes: Dictionary = graph.get("nodes", {})
+	var ticked: int = 0
+	for nid: Variant in nodes:
+		var node: Dictionary = nodes[nid]
+		if str(node.get("type", "")) == "fork":
+			ticked += (
+				JourneySequel
+				. choices_needing_sequel(node.get("data", {}), node.get("out", []), nodes)
+				. size()
+			)
+	if ticked == 0:
+		return []
+	return [
+		_finding(
+			SEV_INFO,
+			"choice_needs_sequel",
+			"",
+			-1,
+			(
+				(
+					"1 choice is only offered with a sequel installed."
+					if ticked == 1
+					else "%d choices are only offered with a sequel installed." % ticked
+				)
+				+ " The audit and traffic count them as available."
+			)
+		)
+	]
 
 
 static func _default_choice_findings(graph: Dictionary) -> Array:

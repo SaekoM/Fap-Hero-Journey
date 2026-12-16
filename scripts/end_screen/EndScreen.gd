@@ -258,7 +258,7 @@ func _show_route_of_part(index: int) -> void:
 		_route_tab_buttons[tab_index].set_pressed_no_signal(tab_index == index)
 	if index >= _earlier_parts.size():
 		_show_route(
-			GameState.Journey, GameState.get_meta("_route_trail", []), _all_time_discovered()
+			GameState.Journey, GameState.get_meta("_route_trail", []), _all_time_discovered(), true
 		)
 		return
 	var part: Dictionary = _earlier_parts[index]
@@ -269,8 +269,11 @@ func _show_route_of_part(index: int) -> void:
 	)
 
 
-# Draws `journey`'s graph with `trail` glowing. `discovered` is what a fogged journey shows.
-func _show_route(journey: Dictionary, trail: Array, discovered: Array) -> void:
+# Draws `journey`'s graph with `trail` glowing. `discovered` is what a fogged journey shows. `is_this_journey`
+# is true for the journey this end screen is for (GameState.Journey), false for an earlier part.
+func _show_route(
+	journey: Dictionary, trail: Array, discovered: Array, is_this_journey: bool = false
+) -> void:
 	var nodes: Dictionary = journey.get("nodes", {}) as Dictionary
 	# A journey updated since the part was played may have lost nodes the run went through.
 	var known_trail: Array = trail.filter(func(node_id: Variant) -> bool: return nodes.has(node_id))
@@ -286,6 +289,12 @@ func _show_route(journey: Dictionary, trail: Array, discovered: Array) -> void:
 		"start": str(journey.get("start", "")),
 		"nodes": nodes.duplicate(true),
 	}
+	# This journey's run left off (or locked) the choices only for players with a sequel they don't have,
+	# and so does its route. An earlier part's map shows them all.
+	if is_this_journey:
+		JourneySequel.map_without_missing_choices(
+			map_graph, GameState.get_meta(SequelStart.CHOICES_MISSING_META, {})
+		)
 	for nid: String in map_graph["nodes"]:
 		if not (map_graph["nodes"][nid] as Dictionary).has("pos"):
 			GraphLayout.seed_positions(map_graph)

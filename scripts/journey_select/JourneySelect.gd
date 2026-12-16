@@ -1195,14 +1195,16 @@ func _on_delete_pressed() -> void:
 		'Permanently delete "%s"?\n\nAll videos, funscripts, and cover images in the journey folder will be removed. This cannot be undone.'
 		% title
 	)
-	# Its sequels are journeys of their own, and stay.
-	var sequel_titles: PackedStringArray = PackedStringArray()
-	for sequel: Dictionary in JourneySequel.sequels_of(
-		str(_current_journey.get("journey_id", "")), _journeys
-	):
-		sequel_titles.append("• " + str(sequel.get("title", "")))
-	if not sequel_titles.is_empty():
-		body += "\n\nIts sequels stay in your catalogue:\n" + "\n".join(sequel_titles)
+	# Its sequels are journeys of their own: DELETE keeps them, DELETE WITH SEQUELS takes them too.
+	var later_parts: Array = _later_parts_of(_current_journey)
+	if not later_parts.is_empty():
+		var sequel_titles: PackedStringArray = PackedStringArray()
+		for part: Dictionary in later_parts:
+			sequel_titles.append("• " + str(part.get("title", "")))
+		body += (
+			"\n\nIts sequels:\n%s\n\nDELETE keeps them in your catalogue. DELETE WITH SEQUELS deletes them too, with their saved runs, scores and drafts."
+			% "\n".join(sequel_titles)
+		)
 	# A base with old renditions takes them with it: none can be converted without it.
 	var rends: Array = _current_journey.get("renditions", [])
 	if not rends.is_empty():
@@ -1213,31 +1215,77 @@ func _on_delete_pressed() -> void:
 	var draft_id: String = JourneyDraft.id_for_folder(str(_current_journey.get("folder_name", "")))
 	if JourneyDraft.has_draft(draft_id) or JourneyDraft.has_backups(draft_id):
 		body += "\n\nIts draft, your unsaved work on it, is deleted too."
-	_ask_before_a_risky_step("Delete Journey", body, "DELETE", _confirm_delete)
+	if later_parts.is_empty():
+		_ask_before_a_risky_step("Delete Journey", body, "DELETE", _confirm_delete)
+		return
+	_themed_modal(
+		"Delete Journey",
+		body,
+		[
+			{"text": "CANCEL", "accent": UITheme.PURPLE_MID},
+			{"text": "DELETE", "accent": UITheme.DANGER, "on_press": _confirm_delete},
+			{
+				"text": "DELETE WITH SEQUELS",
+				"accent": UITheme.DANGER,
+				"on_press": _confirm_delete.bind(later_parts)
+			},
+		]
+	)
 
 
-func _confirm_delete() -> void:
-	var base_folder_name: String = str(_current_journey.get("folder_name", ""))
-	for rend: Dictionary in _current_journey.get("renditions", []):
+# Every installed journey that continues `journey`, and every one that continues those, and so on: its
+# sequels, their sequels and further, in that order (Part 2 before Part 3). A journey reached twice, or a
+# hand-edited link that leads back round, is listed once.
+func _later_parts_of(journey: Dictionary) -> Array:
+	var later_parts: Array = []
+	var seen_ids: Dictionary = {str(journey.get("journey_id", "")): true}
+	var to_visit: Array = [journey]
+	while not to_visit.is_empty():
+		var earlier: Dictionary = to_visit.pop_front()
+		for sequel: Dictionary in JourneySequel.sequels_of(
+			str(earlier.get("journey_id", "")), _journeys
+		):
+			var sequel_id: String = str(sequel.get("journey_id", ""))
+			if seen_ids.has(sequel_id):
+				continue
+			seen_ids[sequel_id] = true
+			later_parts.append(sequel)
+			to_visit.append(sequel)
+	return later_parts
+
+
+# Deletes the open journey, and the journeys in `later_parts` with it (DELETE WITH SEQUELS).
+func _confirm_delete(later_parts: Array = []) -> void:
+	_delete_journey_files(_current_journey)
+	_journeys.erase(_current_journey)
+	for part: Dictionary in later_parts:
+		_delete_journey_files(part)
+		_journeys.erase(part)
+	_forget_drafts()
+	_current_journey = {}
+	_current_series = {}
+	_close_modal()
+	_sort_and_populate()
+
+
+# A journey's folder and everything kept for it elsewhere: its old renditions, saved run, scoreboard,
+# finished-run record and draft.
+func _delete_journey_files(journey: Dictionary) -> void:
+	var base_folder_name: String = str(journey.get("folder_name", ""))
+	for rend: Dictionary in journey.get("renditions", []):
 		_delete_rendition_files(rend, base_folder_name)
-	var folder: String = _current_journey.get("folder", "")
+	var folder: String = journey.get("folder", "")
 	if folder != "":
 		JourneyData.delete_dir_recursive(folder)
 	# Also drop the save file and scoreboard — a deleted journey shouldn't leave
 	# orphan data in user:// that would resurface if the user creates a new
 	# journey with the same folder name.
-	JourneySaveService.delete_save(_current_journey.get("folder_name", ""))
-	ScoreboardService.clear(_current_journey.get("folder_name", ""))
+	JourneySaveService.delete_save(base_folder_name)
+	ScoreboardService.clear(base_folder_name)
 	# The record of the player's last finished run, which a sequel continues from, goes with the journey.
-	JourneySaveService.delete_carryover(str(_current_journey.get("journey_id", "")))
+	JourneySaveService.delete_carryover(str(journey.get("journey_id", "")))
 	# So does its draft: left behind it would turn up as a draft card naming files that are gone.
 	JourneyDraft.delete(JourneyDraft.id_for_folder(base_folder_name))
-	_forget_drafts()
-	_journeys.erase(_current_journey)
-	_current_journey = {}
-	_current_series = {}
-	_close_modal()
-	_sort_and_populate()
 
 
 # ---------------------------------------------------------------------------

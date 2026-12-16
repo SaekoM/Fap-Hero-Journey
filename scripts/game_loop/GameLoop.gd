@@ -279,6 +279,10 @@ var _finish_label: String = JourneyData.DEFAULT_FINISH_LABEL  # the author's nam
 var _auto_advance_enabled: bool = false
 var _auto_advance_storyboard_secs: int = 20
 var _auto_advance_fork_secs: int = 45
+# The fork choices ticked ONLY WITH A SEQUEL THAT CONTINUES FROM HERE that no installed sequel continues
+# from, {fork id: [choice index, ...]}: hidden or locked on the fork screen and the map. Read once as the run
+# starts or resumes, so a fork reads the same all run (SequelStart.choices_missing_their_sequel).
+var _choices_missing_their_sequel: Dictionary = {}
 # Counter names the author marked player-visible in the journey's counter registry. A change to one
 # of these shows the transient top-right pop; the inventory panel lists them. Others stay hidden.
 # The journey's declared counters (bounds live in GameState; these are for what to CALL one).
@@ -565,6 +569,13 @@ func _ready() -> void:
 	_map_fog_reveal = int(GameState.Journey.get("map_fog_reveal", 1))
 	_journey_counters = (GameState.Journey.get("counters", []) as Array)
 	_shown_counters = JourneyData.shown_counter_names(_journey_counters)
+	# Before the map, which leaves off the choices hidden here. A test play from the builder reads the
+	# installed sequels the same way.
+	_choices_missing_their_sequel = SequelStart.choices_missing_their_sequel(
+		GameState.Journey, SettingsService.get_journeys_dir()
+	)
+	# For this run's end screen, whose map of the route leaves them off too.
+	GameState.set_meta(SequelStart.CHOICES_MISSING_META, _choices_missing_their_sequel)
 	_build_map()
 	_connect_signals()
 	# Resume vs fresh start: when the player picked Resume from the catalogue,
@@ -1171,6 +1182,9 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	fork_screen.journey_style = _styled_for(fork_data)
 	fork_screen.show_round_counts = _show_fork_counts
 	fork_screen.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
+	fork_screen.choices_missing_their_sequel = _choices_missing_their_sequel.get(
+		GameState.CurrentNodeId(), []
+	)
 	fork_screen.path_chosen.connect(_on_fork_path_chosen)
 	fork_screen.map_requested.connect(_open_map_viewer)
 	add_child(fork_screen)
@@ -3929,6 +3943,8 @@ func _build_map() -> void:
 		"start": str(GameState.Journey.get("start", "")),
 		"nodes": (GameState.Journey.get("nodes", {}) as Dictionary).duplicate(true),
 	}
+	# A choice only for players with a sequel they don't have: left off when hidden, marked when locked.
+	JourneySequel.map_without_missing_choices(map_graph, _choices_missing_their_sequel)
 	# Loops are hidden on the player map by default — splice the markers out so the flow reads clean.
 	# The author opts in per journey to reveal them.
 	if not _show_loops_on_map:
@@ -6268,6 +6284,13 @@ func _tick_qtes() -> void:
 		view.advance_to(position_ms)
 
 
+# The name a Quick-Time Event knows a key by. A numpad digit counts as the same digit on the top row.
+func _qte_key_name(keycode: Key) -> String:
+	if keycode >= KEY_KP_0 and keycode <= KEY_KP_9:
+		return str(keycode - KEY_KP_0)
+	return OS.get_keycode_string(keycode)
+
+
 # A key press. Returns whether it landed on a prompt. One over the video reads the video's time, so a press can't
 # count while the round is held up behind a pause or an overlay.
 func _press_qte(key: String) -> bool:
@@ -6659,7 +6682,7 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			# A key a Quick-Time Event is asking for. Its keys never clash with the hotkeys below.
-			if _press_qte(OS.get_keycode_string(key_event.keycode)):
+			if _press_qte(_qte_key_name(key_event.keycode)):
 				get_viewport().set_input_as_handled()
 				return
 			match key_event.keycode:
@@ -6761,7 +6784,7 @@ func _input(event: InputEvent) -> void:
 					if not _is_overlay_open:
 						_nudge_intiface_delay(DELAY_STEP)
 						get_viewport().set_input_as_handled()
-		elif not key_event.pressed and _release_qte(OS.get_keycode_string(key_event.keycode)):
+		elif not key_event.pressed and _release_qte(_qte_key_name(key_event.keycode)):
 			get_viewport().set_input_as_handled()  # the end of a Quick-Time Event hold
 		elif not key_event.pressed and key_event.keycode == KEY_ESCAPE:
 			# Esc released — abort an in-progress hold-to-exit (a no-op when none is running).

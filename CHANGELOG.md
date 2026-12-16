@@ -193,6 +193,9 @@
   arrives when the sequel declares one of the same name, a built-in item always, a custom item when the sequel has
   the same one. Your finished run is not used up, and **▶ PLAY** still starts fresh. Deleting the earlier journey
   removes its finished run. A continued run is marked **CONTINUED** on the scoreboard.
+- **Delete a journey with its sequels.** Deleting a journey that has sequels lists them and asks: **DELETE**
+  keeps them, **DELETE WITH SEQUELS** deletes them too, with every later part (Part 3 with Part 2) and their
+  saved runs, scores and drafts.
 - **A sequel can start where the earlier journey ended.** **STARTS FROM** in **⏭ CONTINUES FROM** lists the
   earlier journey's endings, each with a dropdown of the sequel's nodes: a run continued from that ending begins
   there (**▶ CONTINUE TO**, **GO STRAIGHT ON** and **▶ CONTINUE FROM** alike), and is tagged **⏭ START** on the
@@ -209,9 +212,10 @@
 - **A sequel can leave out endings it doesn't continue from, and STARTS FROM lists only exceptions.** **All
   endings** sets what every ending does: START, a node, or **Doesn't continue**; it also covers endings a later
   update of the earlier journey adds. **ADD AN ENDING** lists one ending with its own dropdown and ✕, so a
-  sequel that follows 3 of 50 endings lists 3, not 50. A fork's choice that ends the run is shown by its own
-  name. A run
-  that ended where the sequel doesn't continue gets no **▶ CONTINUE TO** for it, doesn't **GO STRAIGHT ON** into
+  sequel that follows 3 of 50 endings lists 3, not 50. Every STARTS FROM picker opens a list with a search box:
+  type part of an ending's or a node's name and press Enter, so a node among hundreds is quick to find (clicking
+  the picker again closes the list, as do the builder's effect and modifier pickers now). A fork's
+  choice that ends the run is shown by its own name. A run that ended where the sequel doesn't continue gets no **▶ CONTINUE TO** for it, doesn't **GO STRAIGHT ON** into
   it, and the sequel's page shows no **▶ CONTINUE FROM**, with a line under **▶ PLAY** saying why; the series
   tab's ▶ mark follows the same rule. Two sequels that go straight on from different endings each take their own.
   **▶ TEST AS CONTINUED** offers only the endings the sequel continues from. Sequels saved before this continue
@@ -232,6 +236,27 @@
   a shop, a checkpoint or a fork choice leading nowhere.
 - **⧉ COPY ITS FLAGS, COUNTERS, ITEMS** in **⏭ CONTINUES FROM** adds the earlier journey's flags, counters and
   custom items to a sequel, so they can be carried over.
+- **Split a journey into a sequel.** Select nodes in the builder and press **⏭ SPLIT INTO A SEQUEL** (in the side
+  panel, or on a node's right-click menu): they become a new journey that continues this one. A fork choice that
+  led into them now leads to a hand-off storyboard, *Continues in <new journey> — <choice>*, that ends the run;
+  any other node that led into them becomes an ending. The new journey continues from each of those, at the node
+  it led to, from no other ending, carries everything over and goes straight on. It declares all of this journey's
+  flags, counters and items, and the places, cast and mini-games its nodes use. Its canvas is moved so it opens
+  on its START, with the nodes, notes, groups and map backdrops kept as they were laid out. A dialog shows all
+  of this before anything changes, with the installed sequels that lose an ending. The split saves this journey first, writes
+  the new one, and saves this one again; **Ctrl+Z** puts the nodes back, and the new journey stays on disk. A
+  selection that leads back out, cuts a loop or an aftercare sequence in two, or holds START, the default
+  aftercare or a node this journey's own STARTS FROM names is refused, with each node listed. Right-click a node
+  → **SELECT EVERYTHING AFTER THIS** selects it and everything it leads to.
+- **A fork choice only for players who have the sequel.** On a Player Choice fork, a choice that ends the run
+  (connected to nothing, or leading straight to a node with no way on, such as a split's hand-off card) can be
+  ticked **ONLY WITH A SEQUEL THAT CONTINUES FROM HERE**. It is offered only when an installed sequel this FHJ can
+  play continues from the ending it leads to; the earlier journey never names the sequel. For everyone else it is
+  **Hidden** (the default: not on the fork, not on the map) or **Locked, with a line** (dimmed, 🔒 and your words,
+  *Continues in a part you don't have* when left empty). It is checked once as a run starts or resumes, and test
+  play checks the same way. The auto-advance timer never takes it, a fork can't have every choice ticked, and
+  saving warns when the timeout choice is ticked. The canvas marks a ticked choice with ⏭; **⚖ AUDIT** and the
+  heatmap count it as available, with one line saying so. An older FHJ shows it as an ordinary choice.
 - **Updates for split releases.** A split release with an update file writes a paid scripts update and, when
   scene video or the cover changed, a free video update. Scene video still can't go into the paid file.
 - **A video pack no longer has to match the scripts pack's revision.** Videos are matched to the journey by their
@@ -291,6 +316,16 @@
 
 ### ◆ Builder
 
+- **Ctrl-click a note to add it to the selection.** Ctrl-click toggles a sticky note in or out of the selection
+  and Shift-click adds it, as on a node, keeping the selected nodes; Ctrl-clicking a node keeps the selected
+  notes. Before, Ctrl-click on a note dropped the selection and opened the note. Notes picked this way move,
+  delete and split with the nodes.
+- **Groups can be picked into the selection.** Ctrl-click or Shift-click a group's header, or drag a selection
+  box around the whole group, and it is selected with the nodes (a bright border). **⏭ SPLIT INTO A SEQUEL**
+  takes a picked group along, even one with no moved node inside it.
+- **A selection box can reach past the screen.** Drag the box to an edge of the canvas, or past it, and the view
+  scrolls that way, faster the further out. The box stays anchored where you started it, also when you scroll
+  with the wheel, the middle button or the keys while dragging.
 - **Drafts: unfinished work is kept.** The builder keeps your work as a draft by itself every minute, when you
   leave, and when the window closes. **SAVE DRAFT** (Ctrl+Shift+S) keeps it now and stays in the builder. A
   draft is not checked, copied or converted, so a half-built journey can be kept, and the saved journey, its
@@ -346,6 +381,8 @@
 
 ### ◆ Fixes
 
+- **Quick-Time Event number keys work on the numpad.** A prompt for 1–9 or 0 took only the number row; the
+  numpad's digits now count as the same keys.
 - **The stroker you connect is used by itself.** You no longer have to mark a device as the stroker before
   anything moves: the first stroker to connect is taken, and one that isn't connected gives way to one that is.
   With two connected, the **STROKER** button picks between them, and FHJ goes back to your pick whenever it

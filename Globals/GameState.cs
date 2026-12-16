@@ -523,6 +523,12 @@ public partial class GameState : Node
                 ["required_flag"] = e.ContainsKey("required_flag") ? e["required_flag"].AsString() : "",
                 // Effective per-choice counter: the choice's own, or the fork default when it left it blank.
                 ["cond_counter"] = edgeCounter != "" ? edgeCounter : forkCounter,
+                // A choice only for players with a sequel that continues from where it leads, and how it shows
+                // to one without (hidden, or locked with its author's line). GameLoop says which choices have
+                // no such sequel; the fork screen reads these. See SERIES_DESIGN.md section 3.9.
+                ["needs_sequel"] = e.ContainsKey("needs_sequel") && e["needs_sequel"].AsBool(),
+                ["locked_without_sequel"] = e.ContainsKey("locked_without_sequel") && e["locked_without_sequel"].AsBool(),
+                ["locked_line"] = e.ContainsKey("locked_line") ? e["locked_line"].AsString() : "",
                 // Rounds distinct to this branch (longest path, stopping at the fork's convergence).
                 // ForkScreen renders this as the "N ROUNDS" tag.
                 ["round_count"] = LongestRoundPathBounded(to, convergence),

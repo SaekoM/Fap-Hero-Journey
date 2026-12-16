@@ -207,6 +207,7 @@ var _dragging_comment: int = -1  # the pressed comment index, or -1 when none
 var _comment_drag_moved: bool = false
 var _comment_drag_started: bool = false
 var _selected_comments: Array = []  # comment indices grabbed by a marquee — move + delete with the nodes
+var _selected_frames: Array = []  # group indices picked into the selection (get_selected_frames)
 
 # Group-frame drag/resize state — a labelled rectangle that moves the nodes inside it.
 var _frame_ctrls: Array = []  # index -> Control, rebuilt each layout
@@ -247,12 +248,18 @@ var _hovered_aftercare_handle: String = ""  # round whose aftercare handle is un
 var _journey_ids: Dictionary = {}  # nodes the main journey reaches (rebuilt each layout)
 var _aftercare_set: Dictionary = {}  # nodes inside an aftercare sequence (rebuilt each layout)
 
-# Marquee (box-select) state, in GraphView-local (screen) space.
+# Marquee (box-select) state. The corner it was started from is kept on the canvas, not the screen, so the box
+# stays anchored there while the view scrolls (edge scroll, wheel, middle-drag, keys); the other corner is the
+# cursor, in GraphView-local (screen) space.
 var _marquee_active: bool = false
 var _marquee_additive: bool = false  # Ctrl/Shift held at drag start → add to the selection
-var _marquee_start: Vector2 = Vector2.ZERO
+var _marquee_start_on_canvas: Vector2 = Vector2.ZERO
 var _marquee_end: Vector2 = Vector2.ZERO
 const MARQUEE_DRAG_THRESHOLD: float = 6.0
+# A marquee dragged within this many screen px of an edge (or past it) scrolls the view that way, faster the
+# further in, up to twice the speed once the cursor is a whole zone past the edge.
+const MARQUEE_EDGE_ZONE: float = 48.0
+const MARQUEE_EDGE_SCROLL_SPEED: float = 900.0  # screen px / second at the edge itself
 
 # Emitted when the selected-node set changes (click / ctrl-click / shift-click / marquee / clear /
 # programmatic select). The builder mirrors it + drives the side panel (0 → journey info, 1 → node
@@ -556,8 +563,11 @@ func _layout_graph() -> void:
 	var groups: Array = _graph_model.get("groups", [])
 	for gi: int in groups.size():
 		var g: Dictionary = groups[gi]
-		# _make_frame reads the index (bound into its signals), the group's look and its rect's SIZE.
-		var frame_signature: int = [shared_inputs, gi, _frame_look(g)].hash()
+		# _make_frame reads the index (bound into its signals), the group's look, its rect's SIZE and whether
+		# it is picked into the selection.
+		var frame_signature: int = (
+			[shared_inputs, gi, _frame_look(g), _selected_frames.has(gi)].hash()
+		)
 		var fc: Control = _reusable_ctrl(
 			previous_frame_ctrls[gi] if gi < previous_frame_ctrls.size() else null,
 			previous_frame_signatures[gi] if gi < previous_frame_signatures.size() else null,
@@ -801,6 +811,11 @@ func _build_edges_and_bands(nodes: Dictionary) -> int:
 					if not line_marks.has(key):
 						line_marks[key] = {"src": src_ctrl, "tgt": tgt_ctrl, "marks": []}
 					(line_marks[key]["marks"] as Array).append_array(edge_marks)
+			var sequel_mark: Dictionary = _sequel_choice_mark(is_fork, n, e, nodes)
+			if not sequel_mark.is_empty():
+				if not line_marks.has(key):
+					line_marks[key] = {"src": src_ctrl, "tgt": tgt_ctrl, "marks": []}
+				(line_marks[key]["marks"] as Array).append(sequel_mark)
 			if drawn.has(key):
 				continue
 			drawn[key] = true
@@ -1630,9 +1645,12 @@ func _ancestors_and_self(source: String) -> Dictionary:
 
 # Replaces the selection set, re-renders, and notifies the builder. The internal click/marquee
 # helpers and the public select/clear all funnel through here so there's one emit path.
-func _set_selection(ids: Array) -> void:
+# `keep_selected_notes`: Ctrl/Shift+click adds to the selection, so the notes already in it stay.
+func _set_selection(ids: Array, keep_selected_notes: bool = false) -> void:
 	_selected_ids = ids.duplicate()
-	_selected_comments = []  # a node click / clear resets any marquee note-selection (marquee re-sets it after)
+	if not keep_selected_notes:
+		_selected_comments = []  # a node click / clear resets any marquee note-selection (marquee re-sets it after)
+		_selected_frames = []  # and the group frames picked with it, the same way
 	refresh()
 	graph_selection_changed.emit(_selected_ids)
 
@@ -1640,6 +1658,12 @@ func _set_selection(ids: Array) -> void:
 # The comment indices grabbed by a marquee (for the builder's multi-delete).
 func get_selected_comments() -> Array:
 	return _selected_comments.duplicate()
+
+
+# The group frames picked into the selection (Ctrl/Shift+click on a header, or a marquee around a whole
+# frame), by their place in the journey's groups. SPLIT INTO A SEQUEL takes them along.
+func get_selected_frames() -> Array:
+	return _selected_frames.duplicate()
 
 
 func clear_selected_comments() -> void:
@@ -1655,7 +1679,7 @@ func _toggle_in_selection(node_id: String) -> void:
 		ids.erase(node_id)
 	else:
 		ids.append(node_id)
-	_set_selection(ids)
+	_set_selection(ids, true)
 
 
 # Shift+click: add a node to the selection (no-op if already in).
@@ -1664,7 +1688,37 @@ func _add_to_selection(node_id: String) -> void:
 		return
 	var ids: Array = _selected_ids.duplicate()
 	ids.append(node_id)
-	_set_selection(ids)
+	_set_selection(ids, true)
+
+
+# Ctrl+click on a note toggles it in the selection and Shift+click adds it, as on a node. The selected nodes
+# stay selected, so notes can be gathered with them to move, delete or split together.
+func _add_note_to_selection(idx: int, toggles: bool) -> void:
+	var notes: Array = _selected_comments.duplicate()
+	if notes.has(idx):
+		if not toggles:
+			return
+		notes.erase(idx)
+	else:
+		notes.append(idx)
+	_selected_comments = notes
+	refresh()
+	graph_selection_changed.emit(_selected_ids)
+
+
+# Ctrl+click on a group's header toggles the group in the selection and Shift+click adds it, as on a note.
+# The selected nodes and notes stay selected.
+func _add_frame_to_selection(idx: int, toggles: bool) -> void:
+	var frames: Array = _selected_frames.duplicate()
+	if frames.has(idx):
+		if not toggles:
+			return
+		frames.erase(idx)
+	else:
+		frames.append(idx)
+	_selected_frames = frames
+	refresh()
+	graph_selection_changed.emit(_selected_ids)
 
 
 # Selects one node programmatically (e.g. after a create / wire) — single-node selection.
@@ -2002,6 +2056,28 @@ func _node_markers(item: Dictionary) -> Array:
 						{
 							"glyph": "🔇",
 							"tip": "Silent — routes on arrival. The player never sees this fork.",
+						}
+					)
+				)
+			# A ticked choice connected to nothing has no line to carry its ⏭ (_sequel_choice_mark), so the
+			# fork carries it. With no nodes given, only those choices count.
+			var open_ticked: Array = JourneySequel.choices_needing_sequel(
+				item, item.get("paths", []), {}
+			)
+			if not map_mode and not open_ticked.is_empty():
+				var numbers: Array = open_ticked.map(
+					func(index: int) -> String: return str(index + 1)
+				)
+				(
+					markers
+					. append(
+						{
+							"glyph": "⏭",
+							"tip":
+							(
+								"Choice %s (connected to nothing) is only offered with a sequel installed."
+								% ", ".join(PackedStringArray(numbers))
+							),
 						}
 					)
 				)
@@ -2671,6 +2747,23 @@ func _attach_state_chips(ctrl: Control, marks: Array) -> Control:
 	return flow
 
 
+# The chip on a fork choice's line for ONLY WITH A SEQUEL THAT CONTINUES FROM HERE (SERIES_DESIGN.md 3.9.4),
+# or {}: on the builder's canvas ⏭ on every ticked choice, so the author sees which depend on a sequel; on
+# the player's map 🔒 on one shown locked to this player (JourneySequel.map_without_missing_choices marks it).
+func _sequel_choice_mark(
+	is_fork: bool, fork: Dictionary, edge: Dictionary, nodes: Dictionary
+) -> Dictionary:
+	if not is_fork:
+		return {}
+	if map_mode:
+		if bool(edge.get(JourneySequel.LOCKED_ON_MAP_KEY, false)):
+			return {"tone": "clear", "text": "🔒"}
+		return {}
+	if JourneySequel.choice_needs_sequel(fork.get("data", {}), edge, nodes):
+		return {"tone": "", "text": "⏭"}
+	return {}
+
+
 # A fork choice's chips, stacked on the middle of its line.
 func _attach_line_state_chips(src: Control, tgt: Control, marks: Array) -> void:
 	var points: PackedVector2Array = _edge_route(src, tgt)["points"]
@@ -2820,6 +2913,10 @@ func _on_comment_gui_input(event: InputEvent, idx: int) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			if mb.ctrl_pressed or mb.shift_pressed:
+				_add_note_to_selection(idx, mb.ctrl_pressed)
+				get_viewport().set_input_as_handled()
+				return
 			# Pressing a note that's part of a marquee group keeps the group (drag moves them all); pressing
 			# any other note starts a fresh single-note drag.
 			if not _selected_comments.has(idx):
@@ -2917,6 +3014,7 @@ const FRAME_MIN: Vector2 = Vector2(140, 100)
 func _make_frame(idx: int, group: Dictionary) -> Control:
 	var color: Color = group.get("color", UITheme.PURPLE_BRIGHT)
 	var collapsed: bool = group.get("collapsed", false)
+	var selected: bool = _selected_frames.has(idx)
 	var frame: Control = Control.new()
 	# Collapsed: just the header bar (the body and the nodes inside it are hidden). No custom_minimum_size
 	# so a live resize is free to shrink (FRAME_MIN clamps it).
@@ -2927,13 +3025,13 @@ func _make_frame(idx: int, group: Dictionary) -> Control:
 		var fill: Panel = Panel.new()
 		fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		fill.add_theme_stylebox_override("panel", _frame_stylebox(color))
+		fill.add_theme_stylebox_override("panel", _frame_stylebox(color, selected))
 		frame.add_child(fill)
 
 	var header: PanelContainer = PanelContainer.new()
 	header.anchor_right = 1.0
 	header.offset_bottom = FRAME_HEADER_H
-	header.add_theme_stylebox_override("panel", _frame_header_stylebox(color))
+	header.add_theme_stylebox_override("panel", _frame_header_stylebox(color, selected))
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE if map_mode else Control.MOUSE_FILTER_STOP
 	var hmargin: MarginContainer = MarginContainer.new()
 	hmargin.add_theme_constant_override("margin_left", 6)
@@ -2987,10 +3085,11 @@ func _make_frame(idx: int, group: Dictionary) -> Control:
 	return frame
 
 
-func _frame_stylebox(color: Color) -> StyleBoxFlat:
+# A group picked into the selection gets a bright border, as a selected note does.
+func _frame_stylebox(color: Color, selected: bool = false) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = Color(color.r, color.g, color.b, 0.05)
-	s.border_color = Color(color.r, color.g, color.b, 0.5)
+	s.border_color = UITheme.CYAN if selected else Color(color.r, color.g, color.b, 0.5)
 	s.border_width_left = 2
 	s.border_width_right = 2
 	s.border_width_top = 2
@@ -3002,11 +3101,18 @@ func _frame_stylebox(color: Color) -> StyleBoxFlat:
 	return s
 
 
-func _frame_header_stylebox(color: Color) -> StyleBoxFlat:
+func _frame_header_stylebox(color: Color, selected: bool = false) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = Color(color.r, color.g, color.b, 0.85)
 	s.corner_radius_top_left = 6
 	s.corner_radius_top_right = 6
+	if selected:
+		# The header is all a collapsed group shows, so it carries the selected border too.
+		s.border_color = UITheme.CYAN
+		s.border_width_left = 2
+		s.border_width_right = 2
+		s.border_width_top = 2
+		s.border_width_bottom = 2
 	return s
 
 
@@ -3014,6 +3120,10 @@ func _on_frame_header_gui_input(event: InputEvent, idx: int) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			if mb.ctrl_pressed or mb.shift_pressed:
+				_add_frame_to_selection(idx, mb.ctrl_pressed)
+				get_viewport().set_input_as_handled()
+				return
 			var groups: Array = _graph_model.get("groups", [])
 			if idx < groups.size():
 				_dragging_frame = idx
@@ -3128,6 +3238,7 @@ func _handle_frame_drag(event: InputEvent) -> void:
 			_frame_drag_node_ids = []
 			_frame_drag_comment_indices = []
 			_selected_ids = []
+			_selected_frames = []  # a plain click on a header makes this group the one being edited
 			refresh()
 			frame_clicked.emit(idx)
 			get_viewport().set_input_as_handled()
@@ -3174,6 +3285,8 @@ func _handle_frame_resize(event: InputEvent) -> void:
 # smoothly. Stands down while a text field is focused (so typing a node name doesn't pan) and
 # while a modifier is held (so Ctrl+S / Ctrl+D and friends don't also scroll).
 func _process(delta: float) -> void:
+	if _marquee_active:
+		_scroll_with_the_marquee(delta)
 	if not keyboard_pan_enabled or not is_visible_in_tree():
 		return
 	if _text_focused():
@@ -3196,6 +3309,40 @@ func _process(delta: float) -> void:
 	if dir != Vector2.ZERO:
 		_pan_offset += dir.normalized() * KEY_PAN_SPEED * delta
 		_apply_transform()
+
+
+# While a marquee is dragged, follows the cursor every frame (it may be held still at an edge, sending no
+# motion) and scrolls the view when the cursor is near or past an edge, so the box can reach nodes off screen.
+# A press that hasn't become a drag yet doesn't scroll: it may still be a click that clears the selection.
+func _scroll_with_the_marquee(delta: float) -> void:
+	_marquee_end = get_local_mouse_position()
+	queue_redraw()
+	if _marquee_rect().size.length() < MARQUEE_DRAG_THRESHOLD:
+		return
+	var push: Vector2 = Vector2(
+		_edge_push(_marquee_end.x, size.x), _edge_push(_marquee_end.y, size.y)
+	)
+	if push != Vector2.ZERO:
+		# The cursor near the left edge wants to see what's left of the view: the canvas moves right.
+		_pan_offset -= push * MARQUEE_EDGE_SCROLL_SPEED * delta
+		_apply_transform()
+
+
+# How hard a cursor at `at` (one axis, screen px) pushes against the edges of a view `length` long: -1..-2
+# toward the start edge, 1..2 toward the end one, 0 away from both.
+func _edge_push(at: float, length: float) -> float:
+	if at < MARQUEE_EDGE_ZONE:
+		return -minf((MARQUEE_EDGE_ZONE - at) / MARQUEE_EDGE_ZONE, 2.0)
+	if at > length - MARQUEE_EDGE_ZONE:
+		return minf((at - (length - MARQUEE_EDGE_ZONE)) / MARQUEE_EDGE_ZONE, 2.0)
+	return 0.0
+
+
+# The marquee box on screen: from the canvas point it started at, wherever the view has scrolled it, to the
+# cursor.
+func _marquee_rect() -> Rect2:
+	var start_on_screen: Vector2 = _pan_offset + _marquee_start_on_canvas * _zoom
+	return Rect2(start_on_screen, Vector2.ZERO).expand(_marquee_end)
 
 
 # True when a text-entry control has focus — pan/keys must yield to typing. A dialog is its own
@@ -3238,6 +3385,10 @@ func _gui_input(event: InputEvent) -> void:
 				_panning = true
 				_last_mouse = mb.position
 				accept_event()
+			elif not mb.pressed and _marquee_active:
+				# Before the pan release below: a middle-drag pan may still be held while the marquee ends.
+				_finish_marquee()
+				accept_event()
 			elif not mb.pressed and _panning:
 				_panning = false  # end a left-drag pan on release (space may already be released)
 				accept_event()
@@ -3246,11 +3397,8 @@ func _gui_input(event: InputEvent) -> void:
 				# with no real drag collapses to "clear selection".
 				_marquee_active = true
 				_marquee_additive = mb.ctrl_pressed or mb.shift_pressed
-				_marquee_start = mb.position
+				_marquee_start_on_canvas = (mb.position - _pan_offset) / _zoom
 				_marquee_end = mb.position
-				accept_event()
-			elif _marquee_active:
-				_finish_marquee()
 				accept_event()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
@@ -3259,6 +3407,9 @@ func _gui_input(event: InputEvent) -> void:
 			_last_mouse = mm.position
 			_pan_offset += delta
 			_apply_transform()
+			if _marquee_active:
+				_marquee_end = mm.position  # a middle-drag pan during a marquee: the box follows
+				queue_redraw()
 		elif _marquee_active:
 			_marquee_end = mm.position
 			queue_redraw()
@@ -3268,7 +3419,7 @@ func _gui_input(event: InputEvent) -> void:
 # Draws the marquee box (screen space, over the graph).
 func _draw() -> void:
 	if _marquee_active:
-		var rect: Rect2 = Rect2(_marquee_start, Vector2.ZERO).expand(_marquee_end)
+		var rect: Rect2 = _marquee_rect()
 		var accent: Color = UITheme.PURPLE_BRIGHT
 		draw_rect(rect, Color(accent.r, accent.g, accent.b, 0.12), true)
 		draw_rect(rect, accent, false, 1.5)
@@ -3303,14 +3454,15 @@ func _draw() -> void:
 # Finalizes a marquee: selects every node whose on-screen rect intersects the box (additive when
 # Ctrl/Shift was held at start). A drag too small to count is a click on empty canvas → clear.
 func _finish_marquee() -> void:
+	var rect: Rect2 = _marquee_rect()  # while still active: the view may have scrolled since the press
 	_marquee_active = false
-	var rect: Rect2 = Rect2(_marquee_start, Vector2.ZERO).expand(_marquee_end)
 	queue_redraw()
 	if rect.size.length() < MARQUEE_DRAG_THRESHOLD:
 		if not _marquee_additive:
 			_set_selection([])
 		return
 	var prev_cmts: Array = _selected_comments.duplicate()  # _set_selection clears it; keep for additive
+	var prev_frames: Array = _selected_frames.duplicate()
 	var ids: Array = _selected_ids.duplicate() if _marquee_additive else []
 	for id: String in _node_ctrls:
 		var c: Control = _node_ctrls[id]
@@ -3325,9 +3477,18 @@ func _finish_marquee() -> void:
 		var crect: Rect2 = Rect2(_canvas.position + cc.position * _zoom, cc.size * _zoom)
 		if rect.intersects(crect) and not cmts.has(ci):
 			cmts.append(ci)
-	if not cmts.is_empty():
+	# A group joins when the box holds its whole frame (just the bar, while collapsed): a box only passing
+	# over a big frame, to reach nodes inside it, leaves the group out.
+	var frames: Array = prev_frames if _marquee_additive else []
+	for fi: int in _frame_ctrls.size():
+		var fc: Control = _frame_ctrls[fi]
+		var frect: Rect2 = Rect2(_canvas.position + fc.position * _zoom, fc.size * _zoom)
+		if rect.encloses(frect) and not frames.has(fi):
+			frames.append(fi)
+	if not cmts.is_empty() or not frames.is_empty():
 		_selected_comments = cmts
-		refresh()  # re-render to draw the note highlights
+		_selected_frames = frames
+		refresh()  # re-render to draw the note and group highlights
 
 
 func _zoom_at(focus: Vector2, new_zoom: float) -> void:

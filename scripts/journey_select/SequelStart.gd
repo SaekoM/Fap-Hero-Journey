@@ -7,6 +7,10 @@ extends RefCounted
 ## JourneySequel holds the rules and stays free of files and autoloads; this is the part that reads the
 ## journeys folder, the player's finished run, and starts the run. See RENDITIONS_DESIGN.md section 4.2.
 
+# GameState meta holding the run's choices_missing_their_sequel, set by GameLoop as the run starts, for the
+# end screen's map of the route.
+const CHOICES_MISSING_META: String = "_choices_missing_their_sequel"
+
 
 # The journeys installed in `journeys_dir` that continue the journey `earlier_id`, by title. Each is
 # {folder, folder_name, title, min_version, sequel_link, straight_on}: what the catalogue's own entry has
@@ -74,6 +78,30 @@ static func sequel_that_goes_straight_on(
 			)
 	)
 	return asking[0] if asking.size() == 1 else {}
+
+
+# The links of the installed sequels of the journey `earlier_id` that this version of the app can play
+# (installed_sequels_of, UpdateService.app_meets): the sequels a fork choice ticked ONLY WITH A SEQUEL THAT
+# CONTINUES FROM HERE asks about (SERIES_DESIGN.md section 3.9). [] for a journey with no id.
+static func playable_sequel_links(earlier_id: String, journeys_dir: String) -> Array:
+	var links: Array = []
+	for sequel: Dictionary in installed_sequels_of(earlier_id, journeys_dir):
+		if UpdateService.app_meets(str(sequel.get("min_version", ""))):
+			links.append(sequel.get("sequel_link", {}))
+	return links
+
+
+# The ticked fork choices of `journey` (as played: GameState.Journey) that no installed sequel continues
+# from, read from the journeys folder: {fork id: [choice index, ...]} (JourneySequel
+# .choices_missing_their_sequel). A journey with no id (a randomized run) has no sequels, so every ticked
+# choice is missing. Asked once as a run starts or resumes, a builder test play included (GameLoop._ready).
+static func choices_missing_their_sequel(journey: Dictionary, journeys_dir: String) -> Dictionary:
+	# Most journeys tick no choice: those don't read the folder at all.
+	if JourneySequel.choices_missing_their_sequel(journey, []).is_empty():
+		return {}
+	return JourneySequel.choices_missing_their_sequel(
+		journey, playable_sequel_links(str(journey.get("journey_id", "")), journeys_dir)
+	)
 
 
 # The entry for the journey whose journey.json is `journey_data`, when it continues the journey

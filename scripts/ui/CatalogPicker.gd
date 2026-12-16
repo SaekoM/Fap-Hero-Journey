@@ -4,12 +4,19 @@ extends RefCounted
 # The builder's "add from a catalog" menu, shared by every editor that builds a bundle of effects — effect
 # rounds, custom items, boss forced modifiers and boss timeline windows — so all four look and behave the
 # same: a search box, the choices in named groups, each with a one-line description, opened under the
-# button that asked for it. Picking one closes the menu and hands its id to `on_pick`.
+# button that asked for it. Picking one closes the menu and hands its id to `on_pick`; Enter in the search box
+# picks the first choice listed. The STARTS FROM pickers in ⏭ CONTINUES FROM use it for endings and nodes.
 #
 # `groups` is [{title: String, entries: [{id: Variant, label: String, desc: String}]}]. An empty group is
 # left out; `empty_text` is what shows when there is nothing to offer at all.
 
 const LIST_SIZE: Vector2 = Vector2(340, 380)
+# Clicking the button that opened the list closes it, as a dropdown does. The press on the button closes the
+# list first (a click outside it), then the button's own click would open it again: the list notes on the
+# button that it was closed by a press there, and the click that follows only takes that note away. A
+# note older than this (a press that never became a click) is ignored.
+const CLOSED_BY_ITS_BUTTON_META: StringName = &"catalog_picker_closed_by_its_button_at"
+const CLOSED_BY_ITS_BUTTON_WINDOW_MS: int = 1500
 
 
 static func open(
@@ -19,6 +26,8 @@ static func open(
 	search_hint: String = "Search…",
 	empty_text: String = "Nothing left to add."
 ) -> void:
+	if _was_just_closed_by(anchor):
+		return
 	var popup: PopupPanel = PopupPanel.new()
 	anchor.get_viewport().add_child(popup)
 	var panel_style: StyleBoxFlat = StyleBoxFlat.new()
@@ -27,7 +36,11 @@ static func open(
 	panel_style.set_border_width_all(2)
 	panel_style.set_content_margin_all(10)
 	popup.add_theme_stylebox_override("panel", panel_style)
-	popup.popup_hide.connect(popup.queue_free)
+	popup.popup_hide.connect(
+		func() -> void:
+			_note_a_close_by(anchor)
+			popup.queue_free()
+	)
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
@@ -51,9 +64,19 @@ static func open(
 	var pick: Callable = func(id: Variant) -> void:
 		popup.hide()
 		on_pick.call(id)
+	# Enter in the search box takes the first choice shown, so a few letters and Enter pick it.
+	var first_shown: Array = []  # [id] of the first choice the list shows, or empty when none
 	var fill: Callable = func(query: String) -> void:
-		_fill(list, groups, query.strip_edges().to_lower(), pick, empty_text)
+		first_shown.clear()
+		first_shown.append_array(
+			_fill(list, groups, query.strip_edges().to_lower(), pick, empty_text)
+		)
 	search.text_changed.connect(fill)
+	search.text_submitted.connect(
+		func(_text: String) -> void:
+			if not first_shown.is_empty():
+				pick.call(first_shown[0])
+	)
 	fill.call("")
 
 	# Under the button, kept on screen: a picker low in a long panel would otherwise open off the bottom.
@@ -68,12 +91,35 @@ static func open(
 	search.grab_focus()
 
 
-# The groups' entries matching `query` (lower-cased; "" = all) by name or description, under their titles.
+# When the list closes because the mouse button went down on the button that opened it, notes so on the
+# button (CLOSED_BY_ITS_BUTTON_META). Esc, a pick, or a click anywhere else leaves no note.
+static func _note_a_close_by(anchor: Control) -> void:
+	if not is_instance_valid(anchor) or not anchor.is_visible_in_tree():
+		return
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return
+	if anchor.get_global_rect().has_point(anchor.get_global_mouse_position()):
+		anchor.set_meta(CLOSED_BY_ITS_BUTTON_META, Time.get_ticks_msec())
+
+
+# True, once, when the list `anchor` opens was closed a moment ago by a press on `anchor` itself: the click
+# that press belongs to is the one closing it, not one asking for it again.
+static func _was_just_closed_by(anchor: Control) -> bool:
+	if not anchor.has_meta(CLOSED_BY_ITS_BUTTON_META):
+		return false
+	var closed_at: int = int(anchor.get_meta(CLOSED_BY_ITS_BUTTON_META))
+	anchor.remove_meta(CLOSED_BY_ITS_BUTTON_META)
+	return Time.get_ticks_msec() - closed_at <= CLOSED_BY_ITS_BUTTON_WINDOW_MS
+
+
+# The groups' entries matching `query` (lower-cased; "" = all) by name or description, under their titles
+# (a group with no title has no heading). Returns [id] of the first entry shown, or [] when none is.
 static func _fill(
 	list: VBoxContainer, groups: Array, query: String, pick: Callable, empty_text: String
-) -> void:
+) -> Array:
 	for child: Node in list.get_children():
 		child.queue_free()
+	var first_shown: Array = []
 	var shown: int = 0
 	var any: bool = false
 	for group: Dictionary in groups:
@@ -87,12 +133,16 @@ static func _fill(
 				matches.append(entry)
 		if matches.is_empty():
 			continue
-		var heading: Label = Label.new()
-		heading.text = str(group.get("title", "")).to_upper()
-		UITheme.style_label(heading, UITheme.PURPLE_TEXT, 10, true)
-		list.add_child(heading)
+		var title: String = str(group.get("title", ""))
+		if title != "":
+			var heading: Label = Label.new()
+			heading.text = title.to_upper()
+			UITheme.style_label(heading, UITheme.PURPLE_TEXT, 10, true)
+			list.add_child(heading)
 		for entry: Dictionary in matches:
 			list.add_child(_make_entry(entry, pick))
+			if first_shown.is_empty():
+				first_shown.append(entry.get("id"))
 			shown += 1
 	if shown == 0:
 		var none: Label = Label.new()
@@ -100,6 +150,7 @@ static func _fill(
 		none.add_theme_color_override("font_color", UITheme.DARK_TEXT)
 		none.add_theme_font_size_override("font_size", 11)
 		list.add_child(none)
+	return first_shown
 
 
 # One choice: its name as the button, its description underneath.

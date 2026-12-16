@@ -16,7 +16,8 @@ extends RefCounted
 #                           #   sequence, played when the player presses "I came" here
 #   }
 #   Edge = { "to": <id>, ...fork-choice config: name/description/image_path/
-#                            weight/threshold/required_item/cost }
+#                            weight/threshold/required_item/cost, and only when set
+#                            needs_sequel/locked_without_sequel/locked_line (JourneySequel) }
 #
 # Non-fork nodes have exactly one out-edge (or zero = an end). Fork nodes have
 # one out-edge per choice, each carrying that choice's resolution config. `to == ""`

@@ -50,6 +50,10 @@ var _cond_counter: String = ""  # conditional "counter" metric: which named coun
 # arms a visible timer on INTERACTIVE forks (the ones that wait for the player). On expiry it picks
 # the author's timeout path (or the conditional default), else a random affordable path. 0 = off.
 var auto_advance_secs: int = 0
+# Set by GameLoop before setup(): the places of this fork's choices that are ticked ONLY WITH A SEQUEL THAT
+# CONTINUES FROM HERE and that no installed sequel continues from (JourneySequel.choices_missing_their_sequel).
+# Each one is hidden, or shown locked with its author's line; never selectable, so the timer never takes it.
+var choices_missing_their_sequel: Array = []
 var _timeout_path: int = -1  # author's on-timeout path for choice/sacrifice forks; -1 = random
 var _time_left: float = 0.0
 var _timer_active: bool = false
@@ -95,8 +99,10 @@ func setup(fork_data: Dictionary) -> void:
 	if _is_list_layout():
 		_build_list_layout()
 	else:
-		for card: Control in _cards:
-			_cards_row.add_child(card)
+		for i: int in _cards.size():
+			_cards_row.add_child(_cards[i])
+			# A hidden choice's card is made, so every card keeps its choice's place, but never shown.
+			(_cards[i] as Control).visible = not _is_hidden_for_sequel(i)
 
 	# Interactive forks (player choice / sacrifice / conditional-player) let the player consult the
 	# journey map before committing. Auto-resolving forks play a reveal on timers instead, so the
@@ -142,6 +148,8 @@ func _apply_fork_layout(fork_data: Dictionary, backdrop: JourneyImage) -> void:
 		elements.append({"key": "description", "label": desc, "optional": true, "run": null})
 
 	for i: int in _paths.size():
+		if _is_hidden_for_sequel(i):
+			continue  # its slot stays empty, as a player without the sequel never knows of it
 		var path_data: Dictionary = _paths[i]
 		var name: String = str(path_data.get("name", "")).strip_edges()
 		var index: int = i
@@ -150,6 +158,8 @@ func _apply_fork_layout(fork_data: Dictionary, backdrop: JourneyImage) -> void:
 		var lock_text: String = (
 			"🔒 " + _conditional_req_text(i, path_data) if _cond_locked(i, path_data) else ""
 		)
+		if _is_locked_for_sequel(i):
+			lock_text = "🔒 " + _sequel_locked_line(i)
 		(
 			elements
 			. append(
@@ -164,7 +174,12 @@ func _apply_fork_layout(fork_data: Dictionary, backdrop: JourneyImage) -> void:
 					# otherwise share its final value, sending each door to the last branch.
 					"run":
 					Callable(self, "_on_path_chosen").bind(index) if _is_selectable(i) else null,
-					"tooltip": _conditional_req_text(i, path_data),
+					"tooltip":
+					(
+						_sequel_locked_line(i)
+						if _is_locked_for_sequel(i)
+						else _conditional_req_text(i, path_data)
+					),
 					"locked_text": lock_text,
 				}
 			)
@@ -315,8 +330,20 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 			)
 		col.add_child(cost_lbl)
 
+	# A choice for players with the sequel, shown locked to one without it: the author's line, under a padlock.
+	var sequel_locked: bool = _is_locked_for_sequel(index)
+	if sequel_locked:
+		var line_lbl: Label = Label.new()
+		line_lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		line_lbl.text = "🔒 " + _sequel_locked_line(index)
+		line_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
+		line_lbl.add_theme_color_override("font_color", _requirement_colour())
+		col.add_child(line_lbl)
+
 	var btn: Button = Button.new()
-	var cond_locked: bool = _cond_locked(index, path_data)
+	var cond_locked: bool = _cond_locked(index, path_data) or sequel_locked
 	if _resolution == "sacrifice" and not sac_affordable:
 		btn.text = "✕ CAN'T AFFORD"
 		btn.disabled = true
@@ -337,7 +364,7 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 
 
 func _is_list_layout() -> bool:
-	return _paths.size() > CARD_LAYOUT_MOST
+	return _paths.size() - _hidden_for_sequel_count() > CARD_LAYOUT_MOST
 
 
 # The rows go in a scrolling column on the left; every card goes in the preview on the right, with only the selected
@@ -365,6 +392,7 @@ func _build_list_layout() -> void:
 		var row: Button = _make_list_row(i, _paths[i])
 		_list_rows.append(row)
 		rows.add_child(row)
+		row.visible = not _is_hidden_for_sequel(i)  # kept in its place, never shown
 		var card: Control = _cards[i]
 		card.visible = false
 		preview.add_child(card)
@@ -463,6 +491,8 @@ func _row_detail_text(index: int, path_data: Dictionary) -> String:
 		var requirement: String = _conditional_req_text(index, path_data)
 		if requirement != "":
 			parts.append(("🔒 " if _cond_locked(index, path_data) else "") + requirement)
+	if _is_locked_for_sequel(index):
+		parts.append("🔒 " + _sequel_locked_line(index))
 	return "   ·   ".join(parts)
 
 
@@ -597,7 +627,7 @@ func _process(delta: float) -> void:
 
 
 # The path taken when the countdown expires — the pure pick in ForkResolver, fed this fork's live
-# affordability mask (sacrifice paths gate on coins/items; every other path is always selectable).
+# affordability mask (sacrifice paths gate on coins/items, a choice missing its sequel is never selectable).
 func _resolve_timeout_index() -> int:
 	var selectable: Array = []
 	for i in _paths.size():
@@ -606,14 +636,52 @@ func _resolve_timeout_index() -> int:
 
 
 # A path the player can take (and the auto-pick may land on): a sacrifice path must be affordable, a
-# player-decided conditional one unlocked; others are always fair game.
+# player-decided conditional one unlocked, a choice only for players with the sequel offered; others are
+# always fair game.
 func _is_selectable(index: int) -> bool:
 	if index < 0 or index >= _paths.size():
 		return false
+	if _is_missing_its_sequel(index):
+		return false  # hidden or locked: as an unaffordable sacrifice choice, the timer never takes it
 	var p: Dictionary = _paths[index]
 	if _resolution == "sacrifice":
 		return _can_afford(int(p.get("cost", 0)), str(p.get("required_item", "")))
 	return not _cond_locked(index, p)
+
+
+# A choice ticked ONLY WITH A SEQUEL THAT CONTINUES FROM HERE that no installed sequel continues from.
+func _is_missing_its_sequel(index: int) -> bool:
+	return index >= 0 and index < _paths.size() and choices_missing_their_sequel.has(index)
+
+
+# Such a choice the player is not shown at all (the author's default).
+func _is_hidden_for_sequel(index: int) -> bool:
+	return (
+		_is_missing_its_sequel(index)
+		and not JourneySequel.locked_without_sequel(_paths[index] as Dictionary)
+	)
+
+
+# Such a choice shown dimmed and unclickable, with a padlock and its author's line.
+func _is_locked_for_sequel(index: int) -> bool:
+	return (
+		_is_missing_its_sequel(index)
+		and JourneySequel.locked_without_sequel(_paths[index] as Dictionary)
+	)
+
+
+func _hidden_for_sequel_count() -> int:
+	var hidden: int = 0
+	for i: int in _paths.size():
+		if _is_hidden_for_sequel(i):
+			hidden += 1
+	return hidden
+
+
+# What a locked choice says: its author's line, or the default one in the player's language.
+func _sequel_locked_line(index: int) -> String:
+	var line: String = JourneySequel.locked_line(_paths[index] as Dictionary)
+	return line if line != "" else tr(JourneySequel.LOCKED_LINE_DEFAULT)
 
 
 # A choice on a player-decided conditional fork whose requirement isn't met yet.

@@ -1331,12 +1331,11 @@ func _add_start_row(
 	title.add_theme_font_size_override("font_size", 11)
 	box.add_child(title)
 	var choice_row: HBoxContainer = HBoxContainer.new()
-	var picker: OptionButton = _row_choice_picker(row_choices, _ending_row_choice(link, ending_id))
-	picker.item_selected.connect(
-		func(index: int) -> void:
-			_set_choice_for_ending(
-				ending_id, ending_title, open_choice, str(picker.get_item_metadata(index))
-			)
+	var picker: Button = _row_choice_picker(
+		row_choices,
+		_ending_row_choice(link, ending_id),
+		func(choice: Variant) -> void:
+			_set_choice_for_ending(ending_id, ending_title, open_choice, str(choice))
 	)
 	choice_row.add_child(picker)
 	var remove_btn: Button = UITheme.make_icon_btn("✕", false, UITheme.ERROR_SOFT)
@@ -1355,9 +1354,9 @@ func _is_an_exception(link: Dictionary, ending: String) -> bool:
 	)
 
 
-# ADD AN ENDING: a dropdown of the earlier journey's endings that are not exceptions yet, in its order.
-# Picking one lists it above with its own dropdown (_add_exception). Set apart from the listed endings by
-# a gap and a heading of its own, so it doesn't read as one more of them.
+# ADD AN ENDING: a searchable list of the earlier journey's endings that are not exceptions yet, in its
+# order. Picking one lists it above with its own picker (_add_exception). Set apart from the listed endings
+# by a gap and a heading of its own, so it doesn't read as one more of them.
 func _add_ending_picker(box: VBoxContainer, link: Dictionary, endings_to_add: Array) -> void:
 	box.add_child(_side_section_separator())
 	box.add_child(
@@ -1366,28 +1365,41 @@ func _add_ending_picker(box: VBoxContainer, link: Dictionary, endings_to_add: Ar
 			"List an ending here to give it its own start, apart from the row below."
 		)
 	)
-	var picker: OptionButton = OptionButton.new()
-	picker.add_item("Pick an ending…")
-	picker.set_item_metadata(0, {})
-	for ending: Dictionary in endings_to_add:
-		picker.add_item(JourneySequel.label_of_ending(ending))
-		picker.set_item_metadata(picker.item_count - 1, ending)
-	picker.selected = 0
+	var entries: Array = []
+	for place: int in endings_to_add.size():
+		entries.append({"id": place, "label": JourneySequel.label_of_ending(endings_to_add[place])})
+	var picker: Button = _searchable_picker(
+		[{"title": "", "entries": entries}],
+		"Pick an ending…",
+		"Search endings…",
+		func(place: Variant) -> void: _add_exception(link, endings_to_add[int(place)])
+	)
 	picker.disabled = endings_to_add.is_empty()
 	picker.tooltip_text = (
 		"Every ending is listed above."
 		if endings_to_add.is_empty()
-		else "Pick an ending that should not do what Every other ending does."
-	)
-	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_option_button(picker)
-	picker.item_selected.connect(
-		func(index: int) -> void:
-			var ending: Dictionary = picker.get_item_metadata(index)
-			if not ending.is_empty():
-				_add_exception(link, ending)
+		else "Pick an ending that should not do what Every other ending does. Type to find one."
 	)
 	box.add_child(picker)
+
+
+# A dropdown-looking button for a long list: it shows `shown_text` and opens the list under it with a search
+# box (CatalogPicker), so an ending or a node among hundreds is found by typing a few letters; Enter takes
+# the first one listed. `groups` are CatalogPicker's; `on_pick` gets the picked entry's id.
+func _searchable_picker(
+	groups: Array, shown_text: String, search_hint: String, on_pick: Callable
+) -> Button:
+	var button: Button = Button.new()
+	button.text = "▾  " + shown_text
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	button.clip_text = true
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_dropdown_button(button)
+	button.pressed.connect(
+		func() -> void: CatalogPicker.open(button, groups, on_pick, search_hint, "Nothing to pick.")
+	)
+	return button
 
 
 # Lists `ending` as an exception, set to the opposite of every other ending, the reason it was added:
@@ -1418,34 +1430,40 @@ func _add_other_endings_row(box: VBoxContainer, link: Dictionary, row_choices: A
 			)
 		)
 	)
-	var picker: OptionButton = _row_choice_picker(row_choices, _other_endings_choice(link))
-	picker.item_selected.connect(
-		func(index: int) -> void:
-			_set_choice_for_other_endings(str(picker.get_item_metadata(index)))
+	var picker: Button = _row_choice_picker(
+		row_choices,
+		_other_endings_choice(link),
+		func(choice: Variant) -> void: _set_choice_for_other_endings(str(choice))
 	)
 	box.add_child(picker)
 
 
-# A dropdown of `row_choices` with `chosen` picked. Each item's metadata is its choice. A node that is no
-# longer one a run can start at gets an item of its own saying so.
-func _row_choice_picker(row_choices: Array, chosen: String) -> OptionButton:
-	var picker: OptionButton = OptionButton.new()
+# A searchable picker of `row_choices` showing `chosen` (✓ in the list); `on_pick` gets the picked choice.
+# START and Doesn't continue come first, then the nodes under a heading. A node that is no longer one a run
+# can start at shows as such until another is picked.
+func _row_choice_picker(row_choices: Array, chosen: String, on_pick: Callable) -> Button:
+	var first_choices: Array = []
+	var node_choices: Array = []
+	var chosen_label: String = ""
 	for choice: Dictionary in row_choices:
-		picker.add_item(str(choice["label"]))
-		picker.set_item_metadata(picker.item_count - 1, str(choice["id"]))
-	var selected: int = -1
-	for index: int in picker.item_count:
-		if str(picker.get_item_metadata(index)) == chosen:
-			selected = index
-	if selected < 0:
+		var id: String = str(choice["id"])
+		var label: String = str(choice["label"])
+		if id == chosen:
+			chosen_label = label
+		var entry: Dictionary = {"id": id, "label": ("✓ " if id == chosen else "") + label}
+		var is_a_node: bool = id != "" and id != SEQUEL_STOP_CHOICE
+		(node_choices if is_a_node else first_choices).append(entry)
+	var picker: Button = _searchable_picker(
+		[{"title": "", "entries": first_choices}, {"title": "Nodes", "entries": node_choices}],
+		chosen_label,
+		"Search nodes…",
+		on_pick
+	)
+	picker.tooltip_text = "Click, then type part of a node's name to find it."
+	if chosen_label == "":
 		# The node was deleted (the run starts at START), or became aftercare (the save refuses it).
-		picker.add_item("⚠ Not a node a run can start at — pick another")
-		picker.set_item_metadata(picker.item_count - 1, chosen)
-		selected = picker.item_count - 1
+		picker.text = "▾  ⚠ Not a node a run can start at — pick another"
 		picker.tooltip_text = "The node this ending started at was deleted, or is now aftercare. Pick another, or START."
-	picker.selected = selected
-	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_option_button(picker)
 	return picker
 
 
@@ -5066,7 +5084,21 @@ func _build_graph_multi_select_panel(ids: Array) -> void:
 	del_btn.pressed.connect(func() -> void: _owner._delete_selected_nodes())
 	side_vbox.add_child(del_btn)
 
-	# Extraction lives on the node right-click menu (see JourneyBuilder._show_node_context_menu).
+	# The selected nodes, and the notes selected with them, become a new journey that continues this one
+	# (also on the node right-click menu, with SELECT EVERYTHING AFTER THIS).
+	side_vbox.add_child(_side_section_separator())
+	var split_btn: Button = UITheme.make_icon_btn(
+		"⏭ SPLIT INTO A SEQUEL (%d)" % ids.size(), false, UITheme.AMBER
+	)
+	split_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split_btn.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Moves the selected nodes into a new journey that continues this one. Shows what it will do first."
+		)
+	)
+	split_btn.pressed.connect(func() -> void: _owner._split_selection())
+	side_vbox.add_child(split_btn)
 
 	side_vbox.add_child(_side_section_separator())
 	side_vbox.add_child(_make_graph_add_buttons())
@@ -6017,8 +6049,101 @@ func _make_graph_choice_block(
 		clear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		clear_btn.pressed.connect(func() -> void: _owner._clear_fork_edge(node_id, ei))
 		body.add_child(clear_btn)
+	_add_choice_sequel_tick(body, node_id, out, ei, func() -> void: reselect.call(ei))
 
 	return panel
+
+
+# ONLY WITH A SEQUEL THAT CONTINUES FROM HERE (SERIES_DESIGN.md section 3.9): the choice is offered only to
+# a player with an installed sequel that continues from the ending it leads to; to anyone else it is hidden,
+# or shown locked with a line. Offered only on a player-choice fork, on a choice that ends the run (connected
+# to nothing, or leading straight to a node with no way on, such as a hand-off card), so the ending it stands
+# for is never a guess. A fork keeps one choice without it: the last unticked choice can't be ticked.
+func _add_choice_sequel_tick(
+	body: VBoxContainer, node_id: String, out: Array, ei: int, rebuild: Callable
+) -> void:
+	var nodes: Dictionary = _owner._graph_model.get("nodes", {})
+	var fork_data: Dictionary = (nodes.get(node_id, {}) as Dictionary).get("data", {})
+	var edge: Dictionary = out[ei]
+	if not JourneySequel.choice_can_need_sequel(fork_data, edge, nodes):
+		return
+	var ticked: bool = JourneySequel.choice_needs_sequel(fork_data, edge, nodes)
+	var others_ticked: int = JourneySequel.choices_needing_sequel(fork_data, out, nodes).size()
+	if ticked:
+		others_ticked -= 1
+	var last_unticked: bool = not ticked and others_ticked >= out.size() - 1
+
+	body.add_child(_side_section_separator())
+	var tick: CheckBox = CheckBox.new()
+	tick.text = "ONLY WITH A SEQUEL THAT CONTINUES FROM HERE"
+	tick.add_theme_font_size_override("font_size", 11)
+	tick.button_pressed = ticked
+	tick.disabled = last_unticked
+	tick.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			(
+				"Every other choice is ticked. A fork keeps one choice for players without the sequel."
+				if last_unticked
+				else "Offered only to players who have a sequel installed that continues from where this choice ends the run. Checked once when a run starts. Nothing names the sequel: its own STARTS FROM rows decide whether it continues from here."
+			)
+		)
+	)
+	tick.toggled.connect(
+		func(on: bool) -> void:
+			_owner._push_undo()
+			if on:
+				edge[JourneySequel.NEEDS_SEQUEL_KEY] = true
+			else:
+				edge.erase(JourneySequel.NEEDS_SEQUEL_KEY)
+			rebuild.call()
+	)
+	body.add_child(tick)
+	if not ticked:
+		return
+
+	body.add_child(_side_field_label("WITHOUT THE SEQUEL"))
+	var shown_as: OptionButton = OptionButton.new()
+	shown_as.add_item("Hidden")
+	shown_as.add_item("Locked, with a line")
+	shown_as.selected = 1 if JourneySequel.locked_without_sequel(edge) else 0
+	shown_as.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shown_as.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Hidden: players without the sequel never see this choice, on the fork or the map. Locked: they see it dimmed with a padlock and your line, which tells them there is more."
+		)
+	)
+	UITheme.style_option_button(shown_as)
+	shown_as.item_selected.connect(
+		func(i: int) -> void:
+			if i == 1:
+				edge[JourneySequel.LOCKED_WITHOUT_SEQUEL_KEY] = true
+			else:
+				edge.erase(JourneySequel.LOCKED_WITHOUT_SEQUEL_KEY)
+			rebuild.call()
+	)
+	body.add_child(shown_as)
+	if JourneySequel.locked_without_sequel(edge):
+		var line_edit: LineEdit = LineEdit.new()
+		line_edit.placeholder_text = JourneySequel.LOCKED_LINE_DEFAULT
+		line_edit.text = JourneySequel.locked_line(edge)
+		UITheme.style_line_edit(line_edit)
+		line_edit.text_changed.connect(
+			func(v: String) -> void: edge[JourneySequel.LOCKED_LINE_KEY] = v
+		)
+		body.add_child(line_edit)
+	# The timer never takes a choice the player can't be given: it takes another one at random instead.
+	if int(fork_data.get("timeout_path", -1)) == ei:
+		var timeout_note: Label = Label.new()
+		timeout_note.text = (
+			"⚠ This is the fork's ON AUTO-ADVANCE TIMEOUT choice. A player without the sequel gets a "
+			+ "random choice when the timer runs out. Pick another timeout choice."
+		)
+		timeout_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		timeout_note.add_theme_color_override("font_color", UITheme.STATUS_WARNING)
+		timeout_note.add_theme_font_size_override("font_size", 10)
+		body.add_child(timeout_note)
 
 
 # Opens choice `index` of the fork being shown and folds the others, in place. Clicking the open one folds it too.
