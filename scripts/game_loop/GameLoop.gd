@@ -894,13 +894,23 @@ func _load_current_item() -> void:
 		"loop_start":
 			# The top marker of a Loop pair — a no-media passthrough. Advance into the body it precedes.
 			GameState.Advance()
-			_load_current_item()
+			_load_the_next_item_or_end()
 		"loop_end":
 			# The bottom marker: bump/evaluate the loop, then replay from the paired Start or take the exit.
 			GameState.ResolveLoop()
-			_load_current_item()
+			_load_the_next_item_or_end()
 		_:
 			_load_current_round()
+
+
+# After a node that moves on by itself (a Loop marker): the next node, or the end screen when its way on is
+# connected to nothing, which ends the run there as a node with no way on does. Without this the empty
+# node read as a round with no data, and the run went to the menu as if abandoned.
+func _load_the_next_item_or_end() -> void:
+	if GameState.IsSequenceDone():
+		_transition_to_end_screen()
+	else:
+		_load_current_item()
 
 
 # Appends the current node to the run's route trail (end-screen route recap).

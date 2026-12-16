@@ -402,6 +402,8 @@
 - **Fixed: a run that ended on a fork's choice connected to nothing went back to the menu** as an abandoned
   run, with no end screen and no finished run for a sequel to continue from. It now ends as any other ending
   does, whether the player picked the choice or a silent fork took it.
+- **Fixed: the same for a Loop End whose exit is connected to nothing.** A run that left the loop there went
+  back to the menu as abandoned; it now ends on the end screen, and a sequel can continue from it.
 - **A pool encounter can be an effect round.** Each encounter has its own EFFECT ROUND group next to its
   BOSS ROUND one, so two videos in one pool can carry different effects, intro cards and modifiers.
 - **Replacement audio.** Under NON-GAMEPLAY MODIFIERS, REPLACE THE VIDEO'S SOUND plays an audio file in
