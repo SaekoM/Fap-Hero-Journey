@@ -4908,14 +4908,14 @@ func _journey_node_ids() -> Dictionary:
 
 
 # The nodes of this journey a continued run can begin at, other than START: the STARTS FROM rows' nodes
-# that still exist (JourneySequel). Empty for a journey that continues nothing.
+# and every other ending's, those that still exist (JourneySequel.continued_start_nodes; an ending it
+# doesn't continue from has no node). Empty for a journey that continues nothing.
 func _sequel_start_nodes() -> Array:
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var journey_start: String = str(_graph_model.get("start", ""))
 	var starts: Array = []
-	for row: Dictionary in JourneySequel.start_rows_of(_journey_sequel_link):
-		var start: String = str(row["start"])
-		if nodes.has(start) and start != journey_start and not starts.has(start):
+	for start: String in JourneySequel.continued_start_nodes(_journey_sequel_link):
+		if nodes.has(start) and start != journey_start:
 			starts.append(start)
 	return starts
 
@@ -5386,13 +5386,14 @@ func _save_and_test_from(item: Dictionary, _arr: Array) -> void:
 
 
 # ▶ TEST AS CONTINUED (CONTINUES FROM): saves, then test-plays this journey as a run continued from the
-# earlier journey's `ending`, from the node STARTS FROM names for it (START when none). Unlike TEST FROM
-# HERE the counters take their starting values, as in a real continued run; the test seeds stand in for
-# what a finished run would carry over.
+# earlier journey's `ending`, from the node STARTS FROM names for it, or every other ending's for an
+# ending with no row and for "" (any other ending); START when none. Unlike TEST FROM HERE the counters
+# take their starting values, as in a real continued run; the test seeds stand in for what a finished run
+# would carry over.
 func _save_and_test_as_continued(ending: String) -> void:
-	var start: String = JourneySequel.start_for_ending(_journey_sequel_link, ending)
-	if not (_graph_model.get("nodes", {}) as Dictionary).has(start):
-		start = ""
+	var start: String = JourneySequel.start_node_for_run(
+		_journey_sequel_link, {"reached_node": ending}, _graph_model.get("nodes", {})
+	)
 	_save_btn.disabled = true
 	_reset_save_state()
 	_pending_test_location = {"node_id": start, "as_a_run": true}
@@ -6299,9 +6300,10 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 			JourneyData.graph_has_minigames(_graph_model),
 			JourneyData.graph_needs_newer_build(_graph_model, _journey_minigames),
 			JourneyData.graph_places_a_game_of(
-				_graph_model, _journey_minigames, MiniGameLibrary.KINDS_FROM_0_9_4
+				_graph_model, _journey_minigames, MiniGameLibrary.KINDS_FROM_1_0_0
 			),
-			JourneySequel.begins_beyond_start(_journey_sequel_link, _graph_model)
+			JourneySequel.begins_beyond_start(_journey_sequel_link, _graph_model),
+			JourneySequel.leaves_out_endings(_journey_sequel_link)
 		)
 	)
 	_journey_id = str(result["JourneyId"])
@@ -6562,6 +6564,10 @@ func _save_round_node_media(
 		)
 		boss_rel = str(gif["rel"]) if gif["handled"] else _pool_small_file(boss_src, abs_dir)
 	saved_data["boss_image"] = boss_rel
+	# The sound played in place of the video's own: pooled as it is, like every other journey audio clip.
+	saved_data["replacement_audio"] = _pool_small_file(
+		str(saved_data.get("replacement_audio", "")), abs_dir
+	)
 
 	# Boss timeline (the authored encounter): its attack funscripts, cast art and audio cues are the
 	# author's own files, so they pool into content/ like every other round asset and the saved
@@ -6619,6 +6625,12 @@ func _save_round_node_media(
 				# its intro image is pooled like a boss round's.
 				"round_type": str(entry_in.get("round_type", "normal")),
 			}
+			# The encounter's own effects (an effect round's settings, or a boss's forced effects).
+			entry_out.merge(JourneyData.pool_entry_effect_config(entry_in), true)
+			if entry_out.has("replacement_audio"):
+				entry_out["replacement_audio"] = _pool_small_file(
+					str(entry_out["replacement_audio"]), abs_dir
+				)
 			if str(entry_out["round_type"]) == "boss":
 				entry_out["boss_modifiers"] = (
 					(entry_in.get("boss_modifiers", []) as Array).duplicate(true)
@@ -8638,6 +8650,22 @@ func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> vo
 					}
 				)
 			)
+
+	# The sound that replaces the video's own.
+	var replacement_audio: String = str(round_data.get("replacement_audio", ""))
+	if replacement_audio != "" and not _save_source_exists(replacement_audio):
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_MISSING_SOURCE,
+					"item": label,
+					"detail": "Replacement audio no longer exists at: %s" % replacement_audio,
+					"hint":
+					"Re-drag the audio file under NON-GAMEPLAY MODIFIERS, or remove it there.",
+				}
+			)
+		)
 
 	# Boss intro image.
 	var boss_image: String = round_data.get("boss_image", "")

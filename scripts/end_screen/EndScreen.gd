@@ -61,7 +61,8 @@ var _gave_in: Dictionary = {}
 # (_add_continue_buttons). Revealed and made clickable with the back button.
 var _continue_btns: Array[Button] = []
 const MOST_CONTINUE_BUTTONS: int = 3
-# The installed journeys that continue the one just finished (SequelStart.installed_sequels_of), read once.
+# The installed journeys that continue the one just finished from the ending it reached (_sequels_to_offer),
+# read once.
 var _sequels: Array = []
 
 # Reveal targets — the final values the count-up animations climb to.
@@ -742,15 +743,24 @@ func _stop_taking_presses() -> void:
 # with what its author chose to carry over from this run (SequelStart).
 
 
-# The installed sequels of the journey just finished that this screen offers, by title. None for a run
-# that ended with "I came" (it is not a finished run, so a sequel would start from an older one) or for a
-# journey with no id (a randomized run); a sequel this version of the app cannot play is left out (its
-# own page says why).
+# The installed sequels of the journey just finished that this screen offers, by title: those that
+# continue from the ending this run reached (SequelStart.sequels_following). None for a run that ended
+# with "I came" (it is not a finished run, so a sequel would start from an older one) or for a journey
+# with no id (a randomized run); a sequel this version of the app cannot play is left out (its own page
+# says why).
 func _sequels_to_offer() -> Array:
 	if not _gave_in.is_empty():
 		return []
 	var finished_id: String = str(GameState.Journey.get("journey_id", ""))
-	return SequelStart.installed_sequels_of(finished_id, SettingsService.get_journeys_dir()).filter(
+	if finished_id == "":
+		return []
+	# This run's record, kept as it finished (GameLoop._capture_completion_carryover); the journey just
+	# played is the earlier journey as installed.
+	var finished_run: Dictionary = JourneySaveService.read_carryover(finished_id)
+	var following: Array = SequelStart.sequels_following(
+		finished_id, SettingsService.get_journeys_dir(), finished_run, GameState.Journey
+	)
+	return following.filter(
 		func(sequel: Dictionary) -> bool:
 			return UpdateService.app_meets(str(sequel.get("min_version", "")))
 	)

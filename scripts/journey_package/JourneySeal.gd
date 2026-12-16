@@ -31,7 +31,7 @@ const SEALED_MARK: String = "Sealed"
 const PASSWORD_KEY: String = "SealPassword"
 
 # The first build that reads a sealed journey.
-const MIN_APP_VERSION: String = "0.9.4"
+const MIN_APP_VERSION: String = "1.0.0"
 
 # Both keys are derived from this. Changing it makes every sealed journey unreadable.
 const APP_SECRET: String = "fhj-sealed-journey-7f3a9c41e2d85b06-do-not-change"

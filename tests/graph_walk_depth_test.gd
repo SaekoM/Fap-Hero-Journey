@@ -412,3 +412,18 @@ static func _old_depth_dfs(
 	for e: Dictionary in JourneyGraph.out_edges(graph, id):
 		_old_depth_dfs(graph, str(e.get("to", "")), d + 1, depth, seen)
 	seen.erase(id)
+
+
+# ── Fork choices that end the run ──
+
+
+func test_a_choice_connected_to_nothing_ends_the_run() -> void:
+	var out: Array = [{"to": "n2"}, {"to": ""}, {}]
+	assert_array(JourneyGraph.choices_that_end_the_run(out)).is_equal([1, 2])
+	assert_array(JourneyGraph.choices_that_end_the_run([{"to": "n2"}])).is_empty()
+
+
+func test_the_ending_choices_are_named_as_the_author_counts_them() -> void:
+	assert_str(JourneyGraph.ending_choices_text([])).is_empty()
+	assert_str(JourneyGraph.ending_choices_text([1])).is_equal("CHOICE 2 ENDS THE RUN")
+	assert_str(JourneyGraph.ending_choices_text([0, 2])).is_equal("CHOICES 1, 3 END THE RUN")

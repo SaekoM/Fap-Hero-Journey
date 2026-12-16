@@ -591,6 +591,61 @@ func test_a_rendition_built_on_a_rendition_is_merged_with_the_whole_chain() -> v
 	assert_str(str(journey["Name"])).is_equal("Part One — Part Two — Part Three")
 
 
+# A rendition built on another may carry copies of the one below's anchors (RENDITION_SERIES_DESIGN.md
+# 5.1): each is applied once, so a choice is not doubled. An anchor of its own is still added.
+func test_an_anchor_a_lower_layer_already_applied_is_not_applied_again() -> void:
+	var first: Dictionary = _sequel_rendition()
+	first["Anchors"] = [
+		{"Anchor": "n_fork", "Edge": {"to": "n_two_start", "name": "Supporter branch"}},
+		{"Anchor": "n_end_a", "Edge": {"to": "n_two_start"}},
+	]
+	var second: Dictionary = {
+		"Type": "rendition",
+		"Name": "Part Three",
+		"JourneyId": "j_third",
+		"ParentId": "j_rend",
+		"Format": 2,
+		"Start": "",
+		"Nodes": [_node("n_three", "round", [], {"name": "Epilogue"})],
+		"Anchors":
+		[
+			# Copies of the first rendition's anchors.
+			{"Anchor": "n_fork", "Edge": {"to": "n_two_start", "name": "Supporter branch"}},
+			{"Anchor": "n_end_a", "Edge": {"to": "n_two_start"}},
+			# The same node and target under another choice name is a choice of its own.
+			{"Anchor": "n_fork", "Edge": {"to": "n_two_start", "name": "Another way"}},
+			{"Anchor": "n_two_end", "Edge": {"to": "n_three"}},
+		],
+	}
+	var merged: Dictionary = RenditionConverter.merged_journey(_base(), [first, second], "j_new")
+	assert_bool(merged["ok"]).is_true()
+	var nodes_by_id: Dictionary = {}
+	for node: Dictionary in merged["journey_data"]["Nodes"]:
+		nodes_by_id[str(node["id"])] = node
+	# The base's two choices, the first rendition's one, and the second's own one: four, not five.
+	var fork_names: Array = []
+	for edge: Dictionary in nodes_by_id["n_fork"]["out"]:
+		fork_names.append(str(edge.get("name", "")))
+	assert_array(fork_names).is_equal(["", "", "Supporter branch", "Another way"])
+	assert_int((nodes_by_id["n_end_a"]["out"] as Array).size()).is_equal(1)
+	assert_str(str(nodes_by_id["n_two_end"]["out"][0]["to"])).is_equal("n_three")
+
+
+func test_what_makes_two_anchors_the_same() -> void:
+	var anchor: Dictionary = {"anchor": "n_fork", "edge": {"to": "n_x", "name": "Go"}}
+	var copy: Dictionary = {"anchor": "n_fork", "edge": {"to": "n_x", "name": "Go", "price": 0}}
+	assert_str(RenditionConverter.anchor_key(copy)).is_equal(RenditionConverter.anchor_key(anchor))
+	for other: Dictionary in [
+		{"anchor": "n_other", "edge": {"to": "n_x", "name": "Go"}},
+		{"anchor": "n_fork", "edge": {"to": "n_y", "name": "Go"}},
+		{"anchor": "n_fork", "edge": {"to": "n_x", "name": "Stay"}},
+		{"anchor": "n_fork", "edge": {"to": "n_x", "name": "Go"}, "slot": 1},
+	]:
+		assert_str(RenditionConverter.anchor_key(other)).is_not_equal(
+			RenditionConverter.anchor_key(anchor)
+		)
+
+
 func test_a_rendition_that_no_longer_fits_the_base_is_refused() -> void:
 	var rendition: Dictionary = _sequel_rendition()
 	rendition["Anchors"] = [{"Anchor": "n_gone", "Edge": {"to": "n_two_start"}}]

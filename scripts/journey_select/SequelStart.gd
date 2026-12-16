@@ -45,12 +45,28 @@ static func installed_links(journeys_dir: String) -> Dictionary:
 	return links
 
 
-# The installed sequel of the journey `finished_id` that its author set to GO STRAIGHT ON and that this
-# version of the app can play: a player who finishes the journey goes straight into it
-# (GameLoop._go_straight_into). {} for none, and also when two or more ask for it: the app does not
-# guess between them, and the end screen offers each with ▶ CONTINUE TO.
-static func sequel_that_goes_straight_on(finished_id: String, journeys_dir: String) -> Dictionary:
-	var asking: Array = installed_sequels_of(finished_id, journeys_dir).filter(
+# The installed sequels of the journey `finished_id` (installed_sequels_of) that continue from the ending
+# `finished_run` reached: the player's finished run of it, as the journey's record keeps it
+# (JourneySequel.follows). `earlier` is the finished journey as installed or as played, for telling which
+# ending a run of another revision reached; {} when it isn't at hand.
+static func sequels_following(
+	finished_id: String, journeys_dir: String, finished_run: Dictionary, earlier: Dictionary = {}
+) -> Array:
+	return installed_sequels_of(finished_id, journeys_dir).filter(
+		func(sequel: Dictionary) -> bool:
+			return JourneySequel.follows(sequel.get("sequel_link", {}), finished_run, earlier)
+	)
+
+
+# The installed sequel of the journey `finished_id` that continues from the ending `finished_run` reached
+# (sequels_following), that its author set to GO STRAIGHT ON, and that this version of the app can play: a
+# player who finishes the journey goes straight into it (GameLoop._go_straight_into). {} for none, and
+# also when two or more ask for it: the app does not guess between them, and the end screen offers each
+# with ▶ CONTINUE TO.
+static func sequel_that_goes_straight_on(
+	finished_id: String, journeys_dir: String, finished_run: Dictionary, earlier: Dictionary = {}
+) -> Dictionary:
+	var asking: Array = sequels_following(finished_id, journeys_dir, finished_run, earlier).filter(
 		func(sequel: Dictionary) -> bool:
 			return (
 				bool(sequel.get("straight_on", false))
@@ -85,11 +101,13 @@ static func sequel_entry(
 # node loads ("_carried_start"): what the sequel's author chose to carry over from the player's last
 # finished run of the earlier journey. A start, not a resume: the score, items and effects begin clean
 # before the carried ones are added, and a run saved in the sequel is replaced. With no finished run to
-# continue from, it is an ordinary fresh start. The finished run is not used up.
+# continue from, it is an ordinary fresh start, and so it is when the finished run ended where the sequel
+# doesn't continue (JourneySequel.run_to_continue_from): every caller asks first, and this is the gate a
+# caller that forgets still meets. The finished run is not used up.
 #
 # The run begins at the node the sequel's STARTS FROM names for the ending the finished run reached, or
-# at START (JourneySequel.start_node_for). The walker is moved before GameLoop applies the carried start,
-# since moving it clears the run's flags and counters.
+# at START (JourneySequel.start_node_for_run). The walker is moved before GameLoop applies the carried
+# start, since moving it clears the run's flags and counters.
 #
 # `earlier` is the earlier journey as it is installed (JourneyScanner.parse_graph; on its own end screen,
 # the journey in play), for telling which ending a finished run of another revision reached
@@ -106,7 +124,9 @@ static func start_continued(sequel: Dictionary, earlier: Dictionary = {}) -> boo
 	var link: Dictionary = sequel.get("sequel_link", {})
 	var finished_run: Dictionary = {}
 	if JourneySequel.has_link(link):
-		finished_run = JourneySaveService.read_carryover(str(link["id"]))
+		finished_run = JourneySequel.run_to_continue_from(
+			link, JourneySaveService.read_carryover(str(link["id"])), earlier
+		)
 	JourneySaveService.delete_save(folder_name)
 	if not finished_run.is_empty():
 		GameState.set_meta(
@@ -118,6 +138,8 @@ static func start_continued(sequel: Dictionary, earlier: Dictionary = {}) -> boo
 			RunParts.GAME_LOOP_META, RunParts.as_parts(finished_run.get(RunParts.CARRYOVER_KEY))
 		)
 	GameState.StartJourney(play_journey)
+	if finished_run.is_empty():
+		return true  # a fresh run, at START
 	var start_node: String = JourneySequel.start_node_for_run(
 		link, finished_run, play_journey.get("nodes", {}), earlier
 	)

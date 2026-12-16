@@ -89,6 +89,8 @@ const DESTRUCTIVE_GAP: int = 40
 var _resume_btn: Button = null
 # "▶ CONTINUE FROM …": shown on a sequel's page when the player has finished the journey it continues.
 var _continue_btn: Button = null
+# In its place, under PLAY, when that finished run ended where the sequel doesn't continue; else null.
+var _does_not_continue_note: Label = null
 # "Continues: … (not installed)" under the description (_refresh_earlier_part_note); null when the
 # journey continues nothing, or its earlier journey is installed (then both are parts of one series).
 var _earlier_part_note: Label = null
@@ -2945,7 +2947,7 @@ func _refresh_series_tabs(selected: int) -> void:
 		_part_tabs.visible = false
 		_part_tabs.set_parts([], 0)
 		return
-	var finished_ids: Dictionary = {}
+	var finished_runs: Dictionary = {}
 	var title_of_id: Dictionary = {}
 	for part: Dictionary in parts:
 		var id: String = str(part.get("journey_id", ""))
@@ -2953,15 +2955,17 @@ func _refresh_series_tabs(selected: int) -> void:
 			continue  # nothing continues a journey with no id, and it keeps no finished run
 		title_of_id[id] = str(part.get("title", ""))
 		# Read, not only found: the check ▶ CONTINUE FROM makes, so the mark never promises what the
-		# button then doesn't offer (a record this version can't read).
-		if not JourneySaveService.read_carryover(id).is_empty():
-			finished_ids[id] = true
+		# button then doesn't offer (a record this version can't read, or an ending not continued from).
+		var finished_run: Dictionary = JourneySaveService.read_carryover(id)
+		if not finished_run.is_empty():
+			finished_runs[id] = finished_run
 	# The first part may continue a journey that isn't installed any more, whose finished run is kept.
 	var missing_earlier: String = str((_root_link_of(parts)).get("id", ""))
 	if missing_earlier != "" and not title_of_id.has(missing_earlier):
-		if not JourneySaveService.read_carryover(missing_earlier).is_empty():
-			finished_ids[missing_earlier] = true
-	var marks: Array = JourneySeries.part_marks(parts, finished_ids)
+		var missing_run: Dictionary = JourneySaveService.read_carryover(missing_earlier)
+		if not missing_run.is_empty():
+			finished_runs[missing_earlier] = missing_run
+	var marks: Array = JourneySeries.part_marks(parts, finished_runs)
 	var depths: Array = _current_series["depths"]
 	var tabs: Array = []
 	for index: int in parts.size():
@@ -4084,19 +4088,28 @@ func _finished_run_to_continue_from() -> Dictionary:
 	return JourneySaveService.read_carryover(str(link["id"]))
 
 
-# Adds or removes "▶ CONTINUE FROM <earlier journey>" beside PLAY, to match the journey shown.
+# Adds or removes "▶ CONTINUE FROM <earlier journey>" beside PLAY, to match the journey shown. Not when the
+# player's last finished run of the earlier journey ended where this one doesn't continue
+# (JourneySequel.follows): a line under PLAY says so instead.
 func _refresh_continue_button() -> void:
 	if _continue_btn != null:
 		_continue_btn.queue_free()
 		_continue_btn = null
-	if _finished_run_to_continue_from().is_empty():
+	if _does_not_continue_note != null:
+		_does_not_continue_note.queue_free()
+		_does_not_continue_note = null
+	var finished_run: Dictionary = _finished_run_to_continue_from()
+	if finished_run.is_empty():
 		return
 	var link: Dictionary = _current_journey.get("sequel_link", {})
+	# The catalogue's entry for the earlier journey is the journey as installed, nodes and all.
 	var earlier: Dictionary = JourneySequel.earlier_part(link, _journeys)
+	var earlier_title: String = str(earlier.get("title", link.get("name", "")))
+	if not JourneySequel.follows(link, finished_run, earlier):
+		_add_does_not_continue_note(earlier_title)
+		return
 	_continue_btn = Button.new()
-	_continue_btn.text = (
-		tr("▶  CONTINUE FROM %s") % str(earlier.get("title", link.get("name", ""))).to_upper()
-	)
+	_continue_btn.text = tr("▶  CONTINUE FROM %s") % earlier_title.to_upper()
 	_continue_btn.tooltip_text = "Start this journey with what you finished the earlier one with. Your run is marked CONTINUED on the scoreboard."
 	_style_page_button(_continue_btn, UITheme.CYAN, _page_look.accent)
 	_continue_btn.pressed.connect(_on_continue_pressed)
@@ -4104,6 +4117,21 @@ func _refresh_continue_button() -> void:
 	action_row.add_child(_continue_btn)
 	action_row.move_child(_continue_btn, _play_btn.get_index())
 	UISound.mute_button(_continue_btn)
+
+
+# The line under PLAY on a sequel's page when the player's last finished run of the earlier journey,
+# `earlier_title`, ended where this journey doesn't continue, in place of ▶ CONTINUE FROM.
+func _add_does_not_continue_note(earlier_title: String) -> void:
+	_does_not_continue_note = Label.new()
+	_does_not_continue_note.text = (
+		tr("Your last run of %s ended where this part doesn't continue.") % earlier_title
+	)
+	_does_not_continue_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_label(_does_not_continue_note, UITheme.WHITE_SOFT, 12, false)
+	StylePanel.reletter(_does_not_continue_note, _page_look.text, _page_look)
+	var action_row: HBoxContainer = _play_btn.get_parent()
+	_details_col.add_child(_does_not_continue_note)
+	_details_col.move_child(_does_not_continue_note, action_row.get_index() + 1)
 
 
 # Starts the open sequel at its START with what its author chose to carry over from the player's last

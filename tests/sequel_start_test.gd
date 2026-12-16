@@ -119,21 +119,88 @@ func test_the_sequel_a_finished_run_goes_straight_into() -> void:
 	too_new["MinVersion"] = "999.0.0"
 	(too_new["ContinuesFrom"] as Dictionary)["GoStraightOn"] = true
 	_write_journey("too_new", too_new)
-	assert_dict(SequelStart.sequel_that_goes_straight_on(EARLIER_ID, STRAIGHT_ON_DIR)).is_empty()
+	var finished_run: Dictionary = {"reached_node": "end_a"}
+	(
+		assert_dict(
+			SequelStart.sequel_that_goes_straight_on(EARLIER_ID, STRAIGHT_ON_DIR, finished_run)
+		)
+		. is_empty()
+	)
 
 	var straight_on: Dictionary = _sequel_of(EARLIER_ID)
 	straight_on["Name"] = "C goes straight on"
 	(straight_on["ContinuesFrom"] as Dictionary)["GoStraightOn"] = true
 	_write_journey("straight_on", straight_on)
-	var chosen: Dictionary = SequelStart.sequel_that_goes_straight_on(EARLIER_ID, STRAIGHT_ON_DIR)
+	var chosen: Dictionary = SequelStart.sequel_that_goes_straight_on(
+		EARLIER_ID, STRAIGHT_ON_DIR, finished_run
+	)
 	assert_str(str(chosen.get("folder_name", ""))).is_equal("straight_on")
-	assert_dict(SequelStart.sequel_that_goes_straight_on("j_other", STRAIGHT_ON_DIR)).is_empty()
+	(
+		assert_dict(
+			SequelStart.sequel_that_goes_straight_on("j_other", STRAIGHT_ON_DIR, finished_run)
+		)
+		. is_empty()
+	)
 
 	var also_straight_on: Dictionary = _sequel_of(EARLIER_ID)
 	also_straight_on["Name"] = "D goes straight on too"
 	(also_straight_on["ContinuesFrom"] as Dictionary)["GoStraightOn"] = true
 	_write_journey("also_straight_on", also_straight_on)
-	assert_dict(SequelStart.sequel_that_goes_straight_on(EARLIER_ID, STRAIGHT_ON_DIR)).is_empty()
+	(
+		assert_dict(
+			SequelStart.sequel_that_goes_straight_on(EARLIER_ID, STRAIGHT_ON_DIR, finished_run)
+		)
+		. is_empty()
+	)
+	_remove_journeys()
+
+
+# SERIES_DESIGN.md 3.8.4: only the sequels that continue from the ending reached count. Two ask to go
+# straight on; the ending each one doesn't continue from leaves the other as the one to go into, and an
+# ending both continue from is two followers, so neither.
+func test_going_straight_on_counts_only_the_sequels_that_follow_the_ending() -> void:
+	_remove_journeys()
+	var after_the_good_end: Dictionary = _sequel_of(EARLIER_ID)
+	after_the_good_end["Name"] = "A follows the good end"
+	(after_the_good_end["ContinuesFrom"] as Dictionary)["GoStraightOn"] = true
+	(after_the_good_end["ContinuesFrom"] as Dictionary)["DoesNotFollow"] = [
+		{"Ending": "end_bad", "EndingTitle": "Bad"}
+	]
+	_write_journey("after_the_good_end", after_the_good_end)
+	var after_the_bad_end: Dictionary = _sequel_of(EARLIER_ID)
+	after_the_bad_end["Name"] = "B follows the bad end"
+	(after_the_bad_end["ContinuesFrom"] as Dictionary)["GoStraightOn"] = true
+	(after_the_bad_end["ContinuesFrom"] as Dictionary)["DoesNotFollow"] = [
+		{"Ending": "end_good", "EndingTitle": "Good"}
+	]
+	_write_journey("after_the_bad_end", after_the_bad_end)
+
+	var after_good: Dictionary = SequelStart.sequel_that_goes_straight_on(
+		EARLIER_ID, STRAIGHT_ON_DIR, {"reached_node": "end_good"}
+	)
+	assert_str(str(after_good.get("folder_name", ""))).is_equal("after_the_good_end")
+	var after_bad: Dictionary = SequelStart.sequel_that_goes_straight_on(
+		EARLIER_ID, STRAIGHT_ON_DIR, {"reached_node": "end_bad"}
+	)
+	assert_str(str(after_bad.get("folder_name", ""))).is_equal("after_the_bad_end")
+	# The end screen offers the same: only the followers.
+	var offered: Array = SequelStart.sequels_following(
+		EARLIER_ID, STRAIGHT_ON_DIR, {"reached_node": "end_good"}
+	)
+	assert_int(offered.size()).is_equal(1)
+	# An ending neither leaves out: both follow it, and the app does not guess between them.
+	(
+		assert_dict(
+			SequelStart.sequel_that_goes_straight_on(
+				EARLIER_ID, STRAIGHT_ON_DIR, {"reached_node": "end_other"}
+			)
+		)
+		. is_empty()
+	)
+	var both_follow: Array = SequelStart.sequels_following(
+		EARLIER_ID, STRAIGHT_ON_DIR, {"reached_node": "end_other"}
+	)
+	assert_int(both_follow.size()).is_equal(2)
 	_remove_journeys()
 
 

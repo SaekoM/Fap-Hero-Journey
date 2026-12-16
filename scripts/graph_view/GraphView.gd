@@ -1791,9 +1791,15 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 	var effect_look: Dictionary = (
 		_effect_look(item) if round_type in ["effect", "cursed", "blessed"] else {}
 	)
-	# Terminal nodes use AMBER; boss / effect rounds get their own accent; else the type colour.
+	# A fork whose other choices lead on can still end the run on one left unconnected. The builder shows it as
+	# it shows any ending, so it is not left that way by accident; the player's map keeps it to itself.
+	var ending_choices: Array = []
+	if item_type == "fork" and not map_mode and not is_terminal:
+		ending_choices = JourneyGraph.choices_that_end_the_run(item.get("paths", []))
+	var ends_the_run: bool = is_terminal or not ending_choices.is_empty()
+	# Nodes that end the run use AMBER; boss / effect rounds get their own accent; else the type colour.
 	var accent: Color
-	if is_terminal:
+	if ends_the_run:
 		accent = UITheme.AMBER
 	elif round_type == "boss":
 		accent = UITheme.DANGER
@@ -1812,6 +1818,12 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 	var secondary: String = _type_sublabel(item)
 	if is_terminal:
 		secondary = secondary + ("  ·  " if secondary != "" else "") + "END OF RUN"
+	elif not ending_choices.is_empty():
+		secondary = (
+			secondary
+			+ ("  ·  " if secondary != "" else "")
+			+ JourneyGraph.ending_choices_text(ending_choices)
+		)
 
 	var panel: PanelContainer = PanelContainer.new()
 	panel.size = Vector2(NODE_WIDTH, NODE_HEIGHT)
@@ -1826,7 +1838,7 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 
 	# Selected nodes get a heavier border via _node_stylebox.
 	var is_selected: bool = _current_layout_node_id in _selected_ids
-	panel.add_theme_stylebox_override("panel", _node_stylebox(accent, is_selected, is_terminal))
+	panel.add_theme_stylebox_override("panel", _node_stylebox(accent, is_selected, ends_the_run))
 
 	# Stash the display item so content_bounds / fit-to-view can identify node panels.
 	panel.set_meta("graph_item", item)

@@ -218,6 +218,32 @@ static func is_fork(graph: Dictionary, id: String) -> bool:
 	return (node(graph, id) as Dictionary).get("type", "") == FORK_TYPE
 
 
+# Whether `edge` is connected to nothing: a run that takes it ends there.
+static func edge_leads_nowhere(edge: Variant) -> bool:
+	return not (edge is Dictionary) or str((edge as Dictionary).get("to", "")) == ""
+
+
+# Which of a fork's choices end the run, as their places in `out` (its out-edges): the ones connected to
+# nothing. A fork with such a choice is an ending that is easy to leave by accident, since its other choices
+# lead on and nothing else about it says a run can stop there.
+static func choices_that_end_the_run(out: Array) -> Array:
+	var ending: Array = []
+	for index: int in out.size():
+		if edge_leads_nowhere(out[index]):
+			ending.append(index)
+	return ending
+
+
+# The words for those choices, counted from 1 as the author sees them: "CHOICE 2 ENDS THE RUN".
+static func ending_choices_text(ending: Array) -> String:
+	if ending.is_empty():
+		return ""
+	var numbers: Array = ending.map(func(index: int) -> String: return str(index + 1))
+	if numbers.size() == 1:
+		return "CHOICE %s ENDS THE RUN" % numbers[0]
+	return "CHOICES %s END THE RUN" % ", ".join(numbers)
+
+
 # A node ends the journey when it has no outgoing edges (or it's the "" sentinel).
 static func is_end(graph: Dictionary, id: String) -> bool:
 	return id == "" or out_edges(graph, id).is_empty()
@@ -781,6 +807,7 @@ static func _resolve_round_paths(d: Dictionary, base: String) -> void:
 	d["funscript_path"] = _abs(str(d.get("funscript_path", "")), base)
 	d["video_path"] = _abs(str(d.get("video_path", "")), base)
 	d["boss_image"] = _abs(str(d.get("boss_image", "")), base)
+	d["replacement_audio"] = _abs(str(d.get("replacement_audio", "")), base)
 	_resolve_channels(d.get("axis_scripts", {}), base)
 	_resolve_channels(d.get("vib_scripts", {}), base)
 	# Boss timeline: its attack scripts / cast images / audio clips are pooled rels like every other
@@ -796,6 +823,8 @@ static func _resolve_round_paths(d: Dictionary, base: String) -> void:
 		entry["funscript_path"] = _abs(str(entry.get("funscript_path", "")), base)
 		entry["video_path"] = _abs(str(entry.get("video_path", "")), base)
 		entry["boss_image"] = _abs(str(entry.get("boss_image", "")), base)
+		if entry.has("replacement_audio"):
+			entry["replacement_audio"] = _abs(str(entry["replacement_audio"]), base)
 		_resolve_channels(entry.get("axis_scripts", {}), base)
 		_resolve_channels(entry.get("vib_scripts", {}), base)
 		# A boss entry's own encounter, healed and re-pointed at the pooled media the same way the

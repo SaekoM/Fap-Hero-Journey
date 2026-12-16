@@ -846,22 +846,40 @@ static func _most_rounds_in_a_run(graph: Dictionary, continued_starts: Array) ->
 	return most
 
 
-# A sequel's places to begin other than START, from its STARTS FROM rows (JourneySequel): one entry for
-# each node that is still in the graph, in the rows' order, with the titles of the earlier journey's
-# endings that lead to it: [{start: <node id>, endings: [<ending title>, ...]}].
+# A sequel's places to begin other than START, from its STARTS FROM rows and its every other ending
+# (JourneySequel): one entry for each node that is still in the graph, in the rows' order, with the titles
+# of the earlier journey's endings that lead to it ("Any other ending" for every other ending):
+# [{start: <node id>, endings: [<ending title>, ...]}]. An ending it doesn't continue from leads nowhere.
 static func _continued_starts(link: Dictionary, graph: Dictionary) -> Array:
-	var nodes: Dictionary = graph.get("nodes", {})
 	var starts: Array = []
 	var entry_of: Dictionary = {}
 	for row: Dictionary in JourneySequel.start_rows_of(link):
-		var start: String = str(row.get("start", ""))
-		if not nodes.has(start) or start == str(graph.get("start", "")):
-			continue
-		if not entry_of.has(start):
-			entry_of[start] = {"start": start, "endings": []}
-			starts.append(entry_of[start])
-		((entry_of[start] as Dictionary)["endings"] as Array).append(JourneySequel.row_label(row))
+		_add_continued_start(
+			starts, entry_of, graph, str(row.get("start", "")), JourneySequel.row_label(row)
+		)
+	_add_continued_start(
+		starts,
+		entry_of,
+		graph,
+		str(JourneySequel.other_endings_of(link)["start"]),
+		TranslationServer.translate("Any other ending")
+	)
 	return starts
+
+
+# Adds `ending_title` under the node `start` among `starts` (indexed by node in `entry_of`), a new entry
+# for a node not yet listed; nothing for START or a node no longer in `graph`.
+static func _add_continued_start(
+	starts: Array, entry_of: Dictionary, graph: Dictionary, start: String, ending_title: String
+) -> void:
+	if not (graph.get("nodes", {}) as Dictionary).has(start):
+		return
+	if start == str(graph.get("start", "")):
+		return
+	if not entry_of.has(start):
+		entry_of[start] = {"start": start, "endings": []}
+		starts.append(entry_of[start])
+	((entry_of[start] as Dictionary)["endings"] as Array).append(ending_title)
 
 
 # Builds one level's {rounds, shops, storyboards, forks} by walking the linear chain from `start_id`

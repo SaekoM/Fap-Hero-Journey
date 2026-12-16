@@ -207,7 +207,7 @@ func test_a_tier_between_nothing_and_solved_can_never_be_reached() -> void:
 func test_placing_a_slide_puzzle_needs_the_build_that_plays_it() -> void:
 	var library: Array = [{"id": "puzzle", "kind": SlidePuzzleGame.KIND}]
 	var graph: Dictionary = {"nodes": {"a": {"type": "minigame", "data": {"game": "puzzle"}}}}
-	var newest: Array = MiniGameLibrary.KINDS_FROM_0_9_4
+	var newest: Array = MiniGameLibrary.KINDS_FROM_1_0_0
 	assert_bool(JourneyData.graph_places_a_game_of(graph, library, newest)).is_true()
 
 

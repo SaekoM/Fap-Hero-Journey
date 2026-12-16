@@ -52,6 +52,7 @@ const WORDS_OF_DATA: Dictionary = {
 	"show_encounter": "pool",
 	"sensory": "sensory",
 	"sensory_in_pool": "sensory",
+	"replacement_audio": "sensory",
 	"sensory_intensity": "sensory",
 	"sensory_rate": "sensory",
 	"card_accent": "card",

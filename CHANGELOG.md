@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.9.4
+## v1.0.0
 
 ### ◆ Mini-games
 
@@ -76,7 +76,7 @@
   how often a player who only guesses would still pass. It is drawn in the journey's style, has its own
   **WORDS** and character moments, and the player's assist slows the swaps. On a device, each swap is a half stroke
   at the swap's pace, and on a serial multi-axis device sway and roll follow the marked card through the swaps, then
-  centre for the pick. A journey that places one needs FHJ 0.9.4.
+  centre for the pick. A journey that places one needs FHJ 1.0.0.
 - **Echo, a new game between rounds.** A rhythm plays on a pulsing pad, and the player taps it back with **E**,
   **Enter** or a click. Only the gaps between taps are scored, so a late start or late-arriving sound costs nothing
   and one slip doesn't spoil the rest. Rhythms are drawn at random from **BEATS**, **TEMPO** and **FEEL**, and can
@@ -85,34 +85,34 @@
   and **KEEP THE BEATS ON SCREEN** turns it from a memory game into a reading one. The node's music drops low while
   a rhythm plays and is tapped back. On a device each note is the bottom of a stroke that rises and falls evenly
   between two notes, so a longer gap is a longer stroke, with a twist flick on a serial multi-axis device, and the
-  player's own taps are felt the same way. A journey that places one needs FHJ 0.9.4.
+  player's own taps are felt the same way. A journey that places one needs FHJ 1.0.0.
 - **Memory Pairs, a new game between rounds.** Cards lie face down, and the player turns two at a time to find the
   matches, with a click or the arrow keys and **E** or **Enter**. Only an avoidable mistake costs score: a miss
   when the first card's partner had already been seen, or when both cards had. A blind guess that fails is free. Creators set **PAIRS**
   (up to 12), a **TIME LIMIT**, **SHOW ALL FIRST**, how long a **FAILED PAIR STAYS UP** and the **MISTAKES
   ALLOWED**. The faces are twelve built-in shapes drawn in the journey's style, so it needs no pictures. On a
   device the stroke quickens as pairs are found, and a serial multi-axis device leans toward each card turned. A
-  journey that places one needs FHJ 0.9.4.
+  journey that places one needs FHJ 1.0.0.
 - **Quiz, a new game between rounds.** Write up to ten questions, each with two to four answers. A **scored**
   question has one right answer; an **ask** has none, and each of its answers can set a flag or change a counter,
   so a later fork can turn on what the player said. A question can show a **PICTURE**, questions can be shuffled
   or drawn at random, and scored ones can have a **TIME LIMIT**. Players answer with a click, 1–4, or the arrow
   keys; a right answer gets a tick and a wrong one a cross. On a device the stroke quickens as the time runs
-  down. A journey that places one needs FHJ 0.9.4.
+  down. A journey that places one needs FHJ 1.0.0.
 - **Red Light, Green Light, a new game between rounds.** Hold to move along a track while the light is green, and
   let go before it turns red. Being caught costs ground, by a **SETBACK** you choose, and play goes on. Creators
   set the **TRACK**, the **TIME LIMIT**, how long greens and reds last, the **GRACE**, an optional **WARNING**
   light and whether the lights quicken near the finish, and can give two pictures of a **WATCHER**. The light is
   a shape and a word as well as a colour. Reaching the finish scores 100% less 10 for each catch; running out of
   time scores half the share covered. On a device it strokes on green and is still on red, and on a serial
-  multi-axis device the tilt and the surge scoop with the stroke. Needs FHJ 0.9.4.
+  multi-axis device the tilt and the surge scoop with the stroke. Needs FHJ 1.0.0.
 - **Slide Puzzle, a new game between rounds.** Your picture is cut into tiles with one gap and scrambled, and the
   player slides it back together with a click or the arrow keys. Every start can be solved. Creators pick the
   **PICTURE** (uploaded, or the journey's cover, a cast portrait or a setting's backdrop), a **BOARD** of 8, 11 or
   15 tiles, how far to **SCRAMBLE** it and a **TIME LIMIT**, and can number the tiles or hide the finished
   picture. It is all or nothing: solved is 100%, so a new one starts with **Fail** and **Solved** tiers. With the
   player's **MINI-GAME ASSIST** on, any two tiles can be swapped. On a device the stroke lengthens as tiles come
-  home, and a serial multi-axis device leans the way each tile slides. A journey that places one needs FHJ 0.9.4.
+  home, and a serial multi-axis device leans the way each tile slides. A journey that places one needs FHJ 1.0.0.
 - **Your own pictures on Memory Pairs' cards.** **CARD PICTURES** takes up to twelve, each in place of one built-in
   shape: upload files, or pick from the journey's own cover, cast portraits and settings' backdrops. Pictures are
   shown still and cropped to the card. They are saved with the journey's other art and travel with an exported
@@ -164,7 +164,7 @@
   in the same format: you pick the oldest revision the update should work for. Players on that revision or any
   later one import it with **⬇ IMPORT** like any other file. An update is refused, with the reason, when the copy
   is too old, already up to date, was edited in the builder, or isn't installed. A failed or interrupted update
-  leaves the installed journey as it was. An FHJ older than 0.9.4 refuses update files outright.
+  leaves the installed journey as it was. An FHJ older than 1.0.0 refuses update files outright.
 - **A journey can continue another.** **JOURNEY INFO → ⏭ CONTINUES FROM** makes a journey a sequel: pick the
   earlier journey and tick what a finished run of it brings along (coins, score, items, flags, counters). A
   sequel is a journey of its own, plays without the earlier one installed, and each one's page names the other. A
@@ -199,13 +199,23 @@
   canvas. START is the default, and **▶ PLAY** always starts at START. The earlier journey needs no change. A node picked there counts as a way into the
   journey, so a branch only a continued run reaches can be saved. Counters take their starting values, then the
   carried ones replace them. An older FHJ starts at START; a sequel with a start that START doesn't lead to
-  asks for FHJ 0.9.4. A row still finds its ending by name when the earlier journey re-made that node.
+  asks for FHJ 1.0.0. A row still finds its ending by name when the earlier journey re-made that node.
 - **Saving warns about a STARTS FROM row whose node was deleted** (runs continued from that ending start at
   START). A node that is cut and pasted back keeps its place in STARTS FROM, here and in any sequel that
   names it as an ending: a cut node now comes back as the same node, not a copy.
 - **▶ TEST AS CONTINUED** in **⏭ CONTINUES FROM** saves and plays a sequel as a run continued from a picked ending,
   with the TEST FROM HERE seeds standing in for the finished run, carried as a real one is (only the kinds
   ticked under CARRIES OVER).
+- **A sequel can leave out endings it doesn't continue from, and STARTS FROM lists only exceptions.** **All
+  endings** sets what every ending does: START, a node, or **Doesn't continue**; it also covers endings a later
+  update of the earlier journey adds. **ADD AN ENDING** lists one ending with its own dropdown and ✕, so a
+  sequel that follows 3 of 50 endings lists 3, not 50. A fork's choice that ends the run is shown by its own
+  name. A run
+  that ended where the sequel doesn't continue gets no **▶ CONTINUE TO** for it, doesn't **GO STRAIGHT ON** into
+  it, and the sequel's page shows no **▶ CONTINUE FROM**, with a line under **▶ PLAY** saying why; the series
+  tab's ▶ mark follows the same rule. Two sequels that go straight on from different endings each take their own.
+  **▶ TEST AS CONTINUED** offers only the endings the sequel continues from. Sequels saved before this continue
+  from every ending, as before. A sequel that leaves an ending out asks for FHJ 1.0.0.
 - **⚖ AUDIT can audit a continued run.** In a sequel with STARTS FROM nodes, **A RUN THAT BEGINS AT** in the
   report picks START or a ⏭ node; the heatmap and ON ARRIVAL follow it.
 - A series card says which part matched a search or filter when it isn't the first (**MATCH: PART 2**), and
@@ -230,7 +240,7 @@
 - **Import several files at once.** **⬇ IMPORT** takes any number of files and orders them itself: the journey or
   scripts pack, then updates from oldest to newest, then video.
 - **Your own journeys can't be overwritten by a package.** Importing a file of a journey you made on this computer
-  now offers **IMPORT AS COPY** only. For a journey last saved before 0.9.4 FHJ can't tell whose it is, so it still
+  now offers **IMPORT AS COPY** only. For a journey last saved before 1.0.0 FHJ can't tell whose it is, so it still
   offers OVERWRITE, with a warning. Overwriting a copy you edited in the builder warns you too. An older `.zip`
   journey has the same guard: it offers **IMPORT AS COPY** only.
 - **Exporting a journey you installed and then edited asks whose it is.** **AN UPDATE TO THE ORIGINAL** is for its
@@ -248,6 +258,8 @@
   base and the rendition as one standalone journey, which keeps the rendition's high scores. The base is not
   changed, and FHJ offers to remove the rendition afterwards. A rendition's saved run is not carried over. The
   new journey is locked when the base or the rendition was, and a merged journey has the base's look.
+- **Converting a rendition built on another rendition no longer doubles its choices.** A link the rendition
+  below had already added, copied into the one above, is added once.
 - **One release screen.** **⬆ EXPORT** on a journey now opens a single screen in place of the chain of dialogs:
   the revision's label and note, the format, the lock and its password, what a split sells, and the update file.
   **RELEASE ▸** asks for a folder and writes every file of the release into it under plain names, such as
@@ -274,7 +286,7 @@
   their copy becomes an ordinary editable journey. Leave it empty and nobody can unlock a copy; your own copy
   stays editable as always.
 - The scripts pack of a split export is sealed too, and an update is locked whenever a release it updates was. A
-  locked package needs FHJ 0.9.4 or newer; an older version refuses to import it. A journey locked by an older
+  locked package needs FHJ 1.0.0 or newer; an older version refuses to import it. A journey locked by an older
   version keeps working as it did.
 
 ### ◆ Builder
@@ -344,6 +356,20 @@
   OPTIONS.
 - **Autoblow Ultra and Vacuglide are supported**, over Autoblow's cloud service (OPTIONS → CONNECTION). They
   were hidden while untried; both have now been played on.
+- **A fork with a choice connected to nothing is marked as an ending** on the builder's map: amber, with
+  "CHOICE 2 ENDS THE RUN", and a line in the audit. It looked like any other fork, so a choice left
+  unconnected by accident was easy to miss.
+- **Fixed: the builder's connector lines vanished again at some pans and zooms** on a large journey, after
+  any redraw such as a hover or a selection, and came back when zoomed out. Godot resets a drawing surface's
+  cull area on every redraw, and the builder now puts its own back each time.
+- **Fixed: a run that ended on a fork's choice connected to nothing went back to the menu** as an abandoned
+  run, with no end screen and no finished run for a sequel to continue from. It now ends as any other ending
+  does, whether the player picked the choice or a silent fork took it.
+- **A pool encounter can be an effect round.** Each encounter has its own EFFECT ROUND group next to its
+  BOSS ROUND one, so two videos in one pool can carry different effects, intro cards and modifiers.
+- **Replacement audio.** Under NON-GAMEPLAY MODIFIERS, REPLACE THE VIDEO'S SOUND plays an audio file in
+  place of a round video's own sound. It follows pause and seek, loops when shorter than the video and
+  stops with it when longer.
 - **Leaving the builder goes back to the catalogue** when that is where you opened it from, so moving between
   the parts of a series is one click less.
 - **The CHANGES count keeps itself up to date** as you edit. It only moved when you opened the list or saved.

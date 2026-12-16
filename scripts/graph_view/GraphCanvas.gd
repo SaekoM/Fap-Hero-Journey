@@ -118,11 +118,19 @@ func _grow_cull_rect(rect: Rect2) -> void:
 	_queue_cull_rect_flush()
 
 
-# Rebuilds the rect if it is stale and hands it to the renderer. Runs deferred — before the frame is
-# drawn — and from _draw, so a redraw never goes out with an out-of-date rect.
+# The deferred push queued by _queue_cull_rect_flush, which lands before the frame is drawn. Nothing when
+# _draw has already pushed.
 func _flush_cull_rect() -> void:
 	if not _cull_rect_push_queued:
-		return  # _draw already flushed what this was queued for
+		return  # _draw already pushed what this was queued for
+	_push_cull_rect()
+
+
+# Rebuilds the rect if it is stale and hands it to the renderer. _draw calls it on EVERY redraw, not only
+# when something changed: Control resets its own cull rect to its size each time it draws (just before
+# our _draw runs), so a redraw that didn't push ours left the canvas culled by its plain size, and every
+# edge vanished at some pans and zooms after any hover or selection redraw.
+func _push_cull_rect() -> void:
 	_cull_rect_push_queued = false
 	if _cull_rect_stale:
 		_rebuild_content_rect()
@@ -193,7 +201,7 @@ func _on_own_size_changed() -> void:
 
 func _draw() -> void:
 	var draw_start: int = Time.get_ticks_usec() if _perf_probe else 0
-	_flush_cull_rect()
+	_push_cull_rect()  # always: Control has just reset the cull rect to its own size
 	_draw_contents()
 	if _perf_probe:
 		var spent: int = Time.get_ticks_usec() - draw_start

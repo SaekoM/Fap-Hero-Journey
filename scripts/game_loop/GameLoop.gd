@@ -734,6 +734,7 @@ func _process(delta: float) -> void:
 		if not _device_hold:
 			_tick_round_timeline(delta)
 	_tick_device_hold()
+	_tick_replacement_audio()
 	_apply_pause_penalty(delta)
 	_apply_pause_regen(delta)
 	_push_boss_stance()
@@ -860,7 +861,11 @@ func _load_current_item() -> void:
 			var fork: Dictionary = GameState.CurrentFork()
 			if JourneyData.fork_is_silent(fork):
 				_resolve_silent_fork(fork)
-				_load_current_item()
+				# The choice it took may be connected to nothing, which ends the run there.
+				if GameState.IsSequenceDone():
+					_transition_to_end_screen()
+				else:
+					_load_current_item()
 			else:
 				_show_fork_screen(fork)
 		"shop":
@@ -1350,6 +1355,10 @@ func _on_fork_path_chosen(path_index: int) -> void:
 	_is_overlay_open = false
 	_overlay_map_allowed = false
 	GameState.ResolveFork(path_index)
+	# A choice connected to nothing ends the run there, as a node with no way on does.
+	if GameState.IsSequenceDone():
+		_transition_to_end_screen()
+		return
 	await _transition_swap(
 		func() -> void:
 			_video.paused = false
@@ -1571,6 +1580,7 @@ func _begin_round(round: Dictionary, cover: Control = null) -> void:
 	var video_path: String = round.get("video_path", "")
 	if video_path == "":
 		video_path = _find_video(round.get("folder", ""))
+	_set_replacement_audio(str(round.get("replacement_audio", "")))
 	_load_video(video_path)
 	# _load_video returns at its first await — stream assigned, play() called, no frame consumed
 	# yet. That is the one window in which a start-of-clip region can be skipped WITHOUT frame 0 ever
@@ -2517,6 +2527,8 @@ func _resolve_pool_round(round: Dictionary) -> void:
 	# picked encounter's own type — normal, or boss (with its forced modifiers / intro card).
 	var etype: String = str(e.get("round_type", "normal"))
 	round["round_type"] = etype
+	# Its own effects with it: an effect encounter's whole configuration, a boss encounter's forced effects.
+	round.merge(JourneyData.pool_entry_effect_config(e).duplicate(true), true)
 	if etype == "boss":
 		round["boss_modifiers"] = (e.get("boss_modifiers", []) as Array).duplicate(true)
 		round["boss_tagline"] = str(e.get("boss_tagline", ""))
@@ -4102,10 +4114,15 @@ func _transition_to_end_screen() -> void:
 
 # The sequel a finished run goes straight into (SequelStart.sequel_that_goes_straight_on), or {}. Not when the
 # player has a run saved in it: going on would replace that run, so the end screen offers ▶ CONTINUE TO instead,
-# which asks first (the owner's call, 2026-11-20).
+# which asks first (the owner's call, 2026-11-20). Only a sequel that continues from the ending this run reached:
+# the run's record, just kept (_capture_completion_carryover), says which.
 func _sequel_to_go_straight_into() -> Dictionary:
+	var finished_id: String = str(GameState.Journey.get("journey_id", ""))
 	var sequel: Dictionary = SequelStart.sequel_that_goes_straight_on(
-		str(GameState.Journey.get("journey_id", "")), SettingsService.get_journeys_dir()
+		finished_id,
+		SettingsService.get_journeys_dir(),
+		JourneySaveService.read_carryover(finished_id),
+		GameState.Journey
 	)
 	if sequel.is_empty() or JourneySaveService.has_save(str(sequel.get("folder_name", ""))):
 		return {}
@@ -5162,6 +5179,72 @@ func _ensure_audio_cues() -> BossAudioCues:
 	# and this applies the request on top of whatever the round is already doing.
 	_audio_cues.duck_changed.connect(_on_cue_duck_changed)
 	return _audio_cues
+
+
+# ── Replacement audio (a round's own sound in place of the video's) ──
+
+# A muted bus the video's sound is sent to while a replacement plays. The video's volume is left alone, so
+# everything that moves it (fades, the Silence modifier, a narration duck) still does, and the replacement
+# copies it.
+const SILENCED_VIDEO_BUS: String = "VideoSilenced"
+# How far the replacement may be from where the video is before it is put back, in seconds. Wide enough
+# that the audio clock's own steps never trip it, narrow enough that a seek is followed at once.
+const REPLACEMENT_AUDIO_DRIFT_SECS: float = 0.25
+var _replacement_audio: AudioStreamPlayer = null
+
+
+# Plays the file at `path` in place of the round video's sound; "" (or a file that cannot be read) goes
+# back to the video's own sound. Called for every round before its video loads.
+func _set_replacement_audio(path: String) -> void:
+	var stream: AudioStream = JourneyAudio.load_from_file(path)
+	if stream == null:
+		if path != "":
+			push_warning("GameLoop: could not read the replacement audio at %s" % path)
+		if _replacement_audio != null:
+			_replacement_audio.stop()
+			_replacement_audio.stream = null
+		if _video.bus == SILENCED_VIDEO_BUS:
+			_video.bus = SensoryFX.VIDEO_FX_BUS
+		return
+	# Looped by the stream itself, so a track shorter than the video repeats without a gap.
+	JourneyAudio.set_loop(stream, true)
+	if _replacement_audio == null:
+		_replacement_audio = AudioStreamPlayer.new()
+		# The bus the video's sound normally uses, so the audio modifiers and the video volume act on it.
+		_replacement_audio.bus = SensoryFX.VIDEO_FX_BUS
+		add_child(_replacement_audio)
+	_replacement_audio.stop()
+	_replacement_audio.stream = stream
+	if AudioServer.get_bus_index(SILENCED_VIDEO_BUS) == -1:
+		var index: int = AudioServer.bus_count
+		AudioServer.add_bus(index)
+		AudioServer.set_bus_name(index, SILENCED_VIDEO_BUS)
+		AudioServer.set_bus_mute(index, true)
+	_video.bus = SILENCED_VIDEO_BUS
+
+
+# Keeps the replacement with the video: paused whenever the video is, as loud as the video is, and at the
+# video's place (wrapped round the track's length), so a pause, a seek, a loop or a restart needs no call of
+# its own.
+func _tick_replacement_audio() -> void:
+	if _replacement_audio == null or _replacement_audio.stream == null:
+		return
+	if not _video.is_playing() or _video.paused:
+		_replacement_audio.stream_paused = true
+		return
+	_replacement_audio.volume_db = _video.volume_db
+	var length: float = _replacement_audio.stream.get_length()
+	var wanted: float = _video.stream_position
+	if length > 0.0:
+		wanted = fposmod(wanted, length)
+	if not _replacement_audio.playing:
+		_replacement_audio.play(wanted)
+	_replacement_audio.stream_paused = false
+	var drift: float = absf(_replacement_audio.get_playback_position() - wanted)
+	if length > 0.0:
+		drift = minf(drift, length - drift)  # either way round the loop
+	if drift > REPLACEMENT_AUDIO_DRIFT_SECS:
+		_replacement_audio.seek(wanted)
 
 
 # A narration cue asked the rest of the mix to step back (or released it). Applied as an offset from

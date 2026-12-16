@@ -216,11 +216,11 @@ func test_placing_a_shell_game_needs_the_build_that_plays_it() -> void:
 	]
 	var plays_shell: Dictionary = {"nodes": {"a": {"type": "minigame", "data": {"game": "shell"}}}}
 	var plays_bar: Dictionary = {"nodes": {"a": {"type": "minigame", "data": {"game": "bar"}}}}
-	var newest: Array = MiniGameLibrary.KINDS_FROM_0_9_4
+	var newest: Array = MiniGameLibrary.KINDS_FROM_1_0_0
 	assert_bool(JourneyData.graph_places_a_game_of(plays_shell, library, newest)).is_true()
 	assert_bool(JourneyData.graph_places_a_game_of(plays_bar, library, newest)).is_false()
 	assert_str(JourneyData.content_min_version(false, true, false, true)).is_equal(
-		JourneyData.JOURNEY_MIN_APP_VERSION_0_9_4_GAMES
+		JourneyData.JOURNEY_MIN_APP_VERSION_1_0_0_GAMES
 	)
 	assert_str(JourneyData.content_min_version(false, true, true, false)).is_equal(
 		JourneyData.JOURNEY_MIN_APP_VERSION_NEWER_GAMES

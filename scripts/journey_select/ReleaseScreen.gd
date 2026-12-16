@@ -222,7 +222,7 @@ func _build_format_and_lock(column: VBoxContainer, remembered: Dictionary) -> vo
 
 	_lock_box = CheckBox.new()
 	_lock_box.text = "🔒 Lock for editing"
-	_lock_box.tooltip_text = "Whoever installs a locked journey can play it, but can't open it in the builder, export it again, or build on it. Its structure is stored sealed. Your own copy stays editable. A locked file needs FHJ 0.9.4 or newer."
+	_lock_box.tooltip_text = "Whoever installs a locked journey can play it, but can't open it in the builder, export it again, or build on it. Its structure is stored sealed. Your own copy stays editable. A locked file needs FHJ 1.0.0 or newer."
 	_lock_box.button_pressed = bool(remembered["Lock"])
 	_lock_box.toggled.connect(func(_on: bool) -> void: _refresh())
 	column.add_child(_lock_box)

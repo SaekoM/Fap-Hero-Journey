@@ -215,7 +215,7 @@ func test_a_definition_survives_the_library() -> void:
 func test_placing_an_echo_needs_the_build_that_plays_it() -> void:
 	var library: Array = [{"id": "echo", "kind": EchoGame.KIND}]
 	var plays_echo: Dictionary = {"nodes": {"a": {"type": "minigame", "data": {"game": "echo"}}}}
-	var newest: Array = MiniGameLibrary.KINDS_FROM_0_9_4
+	var newest: Array = MiniGameLibrary.KINDS_FROM_1_0_0
 	assert_bool(JourneyData.graph_places_a_game_of(plays_echo, library, newest)).is_true()
 
 

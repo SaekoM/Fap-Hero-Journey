@@ -1150,6 +1150,11 @@ static func normalize_effect_round(src: Dictionary) -> Dictionary:
 		"sensory_in_pool": bool(src.get("sensory_in_pool", false)),
 		"sensory_intensity": (src.get("sensory_intensity", {}) as Dictionary).duplicate(),
 		"sensory_rate": (src.get("sensory_rate", {}) as Dictionary).duplicate(),
+		# An audio file played in place of the video's own sound (looped when shorter than the video, cut
+		# off with it when longer). Offered with the non-gameplay modifiers, so only an effect round or a
+		# boss keeps one: a round switched back to normal must not go on playing it.
+		"replacement_audio":
+		str(src.get("replacement_audio", "")) if rtype in ["effect", "boss"] else "",
 		"gift_item": str(src.get("gift_item", "")),
 		"show_reveal": bool(src.get("show_reveal", true)),
 	}
@@ -1494,6 +1499,28 @@ static func _prune_orphan_overrides(out: Dictionary) -> void:
 # (deep-copied so a coerced entry never aliases the editor's live dicts). At save
 # the media paths are pooled into content/ by _save_round_node_media; at scan they
 # resolve back to absolute — same as a normal round's media, per entry.
+# The effect settings a pool encounter keeps for itself: all of an effect round's when the encounter is one,
+# a boss's forced effects when it is a boss, and nothing for a normal one. The round takes them over when
+# the encounter is the one rolled (GameLoop._resolve_pool_round), so two videos in one pool can each have
+# their own effects.
+static func pool_entry_effect_config(entry: Dictionary) -> Dictionary:
+	var config: Dictionary = {}
+	match str(entry.get("round_type", "normal")):
+		"effect":
+			config = normalize_effect_round(entry)
+		"boss":
+			var forced: Dictionary = normalize_effect_round(entry)
+			config = {
+				"effects": forced["effects"],
+				"effect_overrides": forced["effect_overrides"],
+				"replacement_audio": forced["replacement_audio"],
+			}
+		_:
+			return {}
+	_prune_orphan_overrides(config)  # drop tuning for effects no longer ticked
+	return config
+
+
 static func coerce_pool_entry(e: Dictionary) -> Dictionary:
 	var out: Dictionary = {
 		"name": str(e.get("name", "")),
@@ -1502,10 +1529,11 @@ static func coerce_pool_entry(e: Dictionary) -> Dictionary:
 		"axis_scripts": (e.get("axis_scripts", {}) as Dictionary).duplicate(true),
 		"vib_scripts": (e.get("vib_scripts", {}) as Dictionary).duplicate(true),
 		"weight": maxi(1, int(e.get("weight", 1))),
-		# Per-entry round type: a rolled encounter can play as normal or as a boss (the round
-		# adopts the picked entry's type at runtime). Only boss carries extra config.
+		# Per-entry round type: a rolled encounter can play as a normal round, a boss or an effect round
+		# (the round adopts the picked entry's type at runtime). Boss and effect carry their own config.
 		"round_type": str(e.get("round_type", "normal")),
 	}
+	out.merge(pool_entry_effect_config(e), true)
 	if str(out["round_type"]) == "boss":
 		out["boss_modifiers"] = (e.get("boss_modifiers", []) as Array).duplicate(true)
 		out["boss_tagline"] = str(e.get("boss_tagline", ""))
@@ -1607,27 +1635,35 @@ const JOURNEY_MIN_APP_VERSION_NEWER_GAMES: String = "0.9.3"
 # Older builds show a fork's choices as one row of cards that fits this many.
 const OLDER_BUILDS_FORK_CHOICES: int = 4
 
-# The floor a journey needs once it places a game added in 0.9.4 (MiniGameLibrary.KINDS_FROM_0_9_4).
-const JOURNEY_MIN_APP_VERSION_0_9_4_GAMES: String = "0.9.4"
+# The floor a journey needs once it places a game added in 1.0.0 (MiniGameLibrary.KINDS_FROM_1_0_0).
+const JOURNEY_MIN_APP_VERSION_1_0_0_GAMES: String = "1.0.0"
 
 # The floor a sequel needs once a continued run can begin somewhere START does not lead to (JourneySequel
 # .begins_beyond_start). An older build starts every run at START, so that part of it could never be played.
-const JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS: String = "0.9.4"
+const JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS: String = "1.0.0"
+
+# The floor a sequel needs once it doesn't continue from some of the earlier journey's endings (JourneySequel
+# .leaves_out_endings). An older build ignores DoesNotFollow and OtherEndings and continues from every ending,
+# the very thing the author shut off.
+const JOURNEY_MIN_APP_VERSION_SEQUEL_STOPS: String = "1.0.0"
 
 
 # The MinVersion a save should stamp: the highest floor any of the journey's content needs, or "" for
-# the standing one. Each floor is newer than the one before it, so the newest that applies wins.
+# the standing one. Each floor is at least as new as the one before it, so the newest that applies wins.
 static func content_min_version(
 	keeps_wide_codecs: bool,
 	places_minigames: bool,
 	needs_newer_build: bool = false,
-	places_0_9_4_games: bool = false,
-	begins_beyond_start: bool = false
+	places_1_0_0_games: bool = false,
+	begins_beyond_start: bool = false,
+	leaves_out_endings: bool = false
 ) -> String:
+	if leaves_out_endings:
+		return JOURNEY_MIN_APP_VERSION_SEQUEL_STOPS
 	if begins_beyond_start:
 		return JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS
-	if places_0_9_4_games:
-		return JOURNEY_MIN_APP_VERSION_0_9_4_GAMES
+	if places_1_0_0_games:
+		return JOURNEY_MIN_APP_VERSION_1_0_0_GAMES
 	if needs_newer_build:
 		return JOURNEY_MIN_APP_VERSION_NEWER_GAMES
 	if places_minigames:

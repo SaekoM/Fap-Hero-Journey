@@ -841,7 +841,7 @@ static func install(
 
 # The videos of the installed copy at `final_abs` that a scripts pack listing `video_files` still uses,
 # as [{name, from}] for _carry_files. Found by content in the copy's record of its files; failing that, a
-# file on disk with the listed name and size is taken to be it: a video pack from before 0.9.4, or a
+# file on disk with the listed name and size is taken to be it: a video pack from before 1.0.0, or a
 # copy from before installed records, left no list.
 static func videos_still_used(final_abs: String, replaced: Dictionary, video_files: Array) -> Array:
 	var still_used: Array = []

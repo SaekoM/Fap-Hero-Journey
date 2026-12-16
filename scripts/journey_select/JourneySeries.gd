@@ -152,22 +152,32 @@ const MARK_READY: String = "ready"
 const MARK_NONE: String = ""
 
 
-# The mark of each of `parts`, in their order: MARK_FINISHED, MARK_READY or MARK_NONE. `finished_ids` is
-# the set (a Dictionary used as one) of the journey ids the player has a finished run of. Finished wins
-# over ready: a part played to its end says so, whatever came before it.
-static func part_marks(parts: Array, finished_ids: Dictionary) -> Array:
+# The mark of each of `parts`, in their order: MARK_FINISHED, MARK_READY or MARK_NONE. `finished_runs`
+# holds the player's finished run of each journey that has one, under its journey id: the record ▶
+# CONTINUE FROM continues from. Finished wins over ready: a part played to its end says so, whatever came
+# before it. Ready only when the part continues from the ending that finished run reached
+# (JourneySequel.follows, with the earlier part as listed in `parts`), the check ▶ CONTINUE FROM makes.
+static func part_marks(parts: Array, finished_runs: Dictionary) -> Array:
 	var marks: Array = []
 	for part: Variant in parts:
 		var journey: Dictionary = part if part is Dictionary else {}
 		var id: String = _id_of(journey)
 		var earlier_id: String = _earlier_id_of(journey)
-		if id != "" and finished_ids.has(id):
+		if id != "" and finished_runs.has(id):
 			marks.append(MARK_FINISHED)
-		elif earlier_id != "" and finished_ids.has(earlier_id):
+		elif earlier_id != "" and _continues_from(journey, finished_runs.get(earlier_id), parts):
 			marks.append(MARK_READY)
 		else:
 			marks.append(MARK_NONE)
 	return marks
+
+
+# Whether `journey` continues from `finished_run`, its earlier part's finished run (null for none).
+static func _continues_from(journey: Dictionary, finished_run: Variant, parts: Array) -> bool:
+	if not (finished_run is Dictionary):
+		return false
+	var link: Dictionary = journey.get("sequel_link", {})
+	return JourneySequel.follows(link, finished_run, JourneySequel.earlier_part(link, parts))
 
 
 # What a part's tab says: "Part 2 · <title>", with ✓ when finished and ▶ when it can be continued into.

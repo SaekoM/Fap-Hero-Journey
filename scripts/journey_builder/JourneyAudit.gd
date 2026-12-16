@@ -103,6 +103,7 @@ static func audit(graph: Dictionary, ctx: Dictionary) -> Dictionary:
 	findings.append_array(_flag_findings(graph, ctx))
 	findings.append_array(_counter_name_findings(graph, ctx))
 	findings.append_array(_default_choice_findings(graph))
+	findings.append_array(_ending_choice_findings(graph))
 	findings.append_array(_axis_effect_findings(graph))
 	findings.append_array(multi_axis_tag_findings(ctx))
 	findings.append_array(minigame_tag_findings(graph, ctx))
@@ -2156,6 +2157,33 @@ static func _minigame_tier_findings(graph: Dictionary, ctx: Dictionary) -> Array
 
 # A conditional fork's default choice is its fallback, so a requirement on it never applies: the player
 # can always pick it, and the game takes it whenever nothing is met.
+# A fork choice connected to nothing ends the run when it is taken. That is a way to make an ending, and also
+# what a choice the author forgot to connect looks like, so each one is listed for them to check.
+static func _ending_choice_findings(graph: Dictionary) -> Array:
+	var out: Array = []
+	for nid: Variant in graph.get("nodes", {}):
+		var node: Dictionary = (graph["nodes"] as Dictionary)[nid]
+		if str(node.get("type", "")) != "fork":
+			continue
+		for index: int in JourneyGraph.choices_that_end_the_run(node.get("out", [])):
+			(
+				out
+				. append(
+					_finding(
+						SEV_INFO,
+						"choice_ends_the_run",
+						str(nid),
+						index,
+						(
+							"Choice %d is connected to nothing, so the run ends when it is taken. Connect it if that is not meant."
+							% (index + 1)
+						)
+					)
+				)
+			)
+	return out
+
+
 static func _default_choice_findings(graph: Dictionary) -> Array:
 	var out: Array = []
 	for nid: Variant in graph.get("nodes", {}):

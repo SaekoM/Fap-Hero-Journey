@@ -109,12 +109,12 @@ func test_parts_are_marked_finished_or_ready_to_continue_into() -> void:
 	]
 	assert_array(JourneySeries.part_marks(parts, {})).is_equal(["", "", "", ""])
 	# Part 1 finished: both of its sequels can be continued into; Part 3 can't yet.
-	assert_array(JourneySeries.part_marks(parts, {"p1": true})).is_equal(
+	assert_array(JourneySeries.part_marks(parts, {"p1": {}})).is_equal(
 		[JourneySeries.MARK_FINISHED, JourneySeries.MARK_READY, JourneySeries.MARK_READY, ""]
 	)
 	# A finished part says so even though it could be continued into again.
 	(
-		assert_array(JourneySeries.part_marks(parts, {"p1": true, "p2a": true}))
+		assert_array(JourneySeries.part_marks(parts, {"p1": {}, "p2a": {}}))
 		. is_equal(
 			[
 				JourneySeries.MARK_FINISHED,
@@ -128,8 +128,28 @@ func test_parts_are_marked_finished_or_ready_to_continue_into() -> void:
 
 # A journey with no id can't have a finished run, and anything that isn't a journey has no mark.
 func test_a_part_with_no_id_has_no_mark() -> void:
-	var marks: Array = JourneySeries.part_marks([_journey("", "No id"), "junk"], {"": true})
+	var marks: Array = JourneySeries.part_marks([_journey("", "No id"), "junk"], {"": {}})
 	assert_array(marks).is_equal(["", ""])
+
+
+# The ▶ mark makes the check ▶ CONTINUE FROM makes (SERIES_DESIGN.md 3.8.4): a part that doesn't continue
+# from the ending the earlier part's finished run reached is not ready, whatever its sibling does.
+func test_a_part_that_does_not_follow_the_ending_reached_is_not_ready() -> void:
+	var follows_good: Dictionary = _journey("p2a", "Two A", "p1")
+	follows_good["sequel_link"] = JourneySequel.with_stop(
+		follows_good["sequel_link"], "bad_end", "Bad End"
+	)
+	var follows_bad_only: Dictionary = _journey("p2b", "Two B", "p1")
+	follows_bad_only["sequel_link"] = JourneySequel.with_other_endings(
+		JourneySequel.with_start(follows_bad_only["sequel_link"], "bad_end", "Bad End", "n_1"), true
+	)
+	var parts: Array = [_journey("p1", "One"), follows_good, follows_bad_only]
+	assert_array(JourneySeries.part_marks(parts, {"p1": {"reached_node": "bad_end"}})).is_equal(
+		[JourneySeries.MARK_FINISHED, "", JourneySeries.MARK_READY]
+	)
+	assert_array(JourneySeries.part_marks(parts, {"p1": {"reached_node": "good_end"}})).is_equal(
+		[JourneySeries.MARK_FINISHED, JourneySeries.MARK_READY, ""]
+	)
 
 
 func test_a_tab_names_the_part_and_shows_its_mark() -> void:

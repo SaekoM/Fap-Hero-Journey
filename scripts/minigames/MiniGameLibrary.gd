@@ -52,9 +52,9 @@ const NEWER_KINDS: Array[String] = [
 	StopTheBarGame.KIND, HoldReleaseGame.KIND, PushYourLuckGame.KIND
 ]
 
-# Games added in 0.9.4, which an older build would likewise play as a Safe-Cracker: placing one raises the floor
-# again (JourneyData.JOURNEY_MIN_APP_VERSION_0_9_4_GAMES).
-const KINDS_FROM_0_9_4: Array[String] = [
+# Games added in 1.0.0, which an older build would likewise play as a Safe-Cracker: placing one raises the floor
+# again (JourneyData.JOURNEY_MIN_APP_VERSION_1_0_0_GAMES).
+const KINDS_FROM_1_0_0: Array[String] = [
 	ShellGame.KIND,
 	EchoGame.KIND,
 	MemoryPairsGame.KIND,

@@ -242,3 +242,63 @@ func test_boss_outcome_flags_include_a_pool_entrys_own() -> void:
 	}
 	var flags: Array = JourneyData.boss_outcome_flags(data)
 	assert_array(flags).contains_exactly_in_any_order(["beat_ogre", "beat_troll", "troll_won"])
+
+
+# ── An encounter's own effects ──
+
+
+func test_an_effect_encounter_keeps_its_own_effect_round() -> void:
+	var entry: Dictionary = (
+		JourneyData
+		. coerce_pool_entry(
+			{
+				"video_path": "a.mp4",
+				"round_type": "effect",
+				"effects": ["Toll"],
+				"card_header": "AMBUSH",
+				"show_border": true,
+			}
+		)
+	)
+	assert_str(str(entry["round_type"])).is_equal("effect")
+	assert_array(entry["effects"]).is_equal(["Toll"])
+	assert_str(str(entry["card_header"])).is_equal("AMBUSH")
+	assert_bool(bool(entry["show_border"])).is_true()
+
+
+func test_a_boss_encounter_keeps_its_forced_effects() -> void:
+	var entry: Dictionary = JourneyData.coerce_pool_entry(
+		{"video_path": "a.mp4", "round_type": "boss", "effects": ["Toll"]}
+	)
+	assert_array(entry["effects"]).is_equal(["Toll"])
+	assert_bool(entry.has("card_header")).is_false()
+
+
+func test_a_normal_encounter_carries_no_effects() -> void:
+	var entry: Dictionary = JourneyData.coerce_pool_entry(
+		{"video_path": "a.mp4", "effects": ["Toll"], "card_header": "LEFT OVER"}
+	)
+	assert_bool(entry.has("effects")).is_false()
+	assert_bool(entry.has("card_header")).is_false()
+
+
+# ── Replacement audio ──
+
+
+func test_only_an_effect_round_or_a_boss_keeps_replacement_audio() -> void:
+	for kept_by: String in ["effect", "boss"]:
+		var kept: Dictionary = JourneyData.normalize_effect_round(
+			{"round_type": kept_by, "replacement_audio": "voice.ogg"}
+		)
+		assert_str(str(kept["replacement_audio"])).is_equal("voice.ogg")
+	var normal: Dictionary = JourneyData.normalize_effect_round(
+		{"round_type": "normal", "replacement_audio": "voice.ogg"}
+	)
+	assert_str(str(normal["replacement_audio"])).is_empty()
+
+
+func test_a_boss_encounter_keeps_its_replacement_audio() -> void:
+	var entry: Dictionary = JourneyData.coerce_pool_entry(
+		{"video_path": "a.mp4", "round_type": "boss", "replacement_audio": "voice.ogg"}
+	)
+	assert_str(str(entry["replacement_audio"])).is_equal("voice.ogg")

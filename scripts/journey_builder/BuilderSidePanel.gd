@@ -111,6 +111,10 @@ var _item_prompt: Control = null
 var _counter_name_edit: LineEdit = null
 # Where a flag or counter editor keeps its NO NAME YET prompt while it is up (modal meta).
 const NAME_PROMPT_META: StringName = &"name_prompt"
+# A STARTS FROM dropdown's "Doesn't continue", told apart from node ids (which never hold "<").
+const SEQUEL_STOP_CHOICE: String = "<doesn't continue>"
+# ▶ TEST AS CONTINUED's "Any other ending", told apart from the earlier journey's node ids the same way.
+const ANY_OTHER_ENDING_TEST: String = "<any other ending>"
 # The side panel shows only a "Manage Items (N)" button; the list itself lives in a modal. Kept so the
 # count stays live as items are added/removed. _custom_items_list points at the open modal's container.
 var _manage_items_btn: Button = null
@@ -1113,11 +1117,21 @@ func _build_sequel_section(box: VBoxContainer) -> void:
 			elif JourneySequel.has_link(current):
 				chosen["carry_over"] = (current.get("carry_over", []) as Array).duplicate()
 				chosen["straight_on"] = JourneySequel.goes_straight_on(current)
-				# STARTS FROM names the endings of one earlier journey: kept only while it stays the same.
+				# STARTS FROM names the endings of one earlier journey: kept only while it stays the same,
+				# and so are the endings it doesn't continue from and what every other ending does.
+				var same_earlier: bool = str(current["id"]) == str(chosen["id"])
 				chosen["starts_from"] = (
-					JourneySequel.start_rows_of(current).duplicate(true)
-					if str(current["id"]) == str(chosen["id"])
+					JourneySequel.start_rows_of(current).duplicate(true) if same_earlier else []
+				)
+				chosen["does_not_follow"] = (
+					JourneySequel.endings_not_followed(current).duplicate(true)
+					if same_earlier
 					else []
+				)
+				chosen["other_endings"] = (
+					JourneySequel.other_endings_of(current)
+					if same_earlier
+					else JourneySequel.every_other_ending_at_start()
 				)
 			else:
 				chosen["carry_over"] = JourneySequel.CARRY_KINDS.duplicate()
@@ -1147,6 +1161,15 @@ func _build_sequel_section(box: VBoxContainer) -> void:
 			)
 	)
 	box.add_child(straight_on)
+	if JourneySequel.follows_no_ending(link):
+		# Nothing to go straight on from: STARTS FROM says why (_add_starts_from_group).
+		var no_effect: Label = _side_field_label(
+			"No effect: this journey doesn't continue from any ending."
+		)
+		no_effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		no_effect.uppercase = false
+		no_effect.add_theme_color_override("font_color", UITheme.STATUS_WARNING)
+		box.add_child(no_effect)
 	box.add_child(
 		_side_field_label("CARRIES OVER", "What a finished run of the earlier journey brings.")
 	)
@@ -1172,8 +1195,9 @@ func _build_sequel_section(box: VBoxContainer) -> void:
 	_add_starts_from_group(box, link)
 
 
-# STARTS FROM: for each ending of the earlier journey, the node of this journey a continued run begins at
-# (JourneySequel starts_from; SERIES_DESIGN.md section 3). The endings are read from the earlier journey
+# STARTS FROM: for each ending of the earlier journey, the node of this journey a continued run begins at,
+# or that it doesn't continue from there (JourneySequel starts_from and does_not_follow; SERIES_DESIGN.md
+# sections 3 and 3.8), then the same for every other ending. The endings are read from the earlier journey
 # as installed here; without it, the rows already set are shown as saved and can't be changed. Ends with
 # ▶ TEST AS CONTINUED.
 func _add_starts_from_group(box: VBoxContainer, link: Dictionary) -> void:
@@ -1182,38 +1206,18 @@ func _add_starts_from_group(box: VBoxContainer, link: Dictionary) -> void:
 		. add_child(
 			_side_field_label(
 				"STARTS FROM",
-				"Where a run continued from each of the earlier journey's endings begins. START unless you pick a node. ▶ PLAY always starts at START."
+				"Where a run continued from each of the earlier journey's endings begins, or that this journey doesn't continue from it. START unless you pick otherwise. ▶ PLAY always starts at START."
 			)
 		)
 	)
 	var earlier: Dictionary = _installed_earlier_journey(link)
 	var endings: Array = _owner._sequel_endings_of(earlier)
-	var start_choices: Array = _sequel_start_choices()  # [{id, label}], START ("") first
+	# [{id, label}]: START (""), doesn't continue (SEQUEL_STOP_CHOICE), then the nodes.
+	var row_choices: Array = _sequel_row_choices()
 	var saved_rows: Array = JourneySequel.start_rows_of(link)
+	var not_followed_rows: Array = JourneySequel.endings_not_followed(link)
 	if earlier.is_empty():
-		var note: Label = _side_field_label(
-			(
-				"Install the earlier journey here to change these."
-				if not saved_rows.is_empty()
-				else "Install the earlier journey here to pick where each of its endings starts."
-			)
-		)
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		note.uppercase = false
-		box.add_child(note)
-		for row: Dictionary in saved_rows:
-			var shown: Label = Label.new()
-			shown.text = (
-				"%s  →  %s"
-				% [
-					JourneySequel.row_label(row),
-					_start_choice_label(start_choices, str(row["start"]))
-				]
-			)
-			shown.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			shown.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
-			shown.add_theme_font_size_override("font_size", 11)
-			box.add_child(shown)
+		_add_saved_starts_from_rows(box, link, row_choices)
 		return
 	if endings.is_empty():
 		var no_endings: Label = _side_field_label(
@@ -1222,12 +1226,18 @@ func _add_starts_from_group(box: VBoxContainer, link: Dictionary) -> void:
 		no_endings.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		no_endings.uppercase = false
 		box.add_child(no_endings)
+	# Only the endings the author added as exceptions are listed, in the earlier journey's order; every
+	# other ending goes by the row at the bottom.
 	var ending_ids: Array = []
+	var endings_to_add: Array = []
 	for ending: Dictionary in endings:
 		ending_ids.append(str(ending["id"]))
-		_add_start_row(box, link, ending, start_choices)
+		if _is_an_exception(link, str(ending["id"])):
+			_add_start_row(box, link, ending, row_choices)
+		else:
+			endings_to_add.append(ending)
 	# A row whose ending the earlier journey no longer has: shown so it can be removed.
-	for row: Dictionary in saved_rows:
+	for row: Dictionary in saved_rows + not_followed_rows:
 		if ending_ids.has(str(row["ending"])):
 			continue
 		var gone_row: HBoxContainer = HBoxContainer.new()
@@ -1248,48 +1258,258 @@ func _add_starts_from_group(box: VBoxContainer, link: Dictionary) -> void:
 		gone_row.add_child(remove_btn)
 		box.add_child(gone_row)
 	if not endings.is_empty():
-		_add_test_as_continued(box, endings)
+		_add_ending_picker(box, link, endings_to_add)
+	_add_other_endings_row(box, link, row_choices)
+	if JourneySequel.follows_no_ending(link):
+		var follows_none: Label = _side_field_label(
+			"This journey doesn't continue from any ending; players can only start it with ▶ PLAY."
+		)
+		follows_none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		follows_none.uppercase = false
+		follows_none.add_theme_color_override("font_color", UITheme.STATUS_WARNING)
+		box.add_child(follows_none)
+	if not endings.is_empty():
+		_add_test_as_continued(box, link, endings)
 
 
-# One STARTS FROM row: the earlier journey's ending, then the node of this journey it starts at.
+# STARTS FROM while the earlier journey isn't installed here: the rows already set, as saved, which can't
+# be changed until it is.
+func _add_saved_starts_from_rows(box: VBoxContainer, link: Dictionary, row_choices: Array) -> void:
+	var saved_rows: Array = JourneySequel.start_rows_of(link)
+	var not_followed_rows: Array = JourneySequel.endings_not_followed(link)
+	var other_choice: String = _other_endings_choice(link)
+	var anything_set: bool = (
+		not saved_rows.is_empty() or not not_followed_rows.is_empty() or other_choice != ""
+	)
+	var note: Label = _side_field_label(
+		(
+			"Install the earlier journey here to change these."
+			if anything_set
+			else "Install the earlier journey here to pick where each of its endings starts."
+		)
+	)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.uppercase = false
+	box.add_child(note)
+	for row: Dictionary in saved_rows:
+		_add_saved_row_line(
+			box,
+			JourneySequel.row_label(row),
+			_choice_label(row_choices, _as_row_choice(str(row["start"])))
+		)
+	for row: Dictionary in not_followed_rows:
+		_add_saved_row_line(
+			box, JourneySequel.row_label(row), _choice_label(row_choices, SEQUEL_STOP_CHOICE)
+		)
+	if other_choice != "":
+		_add_saved_row_line(box, "Every other ending", _choice_label(row_choices, other_choice))
+
+
+func _add_saved_row_line(box: VBoxContainer, ending_text: String, choice_text: String) -> void:
+	var shown: Label = Label.new()
+	shown.text = "%s  →  %s" % [ending_text, choice_text]
+	shown.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	shown.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	shown.add_theme_font_size_override("font_size", 11)
+	box.add_child(shown)
+
+
+# One exception: the earlier journey's ending, where a run continued from it begins (or that this journey
+# doesn't continue from it), and ✕ to take the exception away, so the ending goes by every other ending
+# again.
 func _add_start_row(
-	box: VBoxContainer, link: Dictionary, ending: Dictionary, start_choices: Array
+	box: VBoxContainer, link: Dictionary, ending: Dictionary, row_choices: Array
 ) -> void:
 	var ending_id: String = str(ending["id"])
 	var ending_title: String = str(ending["title"])
 	var open_choice: bool = bool(ending.get("open_choice", false))
 	var title: Label = Label.new()
-	title.text = JourneySequel.ending_label(ending_title, open_choice)
+	title.text = JourneySequel.label_of_ending(ending)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
 	title.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
 	title.add_theme_font_size_override("font_size", 11)
 	box.add_child(title)
+	var choice_row: HBoxContainer = HBoxContainer.new()
+	var picker: OptionButton = _row_choice_picker(row_choices, _ending_row_choice(link, ending_id))
+	picker.item_selected.connect(
+		func(index: int) -> void:
+			_set_choice_for_ending(
+				ending_id, ending_title, open_choice, str(picker.get_item_metadata(index))
+			)
+	)
+	choice_row.add_child(picker)
+	var remove_btn: Button = UITheme.make_icon_btn("✕", false, UITheme.ERROR_SOFT)
+	remove_btn.tooltip_text = "Remove this exception: the ending goes by Every other ending again."
+	remove_btn.pressed.connect(func() -> void: _set_start_for_ending(ending_id, "", false, ""))
+	choice_row.add_child(remove_btn)
+	box.add_child(choice_row)
+
+
+# Whether the link names `ending` in either list: an ending the author set apart from every other ending.
+func _is_an_exception(link: Dictionary, ending: String) -> bool:
+	if JourneySequel.is_not_followed(link, ending):
+		return true
+	return JourneySequel.start_rows_of(link).any(
+		func(row: Dictionary) -> bool: return str(row["ending"]) == ending
+	)
+
+
+# ADD AN ENDING: a dropdown of the earlier journey's endings that are not exceptions yet, in its order.
+# Picking one lists it above with its own dropdown (_add_exception). Set apart from the listed endings by
+# a gap and a heading of its own, so it doesn't read as one more of them.
+func _add_ending_picker(box: VBoxContainer, link: Dictionary, endings_to_add: Array) -> void:
+	box.add_child(_side_section_separator())
+	box.add_child(
+		_side_field_label(
+			"ADD AN ENDING",
+			"List an ending here to give it its own start, apart from the row below."
+		)
+	)
 	var picker: OptionButton = OptionButton.new()
-	var choice_ids: Array = []
-	for choice: Dictionary in start_choices:
-		picker.add_item(str(choice["label"]))
-		choice_ids.append(str(choice["id"]))
-	var start: String = JourneySequel.start_for_ending(link, ending_id)
-	var selected: int = choice_ids.find(start)
-	if selected < 0:
-		# The node was deleted (the run starts at START), or became aftercare (the save refuses it).
-		picker.add_item("⚠ Not a node a run can start at — pick another")
-		choice_ids.append(start)
-		selected = choice_ids.size() - 1
-		picker.tooltip_text = "The node this ending started at was deleted, or is now aftercare. Pick another, or START."
-	picker.selected = selected
+	picker.add_item("Pick an ending…")
+	picker.set_item_metadata(0, {})
+	for ending: Dictionary in endings_to_add:
+		picker.add_item(JourneySequel.label_of_ending(ending))
+		picker.set_item_metadata(picker.item_count - 1, ending)
+	picker.selected = 0
+	picker.disabled = endings_to_add.is_empty()
+	picker.tooltip_text = (
+		"Every ending is listed above."
+		if endings_to_add.is_empty()
+		else "Pick an ending that should not do what Every other ending does."
+	)
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.style_option_button(picker)
 	picker.item_selected.connect(
 		func(index: int) -> void:
-			_set_start_for_ending(ending_id, ending_title, open_choice, str(choice_ids[index]))
+			var ending: Dictionary = picker.get_item_metadata(index)
+			if not ending.is_empty():
+				_add_exception(link, ending)
 	)
 	box.add_child(picker)
 
 
-# Sets where a run continued from `ending` begins ("" = START) and redraws: the canvas, since a node a
-# run begins at is part of the journey for the save checks, and this panel.
+# Lists `ending` as an exception, set to the opposite of every other ending, the reason it was added:
+# START when every other ending doesn't continue, else doesn't continue. The author picks a node from there.
+func _add_exception(link: Dictionary, ending: Dictionary) -> void:
+	var choice: String = (
+		"" if bool(JourneySequel.other_endings_of(link)["stop"]) else SEQUEL_STOP_CHOICE
+	)
+	_set_choice_for_ending(
+		str(ending["id"]), str(ending["title"]), bool(ending.get("open_choice", false)), choice
+	)
+
+
+# The row for every ending that is not an exception, below the exceptions: START, doesn't continue, or a
+# node. Called "All endings" while there is no exception.
+func _add_other_endings_row(box: VBoxContainer, link: Dictionary, row_choices: Array) -> void:
+	var has_exceptions: bool = (
+		not JourneySequel.start_rows_of(link).is_empty()
+		or not JourneySequel.endings_not_followed(link).is_empty()
+	)
+	box.add_child(_side_section_separator())
+	(
+		box
+		. add_child(
+			_side_field_label(
+				"Every other ending" if has_exceptions else "All endings",
+				"Covers every ending not listed above, including endings a later update of the earlier journey adds."
+			)
+		)
+	)
+	var picker: OptionButton = _row_choice_picker(row_choices, _other_endings_choice(link))
+	picker.item_selected.connect(
+		func(index: int) -> void:
+			_set_choice_for_other_endings(str(picker.get_item_metadata(index)))
+	)
+	box.add_child(picker)
+
+
+# A dropdown of `row_choices` with `chosen` picked. Each item's metadata is its choice. A node that is no
+# longer one a run can start at gets an item of its own saying so.
+func _row_choice_picker(row_choices: Array, chosen: String) -> OptionButton:
+	var picker: OptionButton = OptionButton.new()
+	for choice: Dictionary in row_choices:
+		picker.add_item(str(choice["label"]))
+		picker.set_item_metadata(picker.item_count - 1, str(choice["id"]))
+	var selected: int = -1
+	for index: int in picker.item_count:
+		if str(picker.get_item_metadata(index)) == chosen:
+			selected = index
+	if selected < 0:
+		# The node was deleted (the run starts at START), or became aftercare (the save refuses it).
+		picker.add_item("⚠ Not a node a run can start at — pick another")
+		picker.set_item_metadata(picker.item_count - 1, chosen)
+		selected = picker.item_count - 1
+		picker.tooltip_text = "The node this ending started at was deleted, or is now aftercare. Pick another, or START."
+	picker.selected = selected
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.style_option_button(picker)
+	return picker
+
+
+# What an exception's dropdown shows: its own row's choice (every other ending's only for an ending with no
+# row, which the panel no longer lists).
+func _ending_row_choice(link: Dictionary, ending: String) -> String:
+	if JourneySequel.is_not_followed(link, ending):
+		return SEQUEL_STOP_CHOICE
+	for row: Dictionary in JourneySequel.start_rows_of(link):
+		if str(row["ending"]) == ending:
+			return _as_row_choice(str(row["start"]))
+	return _other_endings_choice(link)
+
+
+# What the "Every other ending" dropdown shows.
+func _other_endings_choice(link: Dictionary) -> String:
+	var other_endings: Dictionary = JourneySequel.other_endings_of(link)
+	if bool(other_endings["stop"]):
+		return SEQUEL_STOP_CHOICE
+	return _as_row_choice(str(other_endings["start"]))
+
+
+# A row's start node as a dropdown choice: this journey's START node is START ("").
+func _as_row_choice(start: String) -> String:
+	return "" if start == str(_owner._graph_model.get("start", "")) else start
+
+
+# Sets what a run continued from `ending` does: start at a node, at START (""), or not continue at all
+# (SEQUEL_STOP_CHOICE).
+func _set_choice_for_ending(
+	ending: String, ending_title: String, open_choice: bool, choice: String
+) -> void:
+	if choice == SEQUEL_STOP_CHOICE:
+		_owner._journey_sequel_link = JourneySequel.with_stop(
+			_owner._journey_sequel_link, ending, ending_title, open_choice
+		)
+		_owner._forget_the_audit()
+		_owner._refresh_graph()
+		show_journey_info_panel()
+		return
+	var start: String = choice
+	if start == "":
+		# An exception set to START stays listed: its row names START's node, shown as START.
+		start = str(_owner._graph_model.get("start", ""))
+	_set_start_for_ending(ending, ending_title, open_choice, start)
+
+
+# Sets what every ending with no row of its own does, and redraws as _set_start_for_ending does.
+func _set_choice_for_other_endings(choice: String) -> void:
+	if choice == SEQUEL_STOP_CHOICE:
+		_owner._journey_sequel_link = JourneySequel.with_other_endings(
+			_owner._journey_sequel_link, true
+		)
+	else:
+		_owner._journey_sequel_link = JourneySequel.with_other_endings(
+			_owner._journey_sequel_link, false, choice
+		)
+	_owner._forget_the_audit()
+	_owner._refresh_graph()
+	show_journey_info_panel()
+
+
+# Sets where a run continued from `ending` begins ("" = START, which removes its row) and redraws: the
+# canvas, since a node a run begins at is part of the journey for the save checks, and this panel.
 func _set_start_for_ending(
 	ending: String, ending_title: String, open_choice: bool, start: String
 ) -> void:
@@ -1303,8 +1523,20 @@ func _set_start_for_ending(
 
 # ▶ TEST AS CONTINUED: saves, then test-plays this journey as a run continued from the picked ending:
 # from the node its row names, with counters at their starting values and the TEST FROM HERE seeds
-# standing in for what a finished run would carry over.
-func _add_test_as_continued(box: VBoxContainer, endings: Array) -> void:
+# standing in for what a finished run would carry over. Only the endings this journey continues from are
+# offered, then "Any other ending" when every other ending continues. Nothing when it follows none.
+func _add_test_as_continued(box: VBoxContainer, link: Dictionary, endings: Array) -> void:
+	var ending_ids: Array = []
+	var ending_labels: Array = []
+	for ending: Dictionary in endings:
+		if JourneySequel.follows(link, {"reached_node": str(ending["id"])}):
+			ending_ids.append(str(ending["id"]))
+			ending_labels.append(JourneySequel.label_of_ending(ending))
+	if not bool(JourneySequel.other_endings_of(link)["stop"]):
+		ending_ids.append(ANY_OTHER_ENDING_TEST)
+		ending_labels.append("Any other ending")
+	if ending_ids.is_empty():
+		return
 	(
 		box
 		. add_child(
@@ -1314,13 +1546,9 @@ func _add_test_as_continued(box: VBoxContainer, endings: Array) -> void:
 			)
 		)
 	)
-	var ending_ids: Array = []
 	var picker: OptionButton = OptionButton.new()
-	for ending: Dictionary in endings:
-		picker.add_item(
-			JourneySequel.ending_label(str(ending["title"]), bool(ending.get("open_choice", false)))
-		)
-		ending_ids.append(str(ending["id"]))
+	for label: String in ending_labels:
+		picker.add_item(label)
 	picker.selected = maxi(0, ending_ids.find(_owner._sequel_test_ending))
 	_owner._sequel_test_ending = str(ending_ids[picker.selected])
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1337,10 +1565,14 @@ func _add_test_as_continued(box: VBoxContainer, endings: Array) -> void:
 			"Save the journey and play it as a run continued from that ending: from the node STARTS FROM names for it."
 		)
 	)
-	test_btn.pressed.connect(
-		func() -> void: _owner._save_and_test_as_continued(_owner._sequel_test_ending)
-	)
+	test_btn.pressed.connect(_test_as_continued_from_the_picked_ending)
 	box.add_child(test_btn)
+
+
+# ▶ TEST AS CONTINUED pressed: "Any other ending" is a run whose ending has no row ("", none recorded).
+func _test_as_continued_from_the_picked_ending() -> void:
+	var ending: String = _owner._sequel_test_ending
+	_owner._save_and_test_as_continued("" if ending == ANY_OTHER_ENDING_TEST else ending)
 
 
 # The earlier journey as installed here (one of the builder's sequel candidates), or {} when it isn't
@@ -1354,12 +1586,16 @@ func _installed_earlier_journey(link: Dictionary) -> Dictionary:
 	return {}
 
 
-# The nodes of this journey a continued run can begin at, as [{id, label}]: START first (id ""), then
-# every other node in the graph's order except aftercare, which is where a run ends.
-func _sequel_start_choices() -> Array:
+# What a STARTS FROM dropdown offers, as [{id, label}]: START first (id ""), then "Doesn't continue from
+# here" (SEQUEL_STOP_CHOICE), then every other node in the graph's order except aftercare, which is where
+# a run ends.
+func _sequel_row_choices() -> Array:
 	var nodes: Dictionary = _owner._graph_model.get("nodes", {})
 	var start: String = str(_owner._graph_model.get("start", ""))
-	var choices: Array = [{"id": "", "label": "START"}]
+	var choices: Array = [
+		{"id": "", "label": "START"},
+		{"id": SEQUEL_STOP_CHOICE, "label": "Doesn't continue"},
+	]
 	var from_start: Dictionary = (
 		JourneyGraph.reachable_ids(_owner._graph_model, start) if nodes.has(start) else {}
 	)
@@ -1381,11 +1617,14 @@ func _sequel_start_choices() -> Array:
 	return choices
 
 
-# What a STARTS FROM row's node is called among `start_choices`.
-func _start_choice_label(start_choices: Array, start: String) -> String:
-	for choice: Dictionary in start_choices:
-		if str(choice["id"]) == start:
-			return str(choice["label"])
+# What a STARTS FROM row's choice is called among `row_choices` (_sequel_row_choices). Doesn't continue
+# reads "doesn't continue" in a row shown as "<ending>  →  <choice>".
+func _choice_label(row_choices: Array, choice: String) -> String:
+	if choice == SEQUEL_STOP_CHOICE:
+		return "doesn't continue"
+	for row_choice: Dictionary in row_choices:
+		if str(row_choice["id"]) == choice:
+			return str(row_choice["label"])
 	return "⚠ not a node a run can start at"
 
 
@@ -9372,13 +9611,17 @@ func _make_pool_entry_row(
 	wrow.add_child(wspin)
 	box.add_child(wrow)
 
-	# Per-entry type — reuse the round's Boss expander, bound to THIS entry. Toggling it sets the
+	# Per-entry type — reuse the round's Boss expander, bound to THIS entry. Switching it on sets the
 	# entry's round_type; when this encounter is the one rolled at runtime, the round plays as a
-	# boss (its own modifiers / tagline / image). Left off, the entry plays as a normal round.
+	# boss (its own modifiers / tagline / image). With neither switched on, the entry plays as a normal round.
 	box.add_child(HSeparator.new())
 	var rebuild_entries: Callable = func(_i: int) -> void:
 		_rebuild_pool_entries(arr, idx, list, reselect)
 	box.add_child(_make_boss_expander(entry_arr, 0, rebuild_entries))
+	# And the round's Effect expander, the same way: this encounter's own effects, intro card and border,
+	# played when it is the one rolled. Boss and effect share the entry's round_type, so one switches the
+	# other off.
+	box.add_child(_make_effect_expander(entry_arr, 0, rebuild_entries))
 
 	return panel
 
@@ -9893,7 +10136,7 @@ func _build_sensory_picker(arr: Array, idx: int, allow_rename: bool = false) -> 
 
 	# Collapsed by default to keep the panel tidy; auto-expanded when the round
 	# already has modifiers so its setup is visible at a glance.
-	var open: bool = not selected.is_empty()
+	var open: bool = not selected.is_empty() or str(arr[idx].get("replacement_audio", "")) != ""
 	var header: Button = Button.new()
 	header.toggle_mode = true
 	header.button_pressed = open
@@ -9922,6 +10165,7 @@ func _build_sensory_picker(arr: Array, idx: int, allow_rename: bool = false) -> 
 	for entry: Dictionary in JourneyData.SENSORY_CATALOG:
 		if str(entry.get("kind", "")) in JourneyData.AUDIO_SENSORY_KINDS:
 			content.add_child(_make_sensory_row(arr, idx, entry, selected, allow_rename))
+	content.add_child(_make_replacement_audio_row(arr[idx]))
 
 	header.toggled.connect(
 		func(on: bool) -> void:
@@ -9937,6 +10181,55 @@ func _build_sensory_picker(arr: Array, idx: int, allow_rename: bool = false) -> 
 			)
 	)
 	return wrapper
+
+
+# The round's replacement sound: an audio file the player hears in place of the video's own sound. It keeps
+# time with the video (pause, seek, restart), loops when it is shorter and is cut off with the video when it
+# is longer. `data` is the round, or the pool encounter, that owns it.
+func _make_replacement_audio_row(data: Dictionary) -> Control:
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
+	(
+		col
+		. add_child(
+			_side_field_label(
+				"REPLACE THE VIDEO'S SOUND",
+				(
+					"An audio file played instead of the video's own sound for this round. It follows the "
+					+ "video when the player pauses or seeks, loops if it is shorter than the video and stops "
+					+ "with the video if it is longer."
+				)
+			)
+		)
+	)
+	var zone: PanelContainer = DropZoneScript.new()
+	zone.accepted_extensions = JourneyAudio.AUDIO_EXTENSIONS.duplicate()
+	zone.picker_title = "Select Replacement Audio"
+	zone.picker_filters = ["*.ogg,*.mp3,*.wav ; Audio Files"]
+	zone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(zone)
+	var current: String = str(data.get("replacement_audio", ""))
+	if current != "":
+		zone.call_deferred("set_file", current)
+	var remove: Button = Button.new()
+	remove.text = "✕ REMOVE REPLACEMENT AUDIO"
+	remove.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	remove.visible = current != ""
+	UITheme.style_button(remove, UITheme.MAGENTA)
+	remove.pressed.connect(_on_replacement_audio_picked.bind("", data, zone, remove, true))
+	zone.file_dropped.connect(_on_replacement_audio_picked.bind(data, zone, remove, false))
+	col.add_child(remove)
+	return col
+
+
+# `path` is the file dropped on the row, or "" from its remove button (which also empties the drop zone).
+func _on_replacement_audio_picked(
+	path: String, data: Dictionary, zone: PanelContainer, remove: Button, empty_the_zone: bool
+) -> void:
+	data["replacement_audio"] = path
+	remove.visible = path != ""
+	if empty_the_zone:
+		zone.call_deferred("set_file", "")
 
 
 # One non-gameplay-modifier row: a tick (bound to the round's sensory list) and,

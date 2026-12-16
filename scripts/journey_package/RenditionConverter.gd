@@ -246,17 +246,24 @@ static func _with_texts_replaced(value: Variant, replacements: Dictionary) -> Va
 # `base` is the base's journey.json; `chain` is the renditions' journey.json, the one nearest the base
 # first, each already remapped. Returns {ok, error, journey_data}. It fails when a rendition does not
 # fit the base as installed (the base changed since the rendition was made).
+#
+# A rendition built on another one may carry copies of the anchors of the one below it (Denizen of Evil 3's
+# second rendition repeats the first one's five). An anchor a lower layer already applied is skipped, so
+# each supporter choice is there once, not once per layer (_without_repeated_anchors).
 static func merged_journey(base: Dictionary, chain: Array, new_id: String) -> Dictionary:
 	var graph: Dictionary = JourneyGraph.from_json(base.duplicate(true))
 	var journey: Dictionary = base.duplicate(true)
 	_give_a_counter_registry(journey)
 	var name: String = str(base.get("Name", ""))
+	var anchors_applied: Dictionary = {}  # anchor_key → true, for every layer merged so far
 	for layer: Variant in chain:
 		var rendition: Dictionary = (layer as Dictionary).duplicate(true)
 		# A collapsed group frame remembers which frames it pushed down by their place in the list,
 		# and the rendition's frames come after the journey's.
 		_shift_frame_places(rendition, _as_array(journey.get("Groups")).size())
-		var composed: Dictionary = JourneyCompose.compose_graph(graph, _graph_changes_of(rendition))
+		var changes: Dictionary = _graph_changes_of(rendition)
+		changes["anchors"] = _without_repeated_anchors(changes["anchors"], anchors_applied)
+		var composed: Dictionary = JourneyCompose.compose_graph(graph, changes)
 		if not (composed["errors"] as Array).is_empty():
 			return {
 				"ok": false,
@@ -264,6 +271,8 @@ static func merged_journey(base: Dictionary, chain: Array, new_id: String) -> Di
 				"journey_data": {},
 			}
 		graph = composed["graph"]
+		for anchor: Dictionary in changes["anchors"]:
+			anchors_applied[anchor_key(anchor)] = true
 		_add_what_a_rendition_brings(journey, rendition)
 		for key: String in ["MapBackdrops", "Comments", "Groups"]:
 			journey[key] = _as_array(journey.get(key)) + _as_array(rendition.get(key))
@@ -319,6 +328,33 @@ static func _graph_changes_of(rendition: Dictionary) -> Dictionary:
 		"aftercare_links":
 		JourneyRendition._parse_aftercare_links(_as_array(rendition.get("AftercareLinks"))),
 	}
+
+
+# A layer's anchors without those a lower layer already applied (`anchors_applied`, by anchor_key). The
+# layer's own anchors are kept as they are, repeats among them included: only a copy of a lower layer's is
+# dropped.
+static func _without_repeated_anchors(anchors: Array, anchors_applied: Dictionary) -> Array:
+	return anchors.filter(
+		func(anchor: Dictionary) -> bool: return not anchors_applied.has(anchor_key(anchor))
+	)
+
+
+# What makes two anchors (the composer's shape, {anchor, edge, slot?}) the same one: the node they attach
+# to, the fork choice they fill (-1 for none), where the edge leads and the choice's name.
+static func anchor_key(anchor: Dictionary) -> String:
+	var edge: Variant = anchor.get("edge", {})
+	var edge_fields: Dictionary = edge if edge is Dictionary else {}
+	return (
+		JSON
+		. stringify(
+			[
+				str(anchor.get("anchor", "")),
+				int(anchor.get("slot", -1)),
+				str(edge_fields.get("to", "")),
+				str(edge_fields.get("name", "")),
+			]
+		)
+	)
 
 
 static func _does_not_fit(rendition_name: String, errors: Array) -> String:
