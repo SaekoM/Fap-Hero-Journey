@@ -267,7 +267,9 @@ func try_hardlink(src: String, dst: String) -> bool:
 	DirAccess.make_dir_recursive_absolute(dst_abs.get_base_dir())
 	var out: Array = []
 	if OS.get_name() == "Windows":
-		OS.execute("cmd", ["/c", "mklink", "/H", dst_abs, src_abs], out, true, false)
+		var win_src: String = src_abs.replace("/", "\\")
+		var win_dst: String = dst_abs.replace("/", "\\")
+		OS.execute("cmd", ["/c", "mklink", "/H", win_dst, win_src], out, true, false)
 	else:
 		OS.execute("ln", [src_abs, dst_abs], out, true, false)
 	return FileAccess.file_exists(dst_abs)

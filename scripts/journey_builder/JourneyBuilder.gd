@@ -6623,6 +6623,18 @@ func _build_transcode_plan() -> bool:
 		if not auto_transcode and not is_trim:
 			continue  # transcode off: only pending cuts are baked
 
+		# Already pooled in the previous save (either as .mp4 or original ext)?
+		# Skip probing and transcoding — _pool_video_into will hardlink it.
+		var fp: String = JourneyData.media_fingerprint(src, segs)
+		var already_mp4: String = _existing_pooled_file(
+			JourneyData.pooled_media_rel(fp, "mp4", src)
+		)
+		var already_orig: String = _existing_pooled_file(
+			JourneyData.pooled_media_rel(fp, src.get_extension(), src)
+		)
+		if already_mp4 != "" or already_orig != "":
+			continue
+
 		if not src_info.has(src):
 			src_info[src] = MediaPoolService.probe_stream_info(src)
 		var info: Dictionary = src_info[src]
@@ -7229,12 +7241,37 @@ func _save_round_node_media(
 func _pool_funscript(fs_src: String, abs_dir: String, segments: Array = []) -> Dictionary:
 	if fs_src == "":
 		return {"rel": "", "count": 0, "length_ms": 0}
+	# Reuse already-pooled script/asset from the existing journey folder directly
+	var existing_root: String = (
+		ProjectSettings.globalize_path(_original_journey_folder)
+		if _original_journey_folder != ""
+		else ""
+	)
+	var src_abs: String = ProjectSettings.globalize_path(fs_src)
+	if (
+		segments.is_empty()
+		and existing_root != ""
+		and MediaPoolService.is_pooled_content_file(fs_src)
+		and src_abs.begins_with(existing_root + "/content/")
+		and FileAccess.file_exists(src_abs)
+	):
+		var rel: String = "content/" + src_abs.get_file()
+		var dst: String = abs_dir + "/" + rel
+		if not FileAccess.file_exists(dst):
+			MediaPoolService.try_hardlink(src_abs, dst)
+		if FileAccess.file_exists(dst):
+			var stats: Dictionary = JourneyData.read_funscript_stats(dst)
+			return {"rel": rel, "count": stats["count"], "length_ms": stats["length_ms"]}
+
 	var pool: Dictionary = _assign_pooled_media(fs_src, fs_src.get_extension(), segments)
 	var rel: String = pool["rel"]
 	var stats: Dictionary = {"count": 0, "length_ms": 0}
 	if pool["copy"]:
 		var dst: String = abs_dir + "/" + rel
-		if segments.is_empty():
+		var existing_src: String = _existing_pooled_file(rel)
+		if existing_src != "" and MediaPoolService.try_hardlink(existing_src, dst):
+			pass
+		elif segments.is_empty():
 			_copy_file(fs_src, dst)
 		else:
 			_write_edl_funscript(fs_src, dst, segments)
@@ -7278,6 +7315,28 @@ func _pool_video_into(
 ) -> Dictionary:
 	if vid_src == "":
 		return {"rel": "", "ok": true}
+	# 1. If vid_src is ALREADY a pooled file inside the existing journey folder
+	# (loaded from disk on edit), reuse its exact relative path directly!
+	var existing_root: String = (
+		ProjectSettings.globalize_path(_original_journey_folder)
+		if _original_journey_folder != ""
+		else ""
+	)
+	var vid_abs: String = ProjectSettings.globalize_path(vid_src)
+	if (
+		segments.is_empty()
+		and existing_root != ""
+		and MediaPoolService.is_pooled_content_file(vid_src)
+		and vid_abs.begins_with(existing_root + "/content/")
+		and FileAccess.file_exists(vid_abs)
+	):
+		var rel: String = "content/" + vid_abs.get_file()
+		var vid_dst: String = abs_dir + "/" + rel
+		if _pooled_media.values().has(rel) or MediaPoolService.try_hardlink(vid_abs, vid_dst):
+			_pooled_media[rel] = rel
+			return {"rel": rel, "ok": true}
+
+
 	# One segment is a plain trim and rides the transcode plan as a single ffmpeg cut; two or
 	# more can only be a concat, so they always re-encode and bypass the plan entirely.
 	var is_edl: bool = segments.size() >= 2
@@ -7295,6 +7354,22 @@ func _pool_video_into(
 	if not pool["copy"]:
 		return {"rel": rel, "ok": true}
 	var vid_dst: String = abs_dir + "/" + rel
+
+	# Fast-path: check if this exact fingerprinted clip already exists in the
+	# previous save on disk (as .mp4 from an earlier encode/bake, or in its
+	# original extension). If so, hardlink it directly into staging.
+	var existing_src: String = _existing_pooled_file(rel)
+	if existing_src == "" and vid_ext != "mp4":
+		existing_src = _existing_pooled_file(
+			JourneyData.pooled_media_rel(pool["fingerprint"], "mp4", vid_src)
+		)
+		if existing_src != "":
+			rel = JourneyData.pooled_media_rel(pool["fingerprint"], "mp4", vid_src)
+			_pooled_media[pool["fingerprint"]] = rel
+			vid_dst = abs_dir + "/" + rel
+	if existing_src != "" and MediaPoolService.try_hardlink(existing_src, vid_dst):
+		return {"rel": rel, "ok": true}
+
 	if is_edl:
 		_update_modal_label(
 			modal, "Round %d / %d — %s  (building segments)" % [rorder, total, display]
@@ -7820,6 +7895,17 @@ func _assign_pooled_media(
 	return {"rel": _pooled_media[fp], "copy": is_new, "fingerprint": fp}
 
 
+# Returns the OS-absolute path to an already-pooled file in the journey's
+# existing folder on disk if present, or "" if this is a new journey / new asset.
+func _existing_pooled_file(rel: String) -> String:
+	if rel == "" or _original_journey_folder == "":
+		return ""
+	var existing_abs: String = (
+		ProjectSettings.globalize_path(_original_journey_folder) + "/" + rel
+	)
+	return existing_abs if FileAccess.file_exists(existing_abs) else ""	
+
+
 # ── Animated images (GIF) ────────────────────────────────────────────────────
 
 
@@ -7955,13 +8041,41 @@ func _pool_small_file(
 ) -> String:
 	if src == "":
 		return ""
+
+	# Fast-path: if src is already a pooled file inside the existing journey
+	# folder on disk (loaded on edit) and has no pending segments, reuse its
+	# exact relative path and hardlink it directly into staging.
+	var existing_root: String = (
+		ProjectSettings.globalize_path(_original_journey_folder)
+		if _original_journey_folder != ""
+		else ""
+	)
+	var src_abs: String = ProjectSettings.globalize_path(src)
+	if (
+		segments.is_empty()
+		and existing_root != ""
+		and MediaPoolService.is_pooled_content_file(src)
+		and src_abs.begins_with(existing_root + "/content/")
+		and FileAccess.file_exists(src_abs)
+	):
+		var rel: String = "content/" + src_abs.get_file()
+		var dst: String = abs_dir + "/" + rel
+		if not FileAccess.file_exists(dst):
+			if not MediaPoolService.try_hardlink(src_abs, dst):
+				_copy_file(src_abs, dst)
+		return rel
+
 	var ext: String = ext_override if ext_override != "" else src.get_extension()
 	var pool: Dictionary = _assign_pooled_media(src, ext, segments)
 	if pool["copy"]:
-		if segments.is_empty():
-			_copy_file(src, abs_dir + "/" + pool["rel"])
+		var dst: String = abs_dir + "/" + pool["rel"]
+		var existing_src: String = _existing_pooled_file(pool["rel"])
+		if existing_src != "" and MediaPoolService.try_hardlink(existing_src, dst):
+			pass
+		elif segments.is_empty():
+			_copy_file(src, dst)
 		else:
-			_write_edl_funscript(src, abs_dir + "/" + pool["rel"], segments)
+			_write_edl_funscript(src, dst, segments)
 	return pool["rel"]
 
 
