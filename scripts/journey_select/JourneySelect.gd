@@ -151,6 +151,10 @@ var _current_journey: Dictionary = {}
 # ids the player has ever discovered (node_id -> true). Undiscovered rows / the totals are blurred.
 var _preview_mystery: bool = false
 var _preview_discovered: Dictionary = {}
+# The fork choices this player won't be offered, because they lead into a sequel that isn't installed
+# (SERIES_DESIGN 3.9): {fork id: {choice index: true when shown locked, false when hidden}}. The list
+# leaves the hidden ones off and marks the locked ones, as the fork screen and the map do.
+var _preview_choices_not_offered: Dictionary = {}
 var _blur_material: ShaderMaterial = null
 
 # Set true for one call when the user chose "Open Anyway" past the newer-version warning, so
@@ -3441,6 +3445,7 @@ func _update_node_view(journey: Dictionary) -> void:
 		_stat_length.get_parent() as Control,
 		_preview_mystery and not _all_rounds_discovered(journey)
 	)
+	_preview_choices_not_offered = _choices_not_offered_in(journey)
 
 	for child in _round_list.get_children():
 		child.queue_free()
@@ -4365,6 +4370,27 @@ func _add_seq_to_list(
 				)
 
 
+# The choices of `journey`'s forks that need a sequel this player hasn't installed, in the shape of
+# _preview_choices_not_offered. Asked the same way a run asks as it starts, so the page and the fork screen
+# agree; a journey that ticks no choice answers without reading the journeys folder.
+func _choices_not_offered_in(journey: Dictionary) -> Dictionary:
+	var missing: Dictionary = SequelStart.choices_missing_their_sequel(
+		journey, SettingsService.get_journeys_dir()
+	)
+	var nodes: Dictionary = journey.get("nodes", {})
+	var not_offered: Dictionary = {}
+	for fork_id: Variant in missing:
+		var out: Array = (nodes.get(fork_id, {}) as Dictionary).get("out", [])
+		var shown_locked_by_index: Dictionary = {}
+		for index: Variant in missing[fork_id]:
+			var edge: Variant = out[int(index)] if int(index) < out.size() else {}
+			shown_locked_by_index[int(index)] = (
+				edge is Dictionary and JourneySequel.locked_without_sequel(edge as Dictionary)
+			)
+		not_offered[str(fork_id)] = shown_locked_by_index
+	return not_offered
+
+
 # Renders a fork header + each path (with path header + recursed items).
 func _add_fork_to_list(list: VBoxContainer, fork: Dictionary, indent: int) -> void:
 	# A silent fork never shows itself in play, so the catalogue must not show it either — its title
@@ -4390,29 +4416,40 @@ func _add_fork_to_list(list: VBoxContainer, fork: Dictionary, indent: int) -> vo
 	var fork_row: HBoxContainer = HBoxContainer.new()
 	fork_row.add_theme_constant_override("separation", 8)
 	var fork_lbl: Label = Label.new()
+	var fork_id: String = str(fork.get("id", ""))
 	var paths: Array = fork.get("paths", [])
+	# Choices hidden from this player (their sequel isn't installed) are left off and not counted.
+	var not_offered: Dictionary = _preview_choices_not_offered.get(fork_id, {})
+	var shown_indexes: Array = []
+	for pi: int in paths.size():
+		if not not_offered.has(pi) or bool(not_offered[pi]):
+			shown_indexes.append(pi)
 	var fork_title: String = fork.get("title", "")
 	if fork_title != "":
-		fork_lbl.text = tr("⑂  FORK: %s  (%d PATHS)") % [fork_title.to_upper(), paths.size()]
+		fork_lbl.text = (
+			tr("⑂  FORK: %s  (%d PATHS)") % [fork_title.to_upper(), shown_indexes.size()]
+		)
 	else:
-		fork_lbl.text = tr("⑂  FORK  (%d PATHS)") % paths.size()
+		fork_lbl.text = tr("⑂  FORK  (%d PATHS)") % shown_indexes.size()
 	fork_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fork_lbl.add_theme_color_override("font_color", _page_look.accent_words(UITheme.MAGENTA))
 	fork_lbl.add_theme_font_size_override("font_size", 11)
 	fork_row.add_child(fork_lbl)
-	var fork_id: String = str(fork.get("id", ""))
 	list.add_child(_maybe_blur(_indent_wrap(fork_row, indent), fork_id))
 
-	# Each path
-	for pi: int in paths.size():
+	# Each path, numbered as the player sees them
+	for place: int in shown_indexes.size():
+		var pi: int = shown_indexes[place]
 		var path: Dictionary = paths[pi]
 		var path_name: String = path.get("name", "Path %d" % (pi + 1))
 
-		# Path header
+		# Path header. A choice shown locked to a player without its sequel carries the fork screen's padlock.
 		var path_row: HBoxContainer = HBoxContainer.new()
 		path_row.add_theme_constant_override("separation", 8)
 		var path_lbl: Label = Label.new()
-		path_lbl.text = tr("▸  PATH %d: %s") % [pi + 1, path_name.to_upper()]
+		path_lbl.text = tr("▸  PATH %d: %s") % [place + 1, path_name.to_upper()]
+		if not_offered.has(pi):
+			path_lbl.text += tr("  🔒 NEEDS THE SEQUEL")
 		path_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		path_lbl.add_theme_color_override(
 			"font_color", _page_look.second_words(UITheme.PURPLE_BRIGHT)

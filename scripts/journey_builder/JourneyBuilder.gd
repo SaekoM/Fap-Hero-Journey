@@ -70,6 +70,8 @@ const GAME_IMAGE_EXTENSIONS: Array[String] = ["png", "jpg", "jpeg", "webp", "gif
 const CAUSE_SHOP_SLOTS_SHORT: String = "shop_slots_short"
 const CAUSE_LAYOUT_STALE: String = "layout_stale"
 const CAUSE_MINIGAME_INVALID: String = "minigame_invalid"
+# A boss encounter the encounter editor flags with ⚠ (RoundTimeline's checks). Never blocks a save.
+const CAUSE_ENCOUNTER_ISSUE: String = "encounter_issue"
 
 const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 
@@ -9282,6 +9284,8 @@ func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> vo
 		_save_check_pool_entries(round_data, label, issues)
 		return
 
+	_save_check_encounter(round_data, label, issues)
+
 	# Required: funscript.
 	var fs: String = round_data.get("funscript_path", "")
 	if fs == "":
@@ -9429,6 +9433,52 @@ func _save_check_pool_entries(round_data: Dictionary, label: String, issues: Arr
 		)
 		_save_check_pool_source(str(e.get("video_path", "")), "video", elabel, issues)
 		_save_check_pool_source(str(e.get("funscript_path", "")), "funscript", elabel, issues)
+		_save_check_encounter(e, elabel, issues)
+
+
+# The boss encounter editor's own checks (RoundTimeline.validate and qte_issues), so an author who has
+# closed the editor still hears about them. One warning per encounter, naming the first problem and how
+# many there are: each block in the editor carries its own ⚠ with the full list. Warnings only, since
+# every one of them still plays, just not as the author meant.
+#
+# Checked against the length the encounter was last saved for (built_for_ms), because probing the video
+# here would run on every canvas layout. An encounter with no length on record skips the checks that
+# need one (overlaps, events past the end), as the editor itself does without a clip.
+func _save_check_encounter(round_data: Dictionary, label: String, issues: Array) -> void:
+	if str(round_data.get("round_type", "normal")) != "boss":
+		return
+	var raw: Variant = round_data.get("timeline", {})
+	if not (raw is Dictionary):
+		return
+	var timeline: Dictionary = raw
+	if (
+		(timeline.get("events", []) as Array).is_empty()
+		and (timeline.get("segments", []) as Array).is_empty()
+	):
+		return
+	var length_ms: int = maxi(0, int(timeline.get("built_for_ms", 0)))
+	var found: Array = RoundTimeline.validate(timeline, length_ms)
+	found.append_array(RoundTimeline.qte_issues(timeline, _journey_minigames, length_ms))
+	if found.is_empty():
+		return
+	var first: String = str((found[0] as Dictionary).get("message", ""))
+	var detail: String = (
+		"Its encounter has a problem: %s" % first
+		if found.size() == 1
+		else "Its encounter has %d problems. The first: %s" % [found.size(), first]
+	)
+	(
+		issues
+		. append(
+			{
+				"cause": CAUSE_ENCOUNTER_ISSUE,
+				"item": label,
+				"detail": detail,
+				"hint": "Open ◆ EDIT ENCOUNTER: each block marked ⚠ says what is wrong with it.",
+				"warn_only": true,
+			}
+		)
+	)
 
 
 # Flags a single required encounter source (video / funscript): absent, or set but

@@ -252,10 +252,11 @@
   (connected to nothing, or leading straight to a node with no way on, such as a split's hand-off card) can be
   ticked **ONLY WITH A SEQUEL THAT CONTINUES FROM HERE**. It is offered only when an installed sequel this FHJ can
   play continues from the ending it leads to; the earlier journey never names the sequel. For everyone else it is
-  **Hidden** (the default: not on the fork, not on the map) or **Locked, with a line** (dimmed, 🔒 and your words,
-  *Continues in a part you don't have* when left empty). It is checked once as a run starts or resumes, and test
-  play checks the same way. The auto-advance timer never takes it, a fork can't have every choice ticked, and
-  saving warns when the timeout choice is ticked. The canvas marks a ticked choice with ⏭; **⚖ AUDIT** and the
+  **Hidden** (the default: not on the fork, the map or the journey's ROUNDS list) or **Locked, with a line**
+  (dimmed, 🔒 and your words, *Continues in a part you don't have* when left empty; the ROUNDS list marks it
+  🔒 NEEDS THE SEQUEL). It is checked once as a run starts or resumes, and test play checks the same way. The
+  auto-advance timer never takes it, a fork can't have every choice ticked, and saving warns when the timeout
+  choice is ticked. The canvas marks a ticked choice with ⏭; **⚖ AUDIT** and the
   heatmap count it as available, with one line saying so. An older FHJ shows it as an ordinary choice.
 - **Updates for split releases.** A split release with an update file writes a paid scripts update and, when
   scene video or the cover changed, a free video update. Scene video still can't go into the paid file.
@@ -345,6 +346,10 @@
   THE MAP** puts ＋ on new nodes and ● on changed ones. A node that only moved is not a change. **SAVE JOURNEY**
   shows the same list first, with **SAVE** and **CANCEL**, when anything changed, and says that saving clears
   your saved run and scores; **< BACK**'s prompt lists the changes too. Test plays save without asking.
+- **Encounter problems are named when you save.** What the encounter editor marks with ⚠ (an attack with no
+  script, overlapping attacks, a QTE with no game, a branch with no events…) used to show only while that
+  editor was open. Now the round gets a ⚠ on the canvas too, and saving names it with the first problem and
+  how many there are. They are warnings: the journey still saves.
 
 ### ◆ Devices
 
@@ -404,6 +409,7 @@
   does, whether the player picked the choice or a silent fork took it.
 - **Fixed: the same for a Loop End whose exit is connected to nothing.** A run that left the loop there went
   back to the menu as abandoned; it now ends on the end screen, and a sequel can continue from it.
+- **Fixed: the cover on a journey's page was cropped.** It shows the whole picture again, fitted to its column.
 - **A pool encounter can be an effect round.** Each encounter has its own EFFECT ROUND group next to its
   BOSS ROUND one, so two videos in one pool can carry different effects, intro cards and modifiers.
 - **Replacement audio.** Under NON-GAMEPLAY MODIFIERS, REPLACE THE VIDEO'S SOUND plays an audio file in
