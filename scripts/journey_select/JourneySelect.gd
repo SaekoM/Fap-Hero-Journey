@@ -3503,6 +3503,10 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 			"font_color", _page_look.quiet_words(UITheme.TEXT_HINT)
 		)
 		strokerless_lbl.add_theme_font_size_override("font_size", 11)
+		_explain_score_mark(
+			strokerless_lbl,
+			"Rounds of this run played on while the stroker was disconnected, so the device did not play them. The number is how many rounds."
+		)
 		row.add_child(strokerless_lbl)
 
 	var date_lbl: Label = Label.new()

@@ -25,6 +25,16 @@ const FOGGED_AT: Vector2 = Vector2(0.90, 0.64)
 const PATHS: Array[Array] = [[0, 1, false], [1, 2, true], [1, 3, true]]
 # The node the player is on.
 const PLAYER_ON: int = 1
+# Where the same nodes sit when the picture is a run's route on the end screen (as_a_route): top to bottom,
+# to suit that pane, which is narrow and tall.
+const ROUTE_AT: Array[Vector2] = [
+	Vector2(0.50, 0.18), Vector2(0.50, 0.46), Vector2(0.27, 0.76), Vector2(0.73, 0.76)
+]
+
+# Set before show_style to draw the end screen's route pane instead of the map screen: the same nodes and
+# paths with nothing around them. The map's panel, its title, the node not yet reached and the player's
+# mark belong to the map screen, and the end screen's pane is the box.
+var as_a_route: bool = false
 
 
 static func kind_colour(kind: String) -> Color:
@@ -39,7 +49,12 @@ static func kind_colour(kind: String) -> Color:
 
 
 func _panel_rect() -> Rect2:
-	return Rect2(Vector2.ZERO, size).grow(-PANEL_MARGIN)
+	return Rect2(Vector2.ZERO, size).grow(0.0 if as_a_route else -PANEL_MARGIN)
+
+
+# Where node `index` of NODES has its centre, as shares of the panel.
+func _node_at(index: int) -> Vector2:
+	return ROUTE_AT[index] if as_a_route else NODES[index]["at"]
 
 
 func _centre_of(share: Vector2) -> Vector2:
@@ -48,22 +63,19 @@ func _centre_of(share: Vector2) -> Vector2:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), VEIL)
-	var panel: Rect2 = _panel_rect()
-	draw_style_box(MapStyle.panel_box(_style), panel)
-	draw_set_transform(panel.position)
-	StylePanel.draw_picture_in(self, StylePanel.picture_area(panel.size, _style), _style)
-	StylePanel.draw_frame_in(self, panel.size, _style)
-	draw_set_transform(Vector2.ZERO)
+	if not as_a_route:
+		_draw_the_map_panel()
 	for path: Array in PATHS:
 		var plain: Color = UITheme.FORK_EDGE if path[2] else UITheme.EDGE
 		draw_line(
-			_centre_of(NODES[path[0]]["at"]),
-			_centre_of(NODES[path[1]]["at"]),
+			_centre_of(_node_at(path[0])),
+			_centre_of(_node_at(path[1])),
 			MapStyle.path_colour(plain, _style),
 			PATH_WIDTH,
 			true
 		)
+	if as_a_route:
+		return
 	draw_line(
 		_centre_of(NODES[-1]["at"]),
 		_centre_of(FOGGED_AT),
@@ -73,17 +85,34 @@ func _draw() -> void:
 	)
 
 
+func _draw_the_map_panel() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), VEIL)
+	var panel: Rect2 = _panel_rect()
+	draw_style_box(MapStyle.panel_box(_style), panel)
+	draw_set_transform(panel.position)
+	StylePanel.draw_picture_in(self, StylePanel.picture_area(panel.size, _style), _style)
+	StylePanel.draw_frame_in(self, panel.size, _style)
+	draw_set_transform(Vector2.ZERO)
+
+
 func _build(root: Control) -> void:
 	# The nodes are placed once the preview has a size to place them in.
 	if not resized.is_connected(_place_nodes):
 		resized.connect(_place_nodes)
+	for index: int in NODES.size():
+		root.add_child(_make_node(NODES[index], _node_at(index)))
+	if not as_a_route:
+		_build_the_map_screens_own(root)
+	_place_nodes()
+
+
+# What only the map screen shows: its title, a node not yet reached, and the mark on the player's node.
+func _build_the_map_screens_own(root: Control) -> void:
 	var title: Label = _label(
 		"◇  JOURNEY MAP", HudStyle.on_plate(_style.accent, _style), NAME_FONT_SIZE + 2, true
 	)
 	title.position = TITLE_AT
 	root.add_child(title)
-	for node: Dictionary in NODES:
-		root.add_child(_make_node(node))
 	var fogged: PanelContainer = PanelContainer.new()
 	fogged.add_theme_stylebox_override("panel", MapStyle.fog_box(_style))
 	fogged.custom_minimum_size = NODE_SIZE * Vector2(0.5, 1.0)
@@ -102,16 +131,15 @@ func _build(root: Control) -> void:
 	marker.set_meta("at", NODES[PLAYER_ON]["at"])
 	marker.set_meta("lift", NODE_SIZE.y / 2.0 + MARKER_RADIUS + 3.0)
 	root.add_child(marker)
-	_place_nodes()
 
 
-func _make_node(node: Dictionary) -> PanelContainer:
+func _make_node(node: Dictionary, at: Vector2) -> PanelContainer:
 	var kind: Color = kind_colour(node["kind"])
 	var card: PanelContainer = PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_theme_stylebox_override("panel", MapStyle.node_box(kind, node == NODES[0], _style))
 	card.custom_minimum_size = NODE_SIZE
-	card.set_meta("at", node["at"])
+	card.set_meta("at", at)
 	var words: VBoxContainer = VBoxContainer.new()
 	words.alignment = BoxContainer.ALIGNMENT_CENTER
 	words.add_theme_constant_override("separation", 0)

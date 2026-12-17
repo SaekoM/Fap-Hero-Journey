@@ -935,10 +935,11 @@ func _apply_layout() -> void:
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/SerialSection/SerialBaudRow/SerialBaudLabel",
 	]:
 		(get_node(label_path) as Label).custom_minimum_size = Vector2(ROW_LABEL_W, 0)
-	# The ON/OFF toggles made in the scene sit in the same column as every other control, not pushed far
-	# right by a label that fills the row.
+	# The ON/OFF toggles and the dropdown made in the scene sit in the same column as every other control,
+	# not pushed far right by a label that fills the row.
 	for label_path in [
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/DisplaySection/FullscreenRow/FsLabel",
+		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/DisplaySection/ResolutionRow/ResLabel",
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection/AutoConnectRow/AutoConnectLabel",
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/SerialSection/SerialAutoRow/SerialAutoLabel",
 	]:

@@ -410,6 +410,13 @@
   offers **USE AS STROKER**. On **TIMING** each delay slider marks 0 ms, and **◎ CALIBRATE SYNC** is the page's
   main button. The journey list explains **ACTIONS** and the scoreboard's marks (**CONTINUED**, **ASSISTED**,
   **↺ RESTARTED**, **✗ ROUND n/m**) when hovered, and the boss fight editor calls a phase a phase throughout.
+- **A dialog that deletes something starts on its safe button**, so a stray Enter does nothing: starting a
+  sequel over a saved run, clearing the randomizer's library, and removing clips missing from Stash. The
+  scoreboard's **⊘ NO STROKER** mark explains itself when hovered, and **RESOLUTION** sits in the same column
+  as the other settings.
+- **The journey style editor's END SCREEN preview is laid out as the real end screen**: the final score and
+  high score, the run's totals, the round breakdown and the button on the left, the route on the right, in
+  the app's own colours when the journey has no style.
 - **Options shows a creator's settings apart from a player's.** **ANIMATED BUILDER BACKGROUND** moved from
   DISPLAY to its own **JOURNEY BUILDER** section at the bottom of **GENERAL**, above **TRANSCODING**.
 - **MULTI-AXIS follows Your device.** A stroke-only device shows just the **Your device** row; picking OSR2,

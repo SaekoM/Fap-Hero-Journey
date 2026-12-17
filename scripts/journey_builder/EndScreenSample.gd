@@ -1,18 +1,43 @@
 class_name EndScreenSample
 extends StyleSampleBase
 
-# A small picture of the end screen in a journey's style, for the style editor: its ground, its panel with the
-# title, the journey's name, the score and a new high score, a few rows of the breakdown, and its button
-# (EndScreenStyle).
+# A small picture of the end screen in a journey's style, for the style editor, laid out as the real screen is
+# (EndScreen._apply_layout and _apply_theme): on the left the title, the journey's name, the final score with
+# a new high score, the run's totals, the round breakdown and the button; on the right the run's route. Its
+# colours and boxes come from the same rules the real screen uses (EndScreenStyle, JourneyStyle), with the
+# app's own boxes passed in, so the app's own look is drawn as the app draws it.
 
-const INSET: int = 22
-const PANEL_PAD: int = 22
-const TITLE_FONT_SIZE: int = 22
-const NAME_FONT_SIZE: int = 12
+# The real panel's place on the screen, as shares of it.
+const PANEL_LEFT: float = 0.05
+const PANEL_RIGHT: float = 0.95
+const PANEL_TOP: float = 0.04
+const PANEL_BOTTOM: float = 0.96
+# The real screen's sizes, brought down to the preview's.
+const PANEL_PAD: int = 20
+const PANEL_BORDER: int = 2
+const PANEL_SHADOW: int = 8
+const COLUMN_GAP: int = 14
+const PART_GAP: int = 7
+const TITLE_FONT_SIZE: int = 18
+const NAME_FONT_SIZE: int = 10
+const CAPTION_FONT_SIZE: int = 8
 const SCORE_FONT_SIZE: int = 30
-const ROW_FONT_SIZE: int = 11
-# Each row of the breakdown: a round's name and what it scored.
-const ROWS: Array[Array] = [["THE GATE", "1,200"], ["THE STALL", "850"], ["THE WARDEN", "2,200"]]
+const HIGH_SCORE_FONT_SIZE: int = 11
+const STAT_FONT_SIZE: int = 9
+const HEADING_FONT_SIZE: int = 10
+const ROW_FONT_SIZE: int = 9
+const ROW_DETAIL_FONT_SIZE: int = 8
+const BUTTON_FONT_SIZE: int = 10
+# The two columns share the panel as the real ones do.
+const DETAILS_SHARE: float = 1.15
+const ROUTE_SHARE: float = 0.85
+const STATS: Array[String] = ["3 ROUNDS", "1,284 ACTIONS", "12:40"]
+# Each row of the breakdown: the round, its length, its actions, its strokes by size, its score.
+const ROWS: Array[Array] = [
+	["R1  THE GATE", "3:10", "310 ACTIONS", "120S 150M 40L", "1200 PTS"],
+	["R2  THE STALL", "4:05", "402 ACTIONS", "180S 170M 52L", "850 PTS"],
+	["R3  THE WARDEN", "5:25", "572 ACTIONS", "210S 260M 102L", "2200 PTS"],
+]
 
 
 func _draw() -> void:
@@ -20,51 +45,146 @@ func _draw() -> void:
 
 
 func _build(root: Control) -> void:
-	var plain: StyleBoxFlat = StyleBoxFlat.new()
-	plain.set_content_margin_all(PANEL_PAD)
-	var panel: PanelContainer = _panel(EndScreenStyle.panel_box(plain, _style))
-	panel.set_anchors_and_offsets_preset(
-		Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, INSET
-	)
+	var panel: PanelContainer = _panel(EndScreenStyle.panel_box(_apps_own_panel_box(), _style))
+	panel.anchor_left = PANEL_LEFT
+	panel.anchor_right = PANEL_RIGHT
+	panel.anchor_top = PANEL_TOP
+	panel.anchor_bottom = PANEL_BOTTOM
 	root.add_child(panel)
-	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
-	panel.add_child(column)
+	var columns: HBoxContainer = HBoxContainer.new()
+	columns.add_theme_constant_override("separation", COLUMN_GAP)
+	panel.add_child(columns)
+	columns.add_child(_make_details_column())
+	columns.add_child(_make_route_column())
 
-	var accent: Color = _style.text_colour(_style.accent)
-	column.add_child(_centred(_label("JOURNEY COMPLETE", accent, TITLE_FONT_SIZE, true)))
-	column.add_child(_centred(_label("THE LONG ROAD", accent, NAME_FONT_SIZE, true)))
-	column.add_child(_divider())
-	column.add_child(_centred(_label("4,250", accent, SCORE_FONT_SIZE, true)))
-	# A new high score keeps its gold under every style.
-	column.add_child(
-		_centred(_label("★ NEW HIGH SCORE", _style.text_colour(UITheme.AMBER), ROW_FONT_SIZE, true))
+
+# The left column: what the run scored, top to bottom as the real screen lists it.
+func _make_details_column() -> VBoxContainer:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.size_flags_stretch_ratio = DETAILS_SHARE
+	column.add_theme_constant_override("separation", PART_GAP)
+
+	var bright: Color = _style.accent_words(UITheme.PURPLE_BRIGHT)
+	var magenta: Color = _style.accent_words(UITheme.MAGENTA)
+	column.add_child(_centred(_label("JOURNEY COMPLETE", bright, TITLE_FONT_SIZE, true)))
+	column.add_child(_centred(_label("THE LONG ROAD", magenta, NAME_FONT_SIZE, true)))
+
+	var hero: VBoxContainer = VBoxContainer.new()
+	hero.add_theme_constant_override("separation", 1)
+	hero.add_child(
+		_centred(_label("FINAL SCORE", _style.quiet_words(UITheme.PURPLE_TEXT), CAPTION_FONT_SIZE))
 	)
+	hero.add_child(_centred(_label("4250 PTS", magenta, SCORE_FONT_SIZE, true)))
+	# A new high score keeps its gold under every style.
+	hero.add_child(
+		_centred(
+			_label(
+				"★  NEW HIGH SCORE  ★",
+				_style.meaning_words(UITheme.AMBER),
+				HIGH_SCORE_FONT_SIZE,
+				true
+			)
+		)
+	)
+	column.add_child(hero)
+
 	column.add_child(_divider())
+	var stats: HBoxContainer = HBoxContainer.new()
+	for stat: String in STATS:
+		var stat_label: Label = _centred(_label(stat, _style.text, STAT_FONT_SIZE))
+		stat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats.add_child(stat_label)
+	column.add_child(stats)
+	column.add_child(_divider())
+
+	column.add_child(_centred(_label("ROUND BREAKDOWN", bright, HEADING_FONT_SIZE, true)))
 	for row: Array in ROWS:
-		column.add_child(_make_row(row[0], row[1]))
+		column.add_child(_make_row(row))
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(spacer)
-	var back: Button = _picture_of_a_button("BACK TO MENU")
-	StylePanel.style_button(back, _style.accent, _style)
-	back.add_theme_font_size_override("font_size", ROW_FONT_SIZE)
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+	var back: Button = _picture_of_a_button("> RETURN TO CATALOGUE")
+	HudStyle.style_card_button(
+		back, _style.apps_own_or(UITheme.PURPLE_BRIGHT, _style.accent), _style, 10, 7
+	)
+	back.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
 	column.add_child(back)
+	return column
 
 
-func _make_row(round_name: String, points: String) -> HBoxContainer:
+# The right column: YOUR ROUTE over the pane the run's route is drawn in, which is the styled map.
+func _make_route_column() -> VBoxContainer:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.size_flags_stretch_ratio = ROUTE_SHARE
+	column.add_theme_constant_override("separation", 4)
+	column.add_child(
+		_centred(
+			_label("YOUR ROUTE", _style.accent_words(UITheme.PURPLE_BRIGHT), HEADING_FONT_SIZE)
+		)
+	)
+	var pane: PanelContainer = PanelContainer.new()
+	pane.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pane.clip_contents = true
+	pane.add_theme_stylebox_override(
+		"panel", EndScreenStyle.route_pane_box(_style, _apps_own_route_pane_box())
+	)
+	var route: MapSample = MapSample.new()
+	route.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	route.as_a_route = true
+	route.show_style(_stored)
+	pane.add_child(route)
+	column.add_child(pane)
+	return column
+
+
+# One round of the breakdown, its parts centred as a cluster as the real rows are.
+func _make_row(parts: Array) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
-	var name_label: Label = _label(round_name, _style.text, ROW_FONT_SIZE)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(name_label)
-	row.add_child(_label(points, _style.text_dim, ROW_FONT_SIZE))
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	var quiet: Color = _style.quiet_words(UITheme.PURPLE_TEXT)
+	row.add_child(_label(parts[0], _style.text, ROW_FONT_SIZE))
+	row.add_child(_label(parts[1], quiet, ROW_DETAIL_FONT_SIZE))
+	row.add_child(_label(parts[2], quiet, ROW_DETAIL_FONT_SIZE))
+	row.add_child(_label(parts[3], quiet, ROW_DETAIL_FONT_SIZE))
+	row.add_child(_label(parts[4], _style.accent_words(UITheme.MAGENTA), ROW_FONT_SIZE))
 	return row
 
 
+# The app's own panel, as EndScreen._apply_theme builds it, at the preview's size.
+func _apps_own_panel_box() -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = UITheme.PANEL_BG
+	box.border_color = UITheme.PURPLE_BRIGHT
+	box.set_border_width_all(PANEL_BORDER)
+	box.set_corner_radius_all(4)
+	box.shadow_color = Color(UITheme.MAGENTA, 0.5)
+	box.shadow_size = PANEL_SHADOW
+	box.set_content_margin_all(PANEL_PAD)
+	return box
+
+
+# The app's own route pane, as EndScreen._apply_layout builds it.
+func _apps_own_route_pane_box() -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = UITheme.CARD_BG
+	box.border_color = UITheme.PURPLE_DARK
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
+	return box
+
+
 func _divider() -> HSeparator:
+	var plain: StyleBoxFlat = StyleBoxFlat.new()
+	plain.bg_color = UITheme.SEPARATOR
+	plain.content_margin_top = 1
+	plain.content_margin_bottom = 1
 	var divider: HSeparator = HSeparator.new()
-	divider.add_theme_stylebox_override("separator", EndScreenStyle.divider_box(_style))
+	divider.add_theme_stylebox_override("separator", EndScreenStyle.divider_box(_style, plain))
 	return divider
 
 

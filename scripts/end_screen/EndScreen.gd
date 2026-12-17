@@ -836,8 +836,8 @@ func _on_continue_pressed(sequel: Dictionary) -> void:
 	UITheme.cancel_on_escape(modal, modal.queue_free)
 	add_child(modal)
 	# The modal covers the screen but not the keyboard: the CONTINUE TO button that opened it would still
-	# take Enter. Focus moves to the confirm button, the one the engine's dialog focused before.
-	delete_btn.grab_focus.call_deferred()
+	# take Enter. Focus moves to CANCEL, so a stray Enter does not delete the save.
+	cancel_btn.grab_focus.call_deferred()
 
 
 func _on_continue_confirmed(modal: Control, sequel: Dictionary) -> void:

@@ -629,8 +629,12 @@ func _open_confirm_modal(
 	UITheme.cancel_on_escape(_confirm_modal, _close_confirm_modal)
 	add_child(_confirm_modal)
 	# The modal blocks the mouse but not the keyboard; taking focus keeps Enter off the buttons beneath.
+	# A confirm that destroys something (the danger accent) starts on the safe button, so a stray Enter
+	# does nothing.
 	if field != null:
 		field.grab_focus.call_deferred()
+	elif confirm_accent == UITheme.DANGER:
+		cancel_btn.grab_focus.call_deferred()
 	else:
 		confirm_btn.grab_focus.call_deferred()
 
