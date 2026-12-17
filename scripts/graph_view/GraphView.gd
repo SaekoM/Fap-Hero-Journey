@@ -1839,7 +1839,6 @@ func _measure_items_width(items: Array) -> float:
 func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 	var item_type: String = item.get("type", "round")
 	var round_type: String = item.get("round_type", "normal") if item_type == "round" else ""
-	var is_boss: bool = round_type == "boss"
 	# Effect rounds (incl. un-migrated legacy cursed/blessed) take their node accent + glyph
 	# straight from the round's author-set visuals (see _effect_look).
 	var effect_look: Dictionary = (
@@ -1861,9 +1860,13 @@ func _make_node(item: Dictionary, is_terminal: bool = false) -> Control:
 		accent = effect_look["color"]
 	else:
 		accent = _type_color(item_type)
+	# A round's own glyph (boss, pool) comes from round_card_face, the same place as its sublabel.
+	var round_icon: String = (
+		str(round_card_face(item, map_mode)["icon"]) if item_type == "round" else ""
+	)
 	var icon: String
-	if is_boss:
-		icon = "⚔"
+	if round_icon != "":
+		icon = round_icon
 	elif not effect_look.is_empty():
 		icon = effect_look["icon"]
 	else:
@@ -2284,13 +2287,7 @@ func _type_sublabel(item: Dictionary) -> String:
 	match item_type:
 		"round":
 			var c: int = item.get("coins", 0)
-			var rt: String = item.get("round_type", "normal")
-			var rlabel: String = "ROUND"
-			match rt:
-				"boss":
-					rlabel = "BOSS ROUND"
-				"effect", "cursed", "blessed":
-					rlabel = "✦ EFFECT ROUND"
+			var rlabel: String = str(round_card_face(item, map_mode)["label"])
 			# Warmup and pending segments are badges on the node's edge (_node_markers), not text here.
 			return "%s   ♦ %d" % [rlabel, c] if c > 0 else rlabel
 		"shop":
@@ -2330,6 +2327,47 @@ func _type_sublabel(item: Dictionary) -> String:
 			var combine: String = "ALL" if str(item.get("loop_combine", "any")) == "all" else "ANY"
 			return "LOOP   EXIT %s OF %d" % [combine, conds.size()]
 	return ""
+
+
+# What a round's card says about its kind: {icon, label}. `icon` "" means the card's usual glyph (the round
+# arrow, or an effect round's own icon); `label` is the sublabel before the coin count. Pure, so the
+# builder's wording is tested without a canvas.
+#
+# The builder tells the author what a pool can roll and whether a boss has an authored fight. The player's
+# map (and the image export, which renders the same way) keeps both looking as they always did: a pool
+# card that said ENCOUNTER POOL, or showed a ⚔ inside it, would tell the player the next round is a roll
+# and that a boss is among the outcomes.
+#
+# Everything read here is in the node's data, so the card's content hash in _layout_graph already changes
+# when an entry, an entry's type or a boss's timeline does.
+static func round_card_face(item: Dictionary, on_player_map: bool) -> Dictionary:
+	match str(item.get("round_type", "normal")):
+		"boss":
+			var timeline: Variant = item.get("timeline", {})
+			var has_fight: bool = (
+				not on_player_map
+				and timeline is Dictionary
+				and not RoundTimeline.is_empty(timeline as Dictionary)
+			)
+			return {"icon": "⚔", "label": "BOSS FIGHT" if has_fight else "BOSS ROUND"}
+		"effect", "cursed", "blessed":
+			return {"icon": "", "label": "✦ EFFECT ROUND"}
+		"pool":
+			if on_player_map:
+				return {"icon": "", "label": "ROUND"}
+			var entries: Array = item.get("pool_entries", []) as Array
+			var label: String = "ENCOUNTER POOL · %d" % entries.size()
+			if _pool_can_roll_a_boss(entries):
+				label += " · ⚔"
+			return {"icon": "🎲", "label": label}
+	return {"icon": "", "label": "ROUND"}
+
+
+static func _pool_can_roll_a_boss(entries: Array) -> bool:
+	for entry: Variant in entries:
+		if entry is Dictionary and str((entry as Dictionary).get("round_type", "normal")) == "boss":
+			return true
+	return false
 
 
 # A compact one-line description of a single loop exit condition, for the Loop End node sublabel.
@@ -3613,8 +3651,46 @@ func center_on(key: String) -> void:
 	var ctr: Vector2 = node_center(key)
 	if ctr == Vector2.INF:
 		return
+	_center_on_canvas_point(ctr)
+
+
+# Selects the note at `index` on its own and pans to it (🔍 FIND).
+func focus_note(index: int) -> void:
+	if index < 0 or index >= _comment_ctrls.size():
+		return
+	_selected_ids = []
+	_selected_frames = []
+	_selected_comments = [index]
+	refresh()
+	graph_selection_changed.emit(_selected_ids)
+	var note: Variant = _comment_ctrls[index]
+	if not (note is Control and is_instance_valid(note)):
+		return  # inside a collapsed group: selected, but not drawn to pan to
+	_center_on_canvas_point(note.position + note.size * 0.5)
+
+
+# Selects the group at `index` on its own and pans to its top, where its name is (🔍 FIND). A large group
+# would put its header off screen if centred on its middle.
+func focus_frame(index: int) -> void:
+	if index < 0 or index >= _frame_ctrls.size():
+		return
+	_selected_ids = []
+	_selected_comments = []
+	_selected_frames = [index]
+	refresh()
+	graph_selection_changed.emit(_selected_ids)
+	var frame: Variant = _frame_ctrls[index]
+	if not (frame is Control and is_instance_valid(frame)):
+		return
+	var top_middle: Vector2 = frame.position + Vector2(frame.size.x * 0.5, 0.0)
+	_center_on_canvas_point(
+		top_middle + Vector2(0.0, minf(frame.size.y * 0.5, size.y * 0.3 / _zoom))
+	)
+
+
+func _center_on_canvas_point(canvas_point: Vector2) -> void:
 	_has_initial_center = true
-	_pan_offset = size * 0.5 - ctr * _zoom
+	_pan_offset = size * 0.5 - canvas_point * _zoom
 	_apply_transform()
 
 
@@ -3647,6 +3723,21 @@ func _apply_marker_style() -> void:
 
 
 # Restores the default zoom + top-center framing.
+# Where the author is looking and what they have selected, for restore_view_state to put back on a canvas
+# built later from the same journey (the builder is rebuilt after a test play).
+func view_state() -> Dictionary:
+	return {"pan": _pan_offset, "zoom": _zoom, "selected": _selected_ids.duplicate()}
+
+
+# Puts back a view_state. A node no longer in the graph drops out of the selection (set_selection).
+func restore_view_state(state: Dictionary) -> void:
+	_has_initial_center = true  # block any pending _center_initial_view re-pan
+	_zoom = clampf(float(state.get("zoom", 1.0)), ZOOM_MIN, ZOOM_MAX)
+	_pan_offset = state.get("pan", _pan_offset)
+	_apply_transform()
+	set_selection(state.get("selected", []))
+
+
 func reset_view() -> void:
 	_zoom = 1.0
 	_pan_offset = Vector2(size.x * 0.5, VIEW_TOP_MARGIN)

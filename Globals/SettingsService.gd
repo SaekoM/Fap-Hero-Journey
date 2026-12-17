@@ -66,9 +66,13 @@ const DEFAULT_SERIAL_INTERP_FACTOR: float = 1.6
 # such an id (a Buttplug linear) or the sentinel "serial". Serial stays a single T-code device
 # and is NOT part of the per-actuator mapping (Buttplug-only, by design).
 const DEFAULT_STROKE_TARGET: String = ""
+const DEFAULT_NO_DEVICE_PROMPT_SEEN: bool = false
 # Whether a round pauses by itself when the stroker disconnects (DEVICE_REMEDIATION_DESIGN.md 3.4). Off,
 # the round plays on and a banner names the device.
 const DEFAULT_PAUSE_ON_STROKER_DROP: bool = true
+# The device families the player ticked under CONNECTION → MY DEVICES (MyDevices.FAMILIES). Display only:
+# Options folds the others away. Empty shows everything.
+const DEFAULT_MY_DEVICES: Array = []
 const DEFAULT_VIBRATION_ROUTES: Dictionary = {}  # { actuator_id: "vibe1"|"vibe2"|"stroke" }
 const DEFAULT_CONSTRICT_ROUTES: Dictionary = {}  # { actuator_id: true }
 
@@ -373,10 +377,37 @@ func get_stroke_target() -> String:
 	return str(_config.get_value("routing", "stroke_target", DEFAULT_STROKE_TARGET))
 
 
+# Whether the player has answered the one-time "no device set up" prompt before their first run (shown by
+# JourneySelect, either answer counts). Defaults to false so a new install asks once.
+func get_no_device_prompt_seen() -> bool:
+	return bool(
+		_config.get_value("routing", "no_device_prompt_seen", DEFAULT_NO_DEVICE_PROMPT_SEEN)
+	)
+
+
+func set_no_device_prompt_seen(value: bool) -> void:
+	_config.set_value("routing", "no_device_prompt_seen", value)
+
+
 # The stroker the player picked themselves (the STROKER button). StrokerChoice goes back to it whenever it is
 # connected; "" until they pick one.
 func get_preferred_stroke_target() -> String:
 	return str(_config.get_value("routing", "preferred_stroke_target", ""))
+
+
+# MY DEVICES ticks (see DEFAULT_MY_DEVICES). has_my_devices is false until they are first saved, which is
+# how Options knows to derive them once from what is set up.
+func get_my_devices() -> Array:
+	var saved: Variant = _config.get_value("routing", "my_devices", DEFAULT_MY_DEVICES)
+	return (saved as Array).duplicate() if saved is Array else DEFAULT_MY_DEVICES.duplicate()
+
+
+func has_my_devices() -> bool:
+	return _config.has_section_key("routing", "my_devices")
+
+
+func set_my_devices(families: Array) -> void:
+	_config.set_value("routing", "my_devices", families.duplicate())
 
 
 func get_pause_on_stroker_drop() -> bool:

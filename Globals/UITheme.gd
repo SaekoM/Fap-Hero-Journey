@@ -1057,6 +1057,19 @@ func is_backdrop_click(event: InputEvent) -> bool:
 	)
 
 
+# Esc answers a confirm modal the way its cancel button does, as the engine's own dialogs did before
+# they were replaced by themed modals. Key presses reach the modal from whichever of its buttons has
+# focus, so the modal should give one of them focus when it opens.
+func cancel_on_escape(modal: Control, on_cancel: Callable) -> void:
+	modal.gui_input.connect(_on_modal_key.bind(on_cancel))
+
+
+func _on_modal_key(event: InputEvent, on_cancel: Callable) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		on_cancel.call()
+
+
 # The prompt a builder editor shows when something just added is being closed with work in it but no
 # name, which it needs to be kept. NAME IT leads — `on_keep` puts the cursor in the name field, since a
 # name is the one thing missing — and DISCARD (`on_discard`) is the explicit way to say the add was a

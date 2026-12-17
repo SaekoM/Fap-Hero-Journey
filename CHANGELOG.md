@@ -346,13 +346,81 @@
   THE MAP** puts ＋ on new nodes and ● on changed ones. A node that only moved is not a change. **SAVE JOURNEY**
   shows the same list first, with **SAVE** and **CANCEL**, when anything changed, and says that saving clears
   your saved run and scores; **< BACK**'s prompt lists the changes too. Test plays save without asking.
+- **🔍 Find (Ctrl + F).** The new 🔍 beside **⊡ FIT** lists every node, note and group, under its kind, and
+  goes to the one you pick. It finds them by name and by what's inside: fork choices, storyboard lines, media
+  file names, and the flags and counters a node uses. A match that isn't in the name shows under it, and
+  **Enter** goes to the first match.
 - **Encounter problems are named when you save.** What the encounter editor marks with ⚠ (an attack with no
   script, overlapping attacks, a QTE with no game, a branch with no events…) used to show only while that
   editor was open. Now the round gets a ⚠ on the canvas too, and saving names it with the first problem and
   how many there are. They are warnings: the journey still saves.
+- **A boss's timeline is now called its BOSS FIGHT.** "Encounter" meant two things: the random pick of a pool
+  round, and a boss's authored fight. It keeps the first meaning only. The boss side now reads **BOSS FIGHT
+  TIMELINE (OPTIONAL)**, **◆ BUILD BOSS FIGHT**, **◆ EDIT BOSS FIGHT (N)**, **⚙ BOSS FIGHT** and **SAVE BOSS
+  FIGHT**, and the save warnings say *Its boss fight has a problem*. Nothing saved changes.
+- **The builder says up front when saving needs ffmpeg.** Opening it without ffmpeg (with Auto-Transcode on)
+  shows a strip along the bottom of the canvas with **⚙ OPTIONS** and the way to **⭳ GET FFMPEG**, instead of
+  the first save failing. **✕** hides it; it goes by itself once ffmpeg is found. The randomizer shows the same
+  note, since preparing a run needs ffmpeg too.
+- **Pool rounds and boss fights show on the canvas.** A pool round reads 🎲 *ENCOUNTER POOL · N*, with *· ⚔* when
+  a boss can be rolled, and a boss with a boss fight built reads *BOSS FIGHT*. The player's map still shows a pool
+  as a plain round.
+- **A pool's WEIGHT shows the chance it gives**, *≈ 25%* beside each encounter, updated on every row as you change
+  any weight, with a tooltip saying what weight does.
+- **Opening a journey or a draft frames it**, as **⊡ FIT** does, instead of leaving it off-centre at the side
+  panel's edge. Coming back from a test play puts the canvas back where you left it: the same pan and zoom,
+  with the same nodes selected.
+- **The boss fight's health bar says what TIME and SCORE mean.** A line under **Health bar follows** reads *A
+  countdown. This fight cannot be won or lost.* or *The player empties it by scoring. Winning, attempts and
+  healing apply.* On TIME, the settings that only a SCORE fight uses (**Score to defeat** and **USE**,
+  **Attempts**, both healing settings, **SKIP AHEAD ON WIN**, the win's flag and blocks) are greyed out rather
+  than hidden, and keep their values.
+- **Boss Health Left in a rule reads what the bar shows.** On a TIME bar that is the clip's progress, as the
+  boss fight's preview already tested it; the round itself used to read score against the target there. A TIME
+  bar no longer heals or shows RECOVERING while paused.
+
+### ◆ Playing
+
+- **Pausing shows a card with the keys that work in this round**, low on the left, gone on resume. Its title
+  reads **PAUSED · SCORE DRAINING** while the pause is taking points, so the drain is no longer a surprise. Pauses
+  the game makes itself show nothing. The HUD's **PAUSE**, **INVENTORY**, **OPTIONS** and **MENU** buttons name
+  their keys when hovered.
+- **The boss intro card only states rules that hold.** **NO ITEMS** shows only when items really are locked,
+  **FORCED MODIFIERS** only when the boss has some, and the line goes when neither applies. A fight that can be
+  won or lost says how: *EMPTY THE BAR TO WIN · 3 ATTEMPTS*.
+- **A boss fight with no ending of its own says VICTORY or DEFEATED.** A SCORE fight whose ending has no cast or
+  audio blocks shows the banner under the health bar, held longer than a phase banner, and so does **ATTEMPT N**
+  on a replay. Endings with blocks play as before.
+- **An empty catalogue says where journeys come from**: **⬇ IMPORT**, the **Get More Journeys** card, or **BUILD
+  JOURNEY** on the main menu. A filter that matches nothing still says so.
+- **A first run with no device set up asks once** whether to **CONNECT A DEVICE** (Options opens on
+  **CONNECTION**) or **PLAY WITHOUT**. It never asks again, and a stroker that is set up but not connected still
+  gets its own warning.
+- **The attempt pips under a boss's health bar are labelled ATTEMPTS**, and a TIME bar, which never replays, no
+  longer shows pips for an attempts value left over from SCORE.
+- **The "⚔ ENCOUNTER!" card names the encounter** it rolled, when its author gave it a name: the name fades in
+  under the heading before the card clears. Unnamed encounters, and names that are only the video's file name,
+  play the card as before.
+- **Screens read and behave more alike.** The randomizer's back buttons read **< BACK** like every other
+  screen's, and the HUD's pause button always reads **⏸ PAUSE**. The last grey system dialogs (continuing into a
+  sequel over a saved run, the randomizer's save preset, clear library and missing Stash clips, moving the
+  journeys folder, saving a round template) are now the app's own dialogs. The main menu opens with **START**
+  focused, so Enter starts and the arrow keys move without a Tab first. On **OPTIONS → GENERAL** the
+  **FULLSCREEN** switch sits in the same column as the others. The journey list's dialog titles are in capitals, as everywhere else. On **DEVICES** a device that could be the stroker
+  offers **USE AS STROKER**. On **TIMING** each delay slider marks 0 ms, and **◎ CALIBRATE SYNC** is the page's
+  main button. The journey list explains **ACTIONS** and the scoreboard's marks (**CONTINUED**, **ASSISTED**,
+  **↺ RESTARTED**, **✗ ROUND n/m**) when hovered, and the boss fight editor calls a phase a phase throughout.
+- **Options shows a creator's settings apart from a player's.** **ANIMATED BUILDER BACKGROUND** moved from
+  DISPLAY to its own **JOURNEY BUILDER** section at the bottom of **GENERAL**, above **TRANSCODING**.
+- **MULTI-AXIS follows Your device.** A stroke-only device shows just the **Your device** row; picking OSR2,
+  OSR2 + twist or SR6 shows the range sliders for the axes that device has, and **Auto Twist** when it has a
+  twist. Saved ranges are kept.
+- **The randomizer's switches are in capitals** (**CUT INTO PARTS**, **ONE CLIP PER VIDEO**, **INCLUDE
+  VIBRATOR-ONLY CLIPS**, **BOSS FINALE**, **INTENSITY BUILD-UP**), and the preset row's **DEL** reads **DELETE**.
 
 ### ◆ Devices
 
+- **The Handy connection key is hidden as you type it**, like the Autoblow device token.
 - **A stroker that drops between rounds is waited for too.** On a storyboard, in a shop, at a fork or in a
   mini-game, the same card appears and the screen waits where it is until the device is back.
 - **FHJ notices when a device drops, for every kind of device.** The banner now names the device and says what to
@@ -376,6 +444,14 @@
   when the Handy is back.
 - **An Intiface device that returns under another number moves again at once**, without a pause.
 - A vibrator, constrict or oscillate device, or restim, that drops shows a notice and rejoins when it is back.
+- **MY DEVICES: tick what you own.** A row at the top of **OPTIONS → CONNECTION** has a tick for each kind of
+  device. The sections of the rest fold away under **▸ OTHER DEVICES**, and **DEVICES** and **TIMING** leave out
+  their settings. Nothing ticked shows everything; a device that is connected, is your stroker or has a saved key
+  always shows; ticking never connects, disconnects or changes a setting. Options ticks what you have set up the
+  first time it opens.
+- **A device you never set up no longer looks like an error.** Its status reads **NOT CONNECTED** in grey; the red
+  ✕ is kept for a connect that failed or a connection that dropped. Every section's buttons now look alike and read
+  **CONNECT** / **DISCONNECT** and **TEST**, and **SCAN** says why it is greyed out until Intiface is connected.
 
 ### ◆ Support
 
@@ -383,6 +459,8 @@
   last sessions, your settings without the Handy and Stash keys, a summary of your system and devices, and the
   record of your last run. Your user name is taken out of file paths. FHJ sends nothing anywhere: the file goes to
   your Downloads folder.
+- **OPTIONS → ABOUT shows the version** you are running, and **LINKS** has **COMMUNITY FORUM** (it asks before
+  opening your browser) and **WHAT'S NEW** (the release notes).
 
 ### ◆ Fixes
 

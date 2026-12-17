@@ -245,6 +245,14 @@ const PAUSE_PENALTY_PER_SEC: int = 10
 var _options_open: bool = false
 var _pause_penalty_accum: float = 0.0
 
+# The card shown while the player has paused: "PAUSED", plus "SCORE DRAINING" while the penalty above is
+# actually taking points, over the keys that work in this round. GameLoop builds and frees it from
+# _refresh_pause_card each frame, so it can never outlive the pause or show over a system pause.
+var _pause_card: PanelContainer = null
+var _pause_card_title: Label = null
+const PAUSE_CARD_MARGIN: int = 24
+const PAUSE_CARD_FADE_SECS: float = 0.2
+
 # True while a full-screen overlay (shop / fork / storyboard) is active.
 # Used to suppress gameplay hotkeys that should not fire through an overlay.
 var _is_overlay_open: bool = false
@@ -320,6 +328,9 @@ var _boss_progress_id: String = ""
 # card is played in _start_round_after_gates (before any boss intro), not in _begin_round, so
 # a rolled boss stays a surprise until the card slides away.
 var _pending_encounter_card: bool = false
+# The drawn pool entry's name as its author wrote it, shown on the card once "ENCOUNTER!" has held; "" when
+# the entry has none (JourneyData.authored_encounter_name), and the card then plays as it always did.
+var _pending_encounter_name: String = ""
 var _boss_frame: Panel = null
 
 # Cursed round: random negative effect(s) rolled at the start. Distinct from a
@@ -396,6 +407,12 @@ const REVEAL_HOLD_SECS: float = 2.6
 # Pool-round "ENCOUNTER!" card hold — punchier than the effect reveal (a mystery
 # beat, not a modifier to read).
 const ENCOUNTER_HOLD_SECS: float = 1.2
+# A named encounter's name then fades in under "ENCOUNTER!" and holds long enough to read: 1.2 s more
+# on the card in all. An unnamed encounter's card keeps the old timing exactly.
+const ENCOUNTER_NAME_FADE_SECS: float = 0.2
+const ENCOUNTER_NAME_HOLD_SECS: float = 1.0
+# The name line's width, so a long name wraps inside the card rather than widening it off screen.
+const ENCOUNTER_NAME_MIN_W: float = 420.0
 # Cleanse / endure decision (only when the round is resolvable): pay to lift the
 # effects mid-round, or endure to the end for the round's endure_reward bonus. Its
 # own floating button (not in the HUD, so a Fog effect can't lock the player out).
@@ -421,6 +438,13 @@ var _finish_rounds_total: int = 0
 # the rest of the run: gating the round-end path on that flag would also block every aftercare round from
 # ever ending. This one covers exactly the await and no more.
 var _outcome_playing: bool = false
+# The WIN moment holds while the round plays on, so the round can end underneath it: the clip finishes,
+# or the player skips. _on_round_ended stands down during any outcome hold, and nothing fires it twice,
+# so an end that arrives inside the win hold is kept here and carried out by _win_the_fight when the
+# hold is over. Only the win hold does this: the defeat and "I came" holds end the round themselves.
+var _win_hold_active: bool = false
+var _round_end_held_back: bool = false
+var _held_back_end_was_a_skip: bool = false
 
 # ── Player state for the encounter's conditions ──────────────────────────────
 # Stroke pace is derived by SAMPLING the running stroke count, not by counting strokes here: the
@@ -747,6 +771,7 @@ func _process(delta: float) -> void:
 	_tick_device_hold()
 	_tick_replacement_audio()
 	_apply_pause_penalty(delta)
+	_refresh_pause_card()
 	_apply_pause_regen(delta)
 	_push_boss_stance()
 	_push_device_lock()
@@ -766,16 +791,119 @@ func _process(delta: float) -> void:
 # checkpoint banner, shops/forks/storyboards) don't set _paused / _options_open,
 # so they're exempt. The accumulator resets the moment play resumes.
 func _apply_pause_penalty(delta: float) -> void:
-	# A round held for a dropped device is not the player resting, and neither is the visit to Options
-	# made from it to reconnect.
-	var not_resting: bool = _device_hold or _options_open_over_a_hold or _options_open_over_a_game
-	if not_resting or not (_paused or _options_open):
+	if not _pause_penalty_applies():
 		_pause_penalty_accum = 0.0
 		return
 	_pause_penalty_accum += delta
 	while _pause_penalty_accum >= 1.0:
 		_pause_penalty_accum -= 1.0
 		ScoreService.PenalizeScore(PAUSE_PENALTY_PER_SEC)
+
+
+# Whether the player is resting in a way the penalty counts. A round held for a dropped device is not the
+# player resting, and neither is the visit to Options made from it to reconnect.
+func _pause_penalty_applies() -> bool:
+	var not_resting: bool = _device_hold or _options_open_over_a_hold or _options_open_over_a_game
+	return not not_resting and (_paused or _options_open)
+
+
+# Whether the penalty is taking points right now. PenalizeScore floors this round's score at zero, so a
+# round with nothing scored yet loses nothing, and the card should not claim it does.
+func _pause_penalty_draining() -> bool:
+	return _pause_penalty_applies() and ScoreService.CurrentRoundScore > 0
+
+
+# Shows the pause card while the player has paused, and only then. System pauses (boss intro, checkpoint
+# gate, shops, forks, storyboards, mini-games, the device-drop hold, "I came") and the Options screen
+# never show it. Built on the frame the pause starts, so its key list matches the round at that moment.
+func _refresh_pause_card() -> void:
+	var wanted: bool = (
+		_paused
+		and not _is_overlay_open
+		and not _device_hold
+		and not _finish_tearing_down
+		and not _options_open
+		and not _map_open
+	)
+	if not wanted:
+		if is_instance_valid(_pause_card):
+			_pause_card.queue_free()
+		_pause_card = null
+		_pause_card_title = null
+		return
+	if not is_instance_valid(_pause_card):
+		_build_pause_card()
+	var title: String = "PAUSED  ·  SCORE DRAINING" if _pause_penalty_draining() else "PAUSED"
+	if _pause_card_title.text != title:
+		_pause_card_title.text = title
+		_pause_card_title.add_theme_color_override(
+			"font_color", UITheme.ERROR_SOFT if title != "PAUSED" else UITheme.WHITE_SOFT
+		)
+
+
+# A compact card low on the left, clear of the middle of the video: the title line, then one
+# row per key that works in this round (PauseKeys decides which). Ignores the mouse throughout, so it
+# never swallows a click meant for the HUD or the video.
+func _build_pause_card() -> void:
+	_pause_card = PanelContainer.new()
+	_pause_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_card.anchor_left = 0.0
+	_pause_card.anchor_right = 0.0
+	_pause_card.anchor_top = 1.0
+	_pause_card.anchor_bottom = 1.0
+	_pause_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_pause_card.offset_left = PAUSE_CARD_MARGIN
+	# Above the HUD bar (and the effect chips that share its strip), so neither is covered while paused.
+	_pause_card.offset_bottom = -(HUD_BAR_HEIGHT + PAUSE_CARD_MARGIN)
+	var plate: StyleBoxFlat = StyleBoxFlat.new()
+	plate.bg_color = Color(0.04, 0.0, 0.06, 0.85)
+	plate.border_color = UITheme.PURPLE_TEXT
+	plate.set_border_width_all(1)
+	plate.set_corner_radius_all(8)
+	plate.content_margin_left = 16
+	plate.content_margin_right = 16
+	plate.content_margin_top = 10
+	plate.content_margin_bottom = 12
+	_pause_card.add_theme_stylebox_override("panel", plate)
+
+	var column: VBoxContainer = VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation", 8)
+	_pause_card.add_child(column)
+
+	_pause_card_title = Label.new()
+	_pause_card_title.text = "PAUSED"
+	UITheme.style_label(_pause_card_title, UITheme.WHITE_SOFT, 14, true)
+	column.add_child(_pause_card_title)
+
+	var keys: GridContainer = GridContainer.new()
+	keys.columns = 2
+	keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	keys.add_theme_constant_override("h_separation", 14)
+	keys.add_theme_constant_override("v_separation", 3)
+	column.add_child(keys)
+	var facts: Dictionary = {
+		"map_enabled": _map_enabled,
+		"items_allowed": _items_allowed,
+		"finish_offered": _finish_available(),
+		"finish_label": _finish_label,
+		"serial_connected": SerialDeviceService.SerialConnected,
+		"intiface_connected": ButtplugService.BpConnected,
+		"delay_step_ms": DELAY_STEP,
+	}
+	for row: Dictionary in PauseKeys.rows(facts):
+		var key_lbl: Label = Label.new()
+		key_lbl.text = str(row["key"])
+		UITheme.style_label(key_lbl, UITheme.CYAN, 11, true)
+		keys.add_child(key_lbl)
+		var action_lbl: Label = Label.new()
+		action_lbl.text = str(row["action"])
+		UITheme.style_label(action_lbl, UITheme.PURPLE_TEXT, 11, true)
+		keys.add_child(action_lbl)
+
+	add_child(_pause_card)
+	_pause_card.modulate.a = 0.0
+	create_tween().tween_property(_pause_card, "modulate:a", 1.0, PAUSE_CARD_FADE_SECS)
 
 
 # Whether the boss is mid-move, by either route: the override engine driving an attack from the attack
@@ -819,7 +947,8 @@ func _apply_pause_regen(delta: float) -> void:
 		_device_hold or _options_open_over_a_hold or _options_open_over_a_game
 	)
 	var resting: bool = (_paused or _options_open) and not for_the_device
-	if not resting or not _hp_bar_active or _timeline_data.is_empty():
+	# Healing gives back damage, and only a SCORE bar is made of damage: a TIME bar is the clock.
+	if not resting or not _hp_bar_active or not _is_score_fight():
 		_pause_regen_accum = 0.0
 		return
 	var per_sec: int = int(_timeline_data.get("pause_regen_per_sec", 0))
@@ -1430,6 +1559,7 @@ func _load_current_round() -> void:
 	# type — a rolled boss telegraphs with its own intro card. The mystery reveal card is deferred
 	# to _start_round_after_gates so it plays before that boss intro. Must run before the flags.
 	_pending_encounter_card = false
+	_pending_encounter_name = ""  # set by _resolve_pool_round for the drawn entry
 	# Cleared per round, never carried: _resolve_pool_round narrows it to the drawn entry, and the
 	# fallback below fills in the plain node id for every other kind of round.
 	_boss_progress_id = ""
@@ -1443,7 +1573,7 @@ func _load_current_round() -> void:
 	_progress.value = 0.0
 	_paused = false
 	_end_timer.paused = false
-	_pause_btn.text = "|| PAUSE"
+	_pause_btn.text = "⏸ PAUSE"
 	_update_muffle()  # a new round never starts muffled (e.g. paused → next round)
 
 	# A non-pool round's fight is the node's own; a pool round set this to the drawn entry above.
@@ -1476,7 +1606,7 @@ func _start_round_after_gates(round: Dictionary) -> void:
 	var enc_root: Control = null
 	if _pending_encounter_card:
 		_pending_encounter_card = false
-		enc_root = await _show_encounter_card()
+		enc_root = await _show_encounter_card(_pending_encounter_name)
 		_apply_round_label(round)  # reveal the real (possibly BOSS) label now the card is done
 	# The intro card is a per-round toggle (BOSS_ROUND_DESIGN §7.1). Default ON, so every boss authored
 	# before the switch existed still telegraphs exactly as it did; an author who opens cold into their
@@ -1520,6 +1650,8 @@ func _begin_round(round: Dictionary, cover: Control = null) -> void:
 	# round happens to sit between two scenes.
 	SettingMusic.pause()
 	_round_ended_guard = false  # a fresh round can end once again
+	_win_hold_active = false
+	_round_end_held_back = false
 	_cancel_override()  # cut any override still playing from the previous round (cut-at-round-end)
 	_clip_fade_started = false  # a fresh round can run its own tail-of-clip fade once again
 	ScoreService.StartRound()
@@ -2220,13 +2352,35 @@ func _show_boss_intro(round: Dictionary) -> void:
 		fx_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
 		col.add_child(fx_lbl)
 
-	var rules_lbl: Label = Label.new()
-	rules_lbl.text = "NO ITEMS  ·  FORCED MODIFIERS"
-	rules_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rules_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rules_lbl.add_theme_color_override("font_color", card_look.quiet_words(UITheme.TEXT_HINT))
-	rules_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
-	col.add_child(rules_lbl)
+	# Only the rules that hold for THIS round. Read from the round's data, not _items_allowed_here(): the
+	# card is up before _begin_round loads the timeline, so _timeline_data still belongs to the last round.
+	var forced_count: int = (
+		(round.get("boss_modifiers", []) as Array).size()
+		+ boss_fx.size()
+		+ JourneyData.catalog_subset(JourneyData.SENSORY_CATALOG, round.get("sensory", [])).size()
+	)
+	var rule_parts: Array[String] = RoundTimeline.intro_rule_parts(
+		RoundTimeline.items_allowed_in(round.get("timeline", {})), forced_count
+	)
+	if not rule_parts.is_empty():
+		var rules_lbl: Label = Label.new()
+		rules_lbl.text = "  ·  ".join(PackedStringArray(rule_parts))
+		rules_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rules_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rules_lbl.add_theme_color_override("font_color", card_look.quiet_words(UITheme.TEXT_HINT))
+		rules_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
+		col.add_child(rules_lbl)
+
+	# A fight that can be won or lost says how, so the player knows what the bar is for before BEGIN.
+	var goal_line: String = RoundTimeline.intro_goal_line(round.get("timeline", {}))
+	if goal_line != "":
+		var goal_lbl: Label = Label.new()
+		goal_lbl.text = goal_line
+		goal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		goal_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		goal_lbl.add_theme_color_override("font_color", card_look.text)
+		goal_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(13))
+		col.add_child(goal_lbl)
 
 	var begin_btn: Button = Button.new()
 	begin_btn.text = "⚔  BEGIN"
@@ -2539,6 +2693,7 @@ func _resolve_pool_round(round: Dictionary) -> void:
 	var e: Dictionary = entries[idx]
 	if no_repeat:
 		GameState.MarkPoolClipPlayed(str(e.get("video_path", "")))
+	_pending_encounter_name = JourneyData.authored_encounter_name(e)
 	round["video_path"] = str(e.get("video_path", ""))
 	round["funscript_path"] = str(e.get("funscript_path", ""))
 	round["axis_scripts"] = (e.get("axis_scripts", {}) as Dictionary).duplicate(true)
@@ -2570,9 +2725,10 @@ func _resolve_pool_round(round: Dictionary) -> void:
 
 
 # The mystery "ENCOUNTER!" reveal for a pool round: slides in from the right, holds,
-# slides out to the left. Awaited by _begin_round before playback. Deliberately shows
-# no name — the video reveals which encounter it is.
-func _show_encounter_card() -> Control:
+# slides out to the left. Awaited by _begin_round before playback. When the drawn entry has a name its
+# author wrote (`encounter_name`), the name fades in under "ENCOUNTER!" once that has held, and holds long
+# enough to read; an unnamed entry's card is exactly the old one, and the video reveals which it is.
+func _show_encounter_card(encounter_name: String = "") -> Control:
 	var accent: Color = UITheme.MAGENTA
 
 	var root: Control = Control.new()
@@ -2596,13 +2752,33 @@ func _show_encounter_card() -> Control:
 	_dress_round_card(panel, ps, false)
 	root.add_child(panel)
 
+	# A column, so a name can sit under the heading. Unnamed, it holds the heading alone and the card is
+	# the same size as it always was.
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	panel.add_child(column)
+
 	var label: Label = Label.new()
 	label.text = "⚔  ENCOUNTER!"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var card_look: JourneyStyle = _journey_look()
 	HudStyle.make_heading(label, card_look.accent_words(accent), card_look)
 	label.add_theme_font_size_override("font_size", 44)
-	panel.add_child(label)
+	column.add_child(label)
+
+	# Laid out from the start but see-through, so fading it in later does not resize and re-centre the
+	# card under the player's eyes.
+	var name_lbl: Label = null
+	if encounter_name != "":
+		name_lbl = Label.new()
+		name_lbl.text = encounter_name.to_upper()
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.custom_minimum_size = Vector2(ENCOUNTER_NAME_MIN_W, 0)  # autowrap needs a width
+		HudStyle.make_heading(name_lbl, card_look.accent_words(accent), card_look)
+		name_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(24))
+		name_lbl.modulate.a = 0.0
+		column.add_child(name_lbl)
 
 	await get_tree().process_frame  # let the panel size itself before centering
 	var target: Vector2 = (root.size - panel.size) / 2.0
@@ -2618,6 +2794,13 @@ func _show_encounter_card() -> Control:
 	await get_tree().create_timer(ENCOUNTER_HOLD_SECS).timeout
 	if not is_inside_tree():
 		return null
+	if name_lbl != null:
+		var name_in: Tween = create_tween()
+		name_in.tween_property(name_lbl, "modulate:a", 1.0, ENCOUNTER_NAME_FADE_SECS)
+		await name_in.finished
+		await get_tree().create_timer(ENCOUNTER_NAME_HOLD_SECS).timeout
+		if not is_inside_tree():
+			return null
 	# Hand the card back up — the caller fades it out after the round starts (video reveal), or before the
 	# boss intro, instead of self-fading to black here.
 	return root
@@ -3618,7 +3801,12 @@ func _on_round_ended(skipped: bool = false) -> void:
 	# end of a clip would see the video's own `finished` land mid-hold — and this function would clear
 	# the cue layer and stop the audio out from under the ending the author wrote. The FINISH path owns
 	# its own teardown (see _finish_journey), so while it is holding the natural end must stand down.
-	if _round_ended_guard or _outcome_playing:
+	if _round_ended_guard:
+		return
+	if _outcome_playing:
+		if _win_hold_active:
+			_round_end_held_back = true
+			_held_back_end_was_a_skip = skipped
 		return
 	_round_ended_guard = true
 	# Before the defeat moment below, not after it: during that hold "I came" would start a second
@@ -4372,6 +4560,7 @@ func _exit_test_to_builder() -> void:
 	_video.stop()
 	FunscriptPlayer.Stop()
 	JourneyBuilder.edit_journey = _test_return_journey
+	JourneyBuilder.returning_from_a_test = true
 	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
 
 
@@ -4797,7 +4986,7 @@ func _set_paused(on: bool) -> void:
 		_autoblow_pause()
 	else:
 		FunscriptPlayer.Resume()
-		_pause_btn.text = "|| PAUSE"
+		_pause_btn.text = "⏸ PAUSE"
 		_handy_resume()
 		_autoblow_resume()
 	_update_muffle()
@@ -5339,7 +5528,7 @@ func _enable_hp_bar(boss_name: String, phase_marks: Array = [], y: float = -1.0)
 		y if y >= 0.0 else float(_timeline_data.get("hp_bar_y", RoundTimeline.DEFAULT_HP_BAR_Y))
 	)
 	_boss_hud.setup(boss_name, phase_marks, at, _boss_bar_color())
-	_boss_hud.set_attempts(_boss_attempt, maxi(1, int(_timeline_data.get("max_attempts", 1))))
+	_boss_hud.set_attempts(_boss_attempt, RoundTimeline.attempts_shown(_timeline_data))
 
 
 # Drops the boss HUD and gives the ordinary progress bar back.
@@ -5493,8 +5682,16 @@ func _damage_fraction(elapsed_fraction: float) -> float:
 # reward would be backwards, and the remaining clip reads as aftermath.
 func _win_the_fight() -> void:
 	_clear_boss_progress()
+	_win_hold_active = true
 	await _play_outcome(RoundTimeline.ON_WON)
+	_win_hold_active = false
 	_apply_outcome_flag("won_flag")
+	if _round_end_held_back:
+		# The round ended while the win moment was holding. End it now, the way it asked to end; there
+		# is no clip left to jump ahead in.
+		_round_end_held_back = false
+		_on_round_ended(_held_back_end_was_a_skip)
+		return
 	_jump_after_win()
 	# The round is deliberately NOT ended here. The video is the content, and cutting it short as a
 	# reward would be backwards — the remaining clip plays as aftermath and the round finishes on its own
@@ -5690,7 +5887,10 @@ func _fight_is_lost() -> bool:
 func _boss_stance() -> String:
 	# Pause is the outermost state: nothing else is happening, and if she is clawing health back the bar
 	# must say so rather than sit on whatever stance the clip was inside when the player stopped.
-	if (_paused or _options_open) and int(_timeline_data.get("pause_regen_per_sec", 0)) > 0:
+	var heals_while_paused: bool = (
+		_is_score_fight() and int(_timeline_data.get("pause_regen_per_sec", 0)) > 0
+	)
+	if (_paused or _options_open) and heals_while_paused:
 		return RoundTimeline.STANCE_RECOVERING
 	# An attack outranks anything else authored. During one the script being played is HERS, so the
 	# score it deals is hers rather than the player's (§13.7) — counting it would have the boss damaging
@@ -5729,7 +5929,21 @@ func _boss_damage_total() -> int:
 func _boss_health_left() -> float:
 	if _timeline_data.is_empty():
 		return 1.0
-	return 1.0 - RoundTimeline.damage_fraction(_timeline_data, _boss_damage_total())
+	# What the bar shows, by the same rule it is drawn with (_damage_fraction): score against the
+	# target on SCORE, the clip's progress on TIME. A rule reading `boss_hp` then sees the bar the
+	# player sees, which is also what the editor's preview tests it against.
+	return 1.0 - _damage_fraction(_round_elapsed_fraction())
+
+
+# How far through the clip the round is, 0..1: the number the progress bar and a TIME health bar show.
+# Zero while the length is not known yet.
+func _round_elapsed_fraction() -> float:
+	if _video == null:
+		return 0.0
+	var length_s: float = _video.get_stream_length()
+	if length_s <= 0.0:
+		return 0.0
+	return clampf(_video.stream_position / length_s, 0.0, 1.0)
 
 
 # Adds this tick's earnings to the pass. The DELTA, not the total: the score is cumulative and adding it
@@ -5769,9 +5983,7 @@ func _boss_just_fell() -> bool:
 func _items_allowed_here() -> bool:
 	if not _is_boss_round:
 		return true
-	if _timeline_data.is_empty():
-		return false
-	return bool(_timeline_data.get("items_allowed", true))
+	return RoundTimeline.items_allowed_in(_timeline_data)
 
 
 # One item was used. Counted for the conditions and remembered by kind AND id, because "they cleansed"
@@ -5851,7 +6063,10 @@ func _tick_round_timeline(delta: float) -> void:
 		var bgm: Dictionary = _timeline_data.get("bgm", {})
 		if str(bgm.get("clip", "")) != "":
 			_ensure_audio_cues().play_bgm(bgm)
-		if _timeline_scheduler.is_idle():
+		# A fight with no events can still have a job: a health bar to show, or a SCORE bar to empty for
+		# the win. Dropping it for an empty track would take the bar, the win and the attempts with it.
+		var bar_only_fight: bool = bool(_timeline_data.get("hp_bar", true)) or _is_score_fight()
+		if _timeline_scheduler.is_idle() and not bar_only_fight:
 			# Nothing survived resolution (e.g. only unresolvable anchors). Drop the whole subsystem
 			# rather than tick it every frame for the rest of the round.
 			_timeline_data = {}
@@ -5867,7 +6082,7 @@ func _tick_round_timeline(delta: float) -> void:
 			# previous pass, would look like a bug rather than progress. Reuses the phase banner: it
 			# already fades in, holds and fades out in exactly the right place under the bar.
 			if _boss_attempt > 1:
-				_boss_hud.show_phase("ATTEMPT %d" % _boss_attempt)
+				_boss_hud.show_phase("ATTEMPT %d" % _boss_attempt, BossHud.KEY_BANNER_HOLD_SECS)
 			# The bar is created on the first tick, which may be after a window has already opened.
 			_push_boss_stance()
 	_apply_timeline_decisions(
@@ -6392,7 +6607,18 @@ func _play_outcome(on_mode: String) -> void:
 		return
 	var events: Array = _timeline_scheduler.outcome_events(on_mode)
 	if events.is_empty():
-		return
+		# Nothing authored for this ending. A SCORE fight was won or lost, and saying nothing leaves the
+		# player unsure the fight even ended, so it gets the built-in banner and the same hold a cue gets.
+		# A TIME bar only runs out with the clip, so it has no verdict to announce and stays silent.
+		if not _is_score_fight():
+			return
+		_show_outcome_banner("VICTORY" if on_mode == RoundTimeline.ON_WON else "DEFEATED")
+		# A win plays on as aftermath, so its banner needs no hold: it fades by itself over the clip.
+		# Holding would also raise _outcome_playing, and _on_round_ended stands down while that is up,
+		# so a clip that ended inside the hold would never end the round. A defeat is followed by
+		# teardown, which would take the banner with it, so that one does hold.
+		if on_mode == RoundTimeline.ON_WON:
+			return
 	_outcome_playing = true
 	for event: Dictionary in events:
 		match str(event.get("track", "")):
@@ -6406,6 +6632,22 @@ func _play_outcome(on_mode: String) -> void:
 	if hold_ms > 0:
 		await get_tree().create_timer(hold_ms / 1000.0).timeout
 	_outcome_playing = false
+
+
+# Whether this round's fight can be won or lost: its health bar follows SCORE. A TIME bar only drains with
+# the clip, so it has no verdict.
+func _is_score_fight() -> bool:
+	return str(_timeline_data.get("hp_source", RoundTimeline.HP_TIME)) == RoundTimeline.HP_SCORE
+
+
+# The built-in VICTORY / DEFEATED line for an ending the author left without cues. It goes where the
+# fight's own banners go (under the health bar, like ATTEMPT n), held longer than a phase banner. With
+# the bar switched off there is no boss HUD to hold it, so it falls back to the round's toast.
+func _show_outcome_banner(text: String) -> void:
+	if _hp_bar_active and is_instance_valid(_boss_hud):
+		_boss_hud.show_phase(text, BossHud.KEY_BANNER_HOLD_SECS)
+	else:
+		_show_toast(text, BossHud.KEY_BANNER_HOLD_SECS)
 
 
 # The round is over: drop anything the timeline still holds. The attack itself is cut by
@@ -6895,7 +7137,12 @@ func _connect_signals() -> void:
 	# MENU is hold-to-confirm too (matches Esc), so a misclick can't drop the run mid-play.
 	_menu_btn.button_down.connect(_begin_exit_hold)
 	_menu_btn.button_up.connect(_cancel_exit_hold)
-	_menu_btn.tooltip_text = "Hold to exit to the main menu"
+	_menu_btn.tooltip_text = "Hold to exit to the main menu (or hold Esc)"
+	# The other HUD buttons name their key too, the way MAP does.
+	_pause_btn.tooltip_text = "Pause or resume (Space)"
+	_inv_btn.tooltip_text = "Open your items (Tab)"
+	# Options itself has no key; S is the nearer thing a player reaching for it usually wants.
+	_options_btn.tooltip_text = "Open Options. Press S for Quick Settings (stroke range and delay)"
 	_hide_timer.timeout.connect(_on_hide_timer_timeout)
 	_pause_btn.mouse_entered.connect(_show_hud)
 	_menu_btn.mouse_entered.connect(_show_hud)

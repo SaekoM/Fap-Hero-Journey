@@ -32,6 +32,8 @@ const BAR_BACKING: Color = Color(0.10, 0.0, 0.02, 1.0)
 
 # How long a phase banner stays legible before it fades itself out.
 const PHASE_BANNER_HOLD_SECS: float = 1.6
+# The longer hold for the banners that matter most: a replayed attempt, and VICTORY / DEFEATED.
+const KEY_BANNER_HOLD_SECS: float = 3.0
 
 # One colour per stance. They have to be told apart at a glance and at speed, so each sits in a
 # different part of the wheel rather than being shades of the same warning red — and the two ZEROS get
@@ -70,6 +72,13 @@ const BRACKET_PAD: float = 3.0  # how far the brackets sit outside the bar
 # many tries are left — which is precisely when a player wants to know.
 const PIP_SIZE: float = 5.0
 const PIP_GAP: float = 4.0
+# The word after the pips, so a player knows what they count. The stance line's size, and drawn on the same
+# line as the pips (the stance word is centred, so this left edge is free): it adds nothing to the block's
+# height, which matters because the author can put the block anywhere from the top of the screen to the
+# bottom and there may be no room above or below it.
+const ATTEMPTS_LABEL_SIZE: int = 10
+const ATTEMPTS_LABEL_GAP: float = 6.0
+const ATTEMPTS_LABEL_OUTLINE: int = 4
 
 var _bar: ProgressBar = null
 var _ghost: ProgressBar = null
@@ -267,6 +276,38 @@ func _draw_attempt_pips(rect: Rect2, tint: Color) -> void:
 			_overlay.draw_rect(box, tint)  # the one being played
 		else:
 			_overlay.draw_rect(box, Color(tint, 0.55), false, 1.0)  # still to come
+	_draw_attempts_label(
+		Vector2(rect.position.x + float(_max_attempts) * (PIP_SIZE + PIP_GAP), y), tint
+	)
+
+
+# "ATTEMPTS" just right of the last pip, centred on the pips' line, outlined like the HUD's other words so
+# it reads over any video.
+func _draw_attempts_label(left_at_pip_top: Vector2, tint: Color) -> void:
+	var font: Font = _overlay.get_theme_font(&"font", &"Label")
+	if font == null:
+		return
+	var text: String = tr("ATTEMPTS")
+	var middle_offset: float = (
+		(font.get_ascent(ATTEMPTS_LABEL_SIZE) - font.get_descent(ATTEMPTS_LABEL_SIZE)) * 0.5
+	)
+	var baseline: Vector2 = Vector2(
+		left_at_pip_top.x - PIP_GAP + ATTEMPTS_LABEL_GAP,
+		left_at_pip_top.y + PIP_SIZE * 0.5 + middle_offset
+	)
+	_overlay.draw_string_outline(
+		font,
+		baseline,
+		text,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1,
+		ATTEMPTS_LABEL_SIZE,
+		ATTEMPTS_LABEL_OUTLINE,
+		UITheme.BG
+	)
+	_overlay.draw_string(
+		font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ATTEMPTS_LABEL_SIZE, Color(tint, 0.85)
+	)
 
 
 # One arm of a corner bracket, so the corner loop above reads as geometry rather than node plumbing.
@@ -380,14 +421,16 @@ func _stance_color() -> Color:
 
 
 ## Announces a phase, holding it long enough to read. Calling again replaces whatever was showing.
-func show_phase(label: String) -> void:
+## A caller with more at stake than a phase change (an attempt starting over, the fight's verdict) passes
+## a longer hold, since that is the line the player most needs to have read.
+func show_phase(label: String, hold_secs: float = PHASE_BANNER_HOLD_SECS) -> void:
 	if label == "" or not is_instance_valid(_phase_label):
 		return
 	_phase_label.text = label
 	kill_phase_tween()
 	_phase_tween = create_tween()
 	_phase_tween.tween_property(_phase_label, "modulate:a", 1.0, 0.2)
-	_phase_tween.tween_interval(PHASE_BANNER_HOLD_SECS)
+	_phase_tween.tween_interval(hold_secs)
 	_phase_tween.tween_property(_phase_label, "modulate:a", 0.0, 0.4)
 
 

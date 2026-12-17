@@ -7,8 +7,9 @@ extends RefCounted
 # button that asked for it. Picking one closes the menu and hands its id to `on_pick`; Enter in the search box
 # picks the first choice listed. The STARTS FROM pickers in ⏭ CONTINUES FROM use it for endings and nodes.
 #
-# `groups` is [{title: String, entries: [{id: Variant, label: String, desc: String}]}]. An empty group is
-# left out; `empty_text` is what shows when there is nothing to offer at all.
+# `groups` is [{title: String, entries: [{id: Variant, label: String, desc: String}]}], and an entry may add
+# `also_matches: [String]`. An empty group is left out; `empty_text` is what shows when there is nothing to
+# offer at all. The builder's 🔍 FIND lists the canvas through it too (NodeSearch).
 
 const LIST_SIZE: Vector2 = Vector2(340, 380)
 # Clicking the button that opened the list closes it, as a dropdown does. The press on the button closes the
@@ -17,6 +18,11 @@ const LIST_SIZE: Vector2 = Vector2(340, 380)
 # note older than this (a press that never became a click) is ignored.
 const CLOSED_BY_ITS_BUTTON_META: StringName = &"catalog_picker_closed_by_its_button_at"
 const CLOSED_BY_ITS_BUTTON_WINDOW_MS: int = 1500
+# An entry can carry `also_matches`, words a search finds it by without showing them (🔍 FIND: a fork's
+# choices, a storyboard's lines). When only one of those matched, it shows under the entry, cut to this many
+# characters, starting this many before the match.
+const SNIPPET_LENGTH: int = 60
+const SNIPPET_LEAD: int = 20
 
 
 static func open(
@@ -131,6 +137,13 @@ static func _fill(
 			)
 			if query == "" or haystack.contains(query):
 				matches.append(entry)
+			else:
+				# Matched only by words it doesn't show: show the one that matched, in place of its description.
+				var snippet: String = matching_snippet(entry.get("also_matches", []), query)
+				if snippet != "":
+					var entry_with_snippet: Dictionary = entry.duplicate()
+					entry_with_snippet["desc"] = "↳ " + snippet
+					matches.append(entry_with_snippet)
 		if matches.is_empty():
 			continue
 		var title: String = str(group.get("title", ""))
@@ -151,6 +164,28 @@ static func _fill(
 		none.add_theme_font_size_override("font_size", 11)
 		list.add_child(none)
 	return first_shown
+
+
+# The first of `words` that contains `query` (lower-cased), cut to a few words either side of the match so a
+# long line still shows where it matched; "" when none does.
+static func matching_snippet(words: Array, query: String) -> String:
+	if query == "":
+		return ""
+	for word: Variant in words:
+		var text: String = str(word)
+		var at: int = text.to_lower().find(query)
+		if at < 0:
+			continue
+		if text.length() <= SNIPPET_LENGTH:
+			return text
+		var start: int = clampi(at - SNIPPET_LEAD, 0, text.length() - SNIPPET_LENGTH)
+		var snippet: String = text.substr(start, SNIPPET_LENGTH)
+		if start > 0:
+			snippet = "…" + snippet
+		if start + SNIPPET_LENGTH < text.length():
+			snippet += "…"
+		return snippet
+	return ""
 
 
 # One choice: its name as the button, its description underneath.

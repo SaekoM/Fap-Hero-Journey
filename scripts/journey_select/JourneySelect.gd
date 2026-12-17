@@ -15,6 +15,8 @@ const CARD_MIN_WIDTH: int = 280
 # Inset around the card grid so hover-scaled cards on the outer edge have room
 # to expand without being clipped by the scroll viewport.
 const HOVER_MARGIN: int = 12
+# Gap between the lone "Get More Journeys" card and the empty-library message printed beneath it.
+const EMPTY_LIBRARY_TEXT_GAP: int = 32
 # _run_install's "this install replaces nothing": the journey is new to the catalogue.
 const NOT_A_REPLACE: int = -1
 const MODAL_MIN_WIDTH: int = 980
@@ -31,10 +33,12 @@ const BORDER_WIDTH: int = 3
 # by the colour mode — UITheme.difficulty_color.
 
 const JourneyCardScene = preload("res://scenes/journey_select/JourneyCard.tscn")
+const OptionsScene = preload("res://scenes/options/Options.tscn")
+# Read for the card's height, which places the empty-library message beneath the lone forum card.
+const JourneyCardScript = preload("res://scripts/journey_select/JourneyCard.gd")
 
-## Where new journeys come from. Nothing on this screen said where to look, and a catalogue is only as
-## good as what the player has managed to find.
-const FORUM_URL: String = "https://discuss.eroscripts.com/c/software/journeys/45"
+# Where new journeys come from is AppLinks.FORUM_URL (shared with Options → ABOUT). Nothing on this screen
+# said where to look, and a catalogue is only as good as what the player has managed to find.
 
 @onready var _bg: ColorRect = $Background
 @onready var _top_bar: HBoxContainer = $TopBar
@@ -384,6 +388,7 @@ func _apply_theme() -> void:
 	_style_button(_edit_btn, UITheme.PURPLE_MID)
 	_edit_btn_base_text = _edit_btn.text
 	_style_button(_delete_btn, UITheme.DANGER)
+	_explain_actions()
 
 	UITheme.style_line_edit(_search_field)
 	UITheme.style_option_button(_diff_filter)
@@ -410,6 +415,21 @@ func _apply_theme() -> void:
 	# Connected once; what it draws follows the look of whichever journey the page shows.
 	_modal_panel.draw.connect(_draw_over_page_panel.bind(_modal_panel))
 	_dress_page()
+
+
+# "Actions" is funscript language. Both places that show the count say what it is: the points of the
+# script, each one a move of the device, counted along the way through with the most rounds (that is
+# what JourneyScanner totals and what the sort reads).
+func _explain_actions() -> void:
+	var what_they_are: String = (
+		"the moves in a journey's script, each one sending the device to a new position, counted along "
+		+ "the longest way through. A higher number is a busier journey."
+	)
+	_sort_actions.tooltip_text = UITheme.wrap_tip("Sorts by actions: " + what_they_are)
+	_stat_actions.tooltip_text = UITheme.wrap_tip("Actions are " + what_they_are)
+	# A Label ignores the mouse by default, which also hides its tooltip. PASS shows it and still lets a
+	# click through to whatever is behind the stats row.
+	_stat_actions.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 # ── The journey's look on its detail page ────────────────────────────────────
@@ -686,6 +706,71 @@ func _open_options() -> void:
 	Transition.change_scene("res://scenes/options/Options.tscn")
 
 
+# Whether to ask, once ever, a player with no device set up whether they want to connect one before
+# their first run. Exclusive with the stroker warning above: that one is for a stroker that was set up
+# and is now missing, this one for a player who has never set one up, so the two can never stack.
+# A Handy key or an Autoblow token counts as set up even before StrokerChoice has picked it.
+func _should_offer_device_setup() -> bool:
+	if SettingsService.get_no_device_prompt_seen():
+		return false
+	return (
+		SettingsService.get_stroke_target() == ""
+		and not StrokerChoice.stroker_is_connected()
+		and SettingsService.get_handy_connection_key() == ""
+		and SettingsService.get_autoblow_token() == ""
+	)
+
+
+# The one-time question itself. Either answer marks it seen, so it is never asked again. PLAY WITHOUT
+# re-runs `retry` (the play / resume / continue handler), which then goes on exactly as it did before
+# this prompt existed; CONNECT A DEVICE opens Options on its CONNECTION tab over this screen, so the
+# player comes back to the journey they picked.
+func _offer_device_setup_then(retry: Callable) -> void:
+	_themed_modal(
+		"No Device Set Up",
+		"No device is set up, so this journey will play as video only.\n\nConnect one now, or play without.",
+		[
+			{
+				"text": "CONNECT A DEVICE",
+				"accent": UITheme.CYAN,
+				"on_press": _on_connect_a_device_chosen,
+			},
+			{
+				"text": "PLAY WITHOUT",
+				"accent": UITheme.PURPLE_BRIGHT,
+				"on_press": _on_play_without_a_device.bind(retry),
+			},
+		]
+	)
+
+
+func _on_connect_a_device_chosen() -> void:
+	_mark_device_prompt_seen()
+	_bypass_version_gate = false  # nothing started: the next press asks afresh
+	_open_options_over_this_screen("CONNECTION")
+
+
+func _on_play_without_a_device(retry: Callable) -> void:
+	_mark_device_prompt_seen()
+	retry.call()
+
+
+func _mark_device_prompt_seen() -> void:
+	SettingsService.set_no_device_prompt_seen(true)
+	SettingsService.save()
+
+
+# Options as an overlay on this screen, opened on `tab` (one of Options.TAB_NAMES). Counted as an open
+# modal while it is up, so Esc and the part-tab arrow keys leave the page behind it alone.
+func _open_options_over_this_screen(tab: String) -> void:
+	var options: Control = OptionsScene.instantiate()
+	options.overlay_mode = true
+	options.initial_tab = tab
+	add_child(options)
+	_open_modal_count += 1
+	options.tree_exited.connect(_on_modal_closed)
+
+
 # The stroker as DeviceHealth names devices: a backend's own id, or the Intiface device's.
 func _stroker_device_id() -> String:
 	var target: String = SettingsService.get_stroke_target()
@@ -738,6 +823,10 @@ func _on_play_pressed() -> void:
 	if not _bypass_stroker_gate and _stroker_is_missing():
 		_bypass_version_gate = true  # already answered: not asked again when this runs once more
 		_warn_no_stroker_then(_on_play_pressed)
+		return
+	if _should_offer_device_setup():
+		_bypass_version_gate = true  # already answered: not asked again when this runs once more
+		_offer_device_setup_then(_on_play_pressed)
 		return
 	_bypass_version_gate = false
 	_bypass_stroker_gate = false
@@ -1834,7 +1923,8 @@ func _themed_modal(title: String, body_text: String, buttons: Array) -> void:
 	var overlay: Node = m["overlay"]
 
 	var hdr: Label = Label.new()
-	_style_label(hdr, UITheme.PURPLE_BRIGHT, 18)
+	# Capitals, as UITheme.build_centered_modal draws every other modal title.
+	_style_label(hdr, UITheme.PURPLE_BRIGHT, 18, true)
 	hdr.text = title
 	col.add_child(hdr)
 
@@ -1871,7 +1961,7 @@ func _show_progress_overlay(title: String) -> Dictionary:
 	var m: Dictionary = _make_modal_overlay(420)
 	var col: VBoxContainer = m["body"]
 	var lbl: Label = Label.new()
-	_style_label(lbl, UITheme.PURPLE_BRIGHT, 18)
+	_style_label(lbl, UITheme.PURPLE_BRIGHT, 18, true)
 	lbl.text = title
 	col.add_child(lbl)
 	var bar: ProgressBar = ProgressBar.new()
@@ -2872,12 +2962,10 @@ func _passes_filter(j: Dictionary) -> bool:
 func _populate_grid(entries: Array) -> void:
 	for child in _grid.get_children():
 		child.queue_free()
-	# A filter that matched nothing, as opposed to a catalogue that is simply empty: the empty one gets
-	# the link card below, and this label is anchored across the whole grid area, so showing both would
-	# stack them on top of each other.
+	# A filter that matched nothing, as opposed to a catalogue that is simply empty: they get different
+	# messages, and the empty one also keeps the link card below (see _show_empty_state).
 	var filtering: bool = entries.size() != _series.size() + _draft_card_count
-	_empty_lbl.text = "No journeys match your filter."
-	_empty_lbl.visible = entries.is_empty() and filtering
+	_show_empty_state(entries.is_empty(), filtering)
 
 	# Header count — the journeys' cards in the catalogue (a series is one, however many parts it has),
 	# or "shown OF total" while filtering; then the drafts, which are not journeys yet.
@@ -2956,6 +3044,34 @@ func _populate_grid(entries: Array) -> void:
 		link.animate_in(min(idx, 16) * 0.022)
 
 
+# The message over an empty grid. A filter that matched nothing only needs saying so. A library with no
+# journeys at all is a new player's first look at the app, so it names the ways forward, using the
+# buttons' on-screen names. That case keeps the "Get More Journeys" card in the grid's first slot, so the
+# text is moved down below the card instead of being centred over it.
+func _show_empty_state(nothing_shown: bool, filtering: bool) -> void:
+	_empty_lbl.visible = nothing_shown
+	if not nothing_shown:
+		return
+	if filtering:
+		_empty_lbl.text = "No journeys match your filter."
+		_empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_empty_lbl.offset_top = TOP_BAR_HEIGHT + GRID_TOP_MARGIN
+		return
+	_empty_lbl.text = (
+		"No journeys yet.\n\n"
+		+ "Press ⬇ IMPORT to add a .fhj file, open Get More Journeys above to find more on the"
+		+ " forum, or go < BACK and choose BUILD JOURNEY to make your own."
+	)
+	_empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_empty_lbl.offset_top = (
+		TOP_BAR_HEIGHT
+		+ GRID_TOP_MARGIN
+		+ HOVER_MARGIN
+		+ JourneyCardScript.CARD_MIN_HEIGHT
+		+ EMPTY_LIBRARY_TEXT_GAP
+	)
+
+
 # Leaving the app for the browser is worth asking about first: the player may be somewhere they would
 # rather a forum did not open, and the card sits one slot away from the journeys they meant to click.
 func _confirm_open_forum() -> void:
@@ -2964,7 +3080,7 @@ func _confirm_open_forum() -> void:
 		"Open the Forum?",
 		(
 			"This opens your browser at the community journey board, where new journeys are posted:\n\n%s"
-			% FORUM_URL
+			% AppLinks.FORUM_URL
 		),
 		[
 			{"text": "OPEN FORUM", "accent": UITheme.CYAN, "on_press": _open_forum},
@@ -2974,7 +3090,7 @@ func _confirm_open_forum() -> void:
 
 
 func _open_forum() -> void:
-	OS.shell_open(FORUM_URL)
+	OS.shell_open(AppLinks.FORUM_URL)
 
 
 # Opens a series' page on its part `open_at`.
@@ -3320,6 +3436,16 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 		outcome_lbl.add_theme_color_override(
 			"font_color", _page_look.meaning_words(UITheme.ERROR_SOFT)
 		)
+		# Recorded when a run is left for the menu, or ended early with the journey's finish button.
+		_explain_score_mark(
+			outcome_lbl,
+			(
+				tr(
+					"This run did not reach the end of the journey. It stopped at round %d of %d: left for the menu, or ended early."
+				)
+				% [int(run.get("rounds_done", 0)), int(run.get("rounds_total", 0))]
+			)
+		)
 	outcome_lbl.add_theme_font_size_override("font_size", 11)
 	row.add_child(outcome_lbl)
 
@@ -3332,6 +3458,10 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 			"font_color", _page_look.quiet_words(UITheme.TEXT_HINT)
 		)
 		continued_lbl.add_theme_font_size_override("font_size", 11)
+		_explain_score_mark(
+			continued_lbl,
+			"Continued from the earlier journey: this run began with what a finished run of that journey carried over, so it does not compare with a run started fresh."
+		)
 		row.add_child(continued_lbl)
 
 	if bool(run.get("assisted", false)):
@@ -3341,6 +3471,10 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 			"font_color", _page_look.quiet_words(UITheme.TEXT_HINT)
 		)
 		assisted_lbl.add_theme_font_size_override("font_size", 11)
+		_explain_score_mark(
+			assisted_lbl,
+			"A mini-game in this run was played with MINI-GAME ASSIST on (OPTIONS → ACCESSIBILITY), which gives more time on anything timed."
+		)
 		row.add_child(assisted_lbl)
 
 	# Rounds played again after a device dropped: a second go at what the round asked.
@@ -3352,6 +3486,10 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 			"font_color", _page_look.quiet_words(UITheme.TEXT_HINT)
 		)
 		restarted_lbl.add_theme_font_size_override("font_size", 11)
+		_explain_score_mark(
+			restarted_lbl,
+			"Rounds of this run were played again from their start with RESTART ROUND, which is offered when the stroker drops. The number is how many restarts."
+		)
 		row.add_child(restarted_lbl)
 
 	# Rounds that played on with the stroker dropped.
@@ -3376,6 +3514,13 @@ func _make_score_row(rank: int, run: Dictionary) -> Control:
 	row.add_child(date_lbl)
 
 	return row
+
+
+# Gives a scoreboard mark its plain explanation on hover. A Label ignores the mouse by default, which hides
+# its tooltip too; PASS shows it and still lets the wheel through to the scrolling list behind.
+func _explain_score_mark(mark: Label, explanation: String) -> void:
+	mark.tooltip_text = UITheme.wrap_tip(explanation)
+	mark.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 # Thousands-separated score, e.g. 14200 → "14,200".
@@ -3809,6 +3954,10 @@ func _on_resume_pressed() -> void:
 		_bypass_version_gate = true  # already answered: not asked again when this runs once more
 		_warn_no_stroker_then(_on_resume_pressed)
 		return
+	if _should_offer_device_setup():
+		_bypass_version_gate = true  # already answered: not asked again when this runs once more
+		_offer_device_setup_then(_on_resume_pressed)
+		return
 	_bypass_version_gate = false
 	_bypass_stroker_gate = false
 	var folder_name: String = _current_journey.get("folder_name", "")
@@ -4197,6 +4346,10 @@ func _on_continue_pressed() -> void:
 	if not _bypass_stroker_gate and _stroker_is_missing():
 		_bypass_version_gate = true  # already answered: not asked again when this runs once more
 		_warn_no_stroker_then(_on_continue_pressed)
+		return
+	if _should_offer_device_setup():
+		_bypass_version_gate = true  # already answered: not asked again when this runs once more
+		_offer_device_setup_then(_on_continue_pressed)
 		return
 	_bypass_version_gate = false
 	_bypass_stroker_gate = false

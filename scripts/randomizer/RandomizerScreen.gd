@@ -114,6 +114,8 @@ var _expanded_ids: Dictionary = {}
 
 # The STASH panel while it's open (Esc closes it before leaving the screen).
 var _stash_panel: StashPanel = null
+# The open confirm modal (save preset, clear library, remove flagged), so Esc answers it first.
+var _confirm_modal: Control = null
 var _sync_btn: Button  # shown once the library has clips from Stash
 
 
@@ -142,6 +144,8 @@ func _exit_tree() -> void:
 func _input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel") or _busy:
 		return
+	if is_instance_valid(_confirm_modal):
+		return  # left for the modal, which cancels itself on Esc (UITheme.cancel_on_escape)
 	get_viewport().set_input_as_handled()
 	# Esc closes the STASH panel or the preview first; otherwise leaves the screen.
 	if is_instance_valid(_stash_panel):
@@ -153,6 +157,47 @@ func _input(event: InputEvent) -> void:
 
 
 # ── Layout ───────────────────────────────────────────────────────────────────
+
+const FFMPEG_NOTICE_TEXT_MIN_W: int = 360  # an autowrap label made in code needs a width to wrap at
+
+
+# Without ffmpeg no clip can be prepared for a run: a part is a cut, which only ffmpeg can make, and an
+# uncut clip that cannot be probed is assumed to need converting (RandomizerLibrary.prepare_entry_media
+# returns "ffmpeg_unavailable" for both). Said up front instead, in a slim strip under the header with a
+# ✕ to hide it. There is no Options route on this screen, so it names the way in words.
+func _add_ffmpeg_notice(column: VBoxContainer) -> void:
+	if MediaPoolService.is_available():
+		return
+	var notice := PanelContainer.new()
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color(UITheme.PANEL_BG.r, UITheme.PANEL_BG.g, UITheme.PANEL_BG.b, 0.94)
+	plate.border_color = UITheme.AMBER
+	plate.set_border_width_all(1)
+	plate.set_content_margin_all(8)
+	notice.add_theme_stylebox_override("panel", plate)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	notice.add_child(row)
+
+	var text := Label.new()
+	text.text = (
+		"Preparing a run needs ffmpeg, and it wasn't found. Get it from the main menu:"
+		+ " > OPTIONS → GENERAL → TRANSCODING → ⭳ GET FFMPEG."
+	)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size = Vector2(FFMPEG_NOTICE_TEXT_MIN_W, 0)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UITheme.style_label(text, UITheme.WHITE_SOFT, 13, false)
+	row.add_child(text)
+
+	var close_btn: Button = UITheme.make_icon_btn("✕", false, UITheme.PURPLE_TEXT)
+	close_btn.tooltip_text = "Hide this notice"
+	close_btn.pressed.connect(notice.queue_free)
+	row.add_child(close_btn)
+
+	column.add_child(notice)
 
 
 func _build_ui() -> void:
@@ -181,13 +226,14 @@ func _build_ui() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	_back_btn = Button.new()
-	_back_btn.text = "← BACK"
+	_back_btn.text = "< BACK"
 	UITheme.style_button(_back_btn, UITheme.PURPLE_MID)
 	_back_btn.pressed.connect(
 		func() -> void: Transition.change_scene("res://scenes/main/Main.tscn")
 	)
 	header.add_child(_back_btn)
 	root.add_child(header)
+	_add_ffmpeg_notice(root)
 
 	# Two columns: library (left, wider) + settings (right).
 	var cols := HBoxContainer.new()
@@ -338,7 +384,7 @@ func _build_settings_column() -> Control:
 	UITheme.style_button(save_preset_btn, UITheme.CYAN, 12, 8, 12)
 	save_preset_btn.pressed.connect(_on_save_preset_pressed)
 	var del_preset_btn := Button.new()
-	del_preset_btn.text = "DEL"
+	del_preset_btn.text = "DELETE"
 	UITheme.style_button(del_preset_btn, UITheme.PURPLE_MID, 12, 8, 12)
 	del_preset_btn.pressed.connect(_on_delete_preset_pressed)
 	var preset_row := HBoxContainer.new()
@@ -385,7 +431,7 @@ func _build_settings_column() -> Control:
 	# Round length (in-parts cutting): a checkbox to enable it plus the log-mapped
 	# range slider that picks the target window. Off = today's whole-clip behavior.
 	_cut_parts_check = CheckButton.new()
-	_cut_parts_check.text = "Cut into parts"
+	_cut_parts_check.text = "CUT INTO PARTS"
 	_cut_parts_check.button_pressed = true  # feature is opt-out for new users (§8.1)
 	col.add_child(_cut_parts_check)
 
@@ -444,7 +490,7 @@ func _build_settings_column() -> Control:
 	# One clip per video: with cutting on, a long video is split into several parts and more than
 	# one could be drawn into a run — this caps it at a single part per source video.
 	_unique_sources_check = CheckButton.new()
-	_unique_sources_check.text = "One clip per video"
+	_unique_sources_check.text = "ONE CLIP PER VIDEO"
 	_unique_sources_check.tooltip_text = UITheme.wrap_tip(
 		"Never play two clips cut from the same source video in one run."
 	)
@@ -453,7 +499,7 @@ func _build_settings_column() -> Control:
 	# Vibrator-only clips (a vibration script, no stroke). On by default; turn off on a stroker-only
 	# device where they'd feel like dead rounds.
 	_include_vib_only_check = CheckButton.new()
-	_include_vib_only_check.text = "Include vibrator-only clips"
+	_include_vib_only_check.text = "INCLUDE VIBRATOR-ONLY CLIPS"
 	_include_vib_only_check.button_pressed = true
 	_include_vib_only_check.tooltip_text = UITheme.wrap_tip(
 		"Include clips that have only a vibration script (no stroke funscript) in runs."
@@ -481,11 +527,11 @@ func _build_settings_column() -> Control:
 	col.add_child(_labeled("Shop every N rounds (0=off)", _shop_spin))
 
 	_boss_check = CheckButton.new()
-	_boss_check.text = "Boss finale"
+	_boss_check.text = "BOSS FINALE"
 	col.add_child(_boss_check)
 
 	_intensity_check = CheckButton.new()
-	_intensity_check.text = "Intensity build-up"
+	_intensity_check.text = "INTENSITY BUILD-UP"
 	col.add_child(_intensity_check)
 
 	_seed_field = LineEdit.new()
@@ -517,30 +563,91 @@ func _on_preset_selected(idx: int) -> void:
 
 
 func _on_save_preset_pressed() -> void:
-	var dialog := ConfirmationDialog.new()
-	dialog.title = "Save Preset"
-	dialog.ok_button_text = "SAVE"
 	var field := LineEdit.new()
 	field.placeholder_text = "Preset name"
 	field.custom_minimum_size = Vector2(260, 0)
+	UITheme.style_line_edit(field)
 	# Prefill with the current preset's name if one is selected (overwrite it).
 	if _preset_opt.selected > 0:
 		field.text = _preset_opt.get_item_text(_preset_opt.selected)
-	dialog.add_child(field)
-	dialog.register_text_enter(field)
-	dialog.confirmed.connect(
-		func() -> void:
-			var name: String = field.text.strip_edges()
-			if name != "":
-				RandomizerPresets.add(name, _preset_settings())
-				_refresh_presets()
-				_select_preset(name)
-			dialog.queue_free()
+	_open_confirm_modal(
+		"Save Preset", "", "SAVE", UITheme.PURPLE_BRIGHT, _save_preset_named.bind(field), field
 	)
-	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered()
-	field.grab_focus()
+
+
+func _save_preset_named(field: LineEdit) -> void:
+	var preset_name: String = field.text.strip_edges()
+	if preset_name != "":
+		RandomizerPresets.add(preset_name, _preset_settings())
+		_refresh_presets()
+		_select_preset(preset_name)
+
+
+# A themed confirm modal in place of the engine's grey ConfirmationDialog: an optional body line, an
+# optional text field (Enter in it confirms), then the confirm and cancel buttons. The confirm button runs
+# `on_confirm` and closes the modal; cancel, or Esc, only closes it. Focus goes to the field when there is
+# one, else to the confirm button, as the engine's dialog did.
+func _open_confirm_modal(
+	title: String,
+	body_text: String,
+	confirm_text: String,
+	confirm_accent: Color,
+	on_confirm: Callable,
+	field: LineEdit = null,
+	cancel_text: String = "CANCEL"
+) -> void:
+	_close_confirm_modal()
+	var parts: Dictionary = UITheme.build_centered_modal(
+		title, UITheme.PURPLE_BRIGHT, Vector2i(560, 320 if body_text != "" else 200)
+	)
+	_confirm_modal = parts["modal"]
+	var column: VBoxContainer = parts["vbox"]
+	if body_text != "":
+		var body: Label = Label.new()
+		body.text = body_text
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size = Vector2(480, 0)  # an autowrap label with no width grows tall
+		UITheme.style_label(body, UITheme.WHITE_SOFT, 14)
+		column.add_child(body)
+	if field != null:
+		field.text_submitted.connect(_on_confirm_field_submitted.bind(on_confirm))
+		column.add_child(field)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 10)
+	buttons.alignment = BoxContainer.ALIGNMENT_END
+	column.add_child(buttons)
+	var confirm_btn: Button = Button.new()
+	confirm_btn.text = confirm_text
+	UITheme.style_button(confirm_btn, confirm_accent)
+	confirm_btn.pressed.connect(_on_confirm_modal_confirmed.bind(on_confirm))
+	buttons.add_child(confirm_btn)
+	var cancel_btn: Button = Button.new()
+	cancel_btn.text = cancel_text
+	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
+	cancel_btn.pressed.connect(_close_confirm_modal)
+	buttons.add_child(cancel_btn)
+	UITheme.cancel_on_escape(_confirm_modal, _close_confirm_modal)
+	add_child(_confirm_modal)
+	# The modal blocks the mouse but not the keyboard; taking focus keeps Enter off the buttons beneath.
+	if field != null:
+		field.grab_focus.call_deferred()
+	else:
+		confirm_btn.grab_focus.call_deferred()
+
+
+func _on_confirm_modal_confirmed(on_confirm: Callable) -> void:
+	on_confirm.call()
+	_close_confirm_modal()
+
+
+func _on_confirm_field_submitted(_text: String, on_confirm: Callable) -> void:
+	_on_confirm_modal_confirmed(on_confirm)
+
+
+func _close_confirm_modal() -> void:
+	if is_instance_valid(_confirm_modal):
+		_confirm_modal.queue_free()
+	_confirm_modal = null
 
 
 func _on_delete_preset_pressed() -> void:
@@ -1316,25 +1423,18 @@ func _on_files_dropped(files: PackedStringArray) -> void:
 func _on_clear_all_pressed() -> void:
 	if _busy or RandomizerLibrary.size() == 0:
 		return
-	var dialog := ConfirmationDialog.new()
-	dialog.title = "Clear Library"
-	dialog.dialog_text = (
+	var body_text: String = (
 		tr(
 			"Remove all %d clips from the randomizer library?\n\nThis also deletes their pooled / transcoded files. Your original video files are NOT touched."
 		)
 		% RandomizerLibrary.size()
 	)
-	dialog.ok_button_text = "CLEAR ALL"
-	dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
-	dialog.confirmed.connect(
-		func() -> void:
-			RandomizerLibrary.clear_all()
-			_status.text = "Library cleared."
-			dialog.queue_free()
-	)
-	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered()
+	_open_confirm_modal("Clear Library", body_text, "CLEAR ALL", UITheme.DANGER, _clear_library)
+
+
+func _clear_library() -> void:
+	RandomizerLibrary.clear_all()
+	_status.text = "Library cleared."
 
 
 # Shared import for files, folders, and drops. Expands folders, groups each video
@@ -1587,26 +1687,26 @@ func _stash_summary(run: Dictionary, source: String) -> String:
 # After a SYNC that flagged clips: remove them now, or keep them (still skipped) until a later SYNC
 # finds their scenes again.
 func _offer_remove_flagged(count: int) -> void:
-	var dialog := ConfirmationDialog.new()
-	dialog.title = "Clips Missing From Stash"
-	dialog.dialog_text = (
+	var body_text: String = (
 		tr(
 			"Clips from Stash no longer found: %d. Deleted from Stash, or without the tags you import. Generate skips them until a SYNC finds them again.\n\nRemove them from the library? Your video files are NOT touched."
 		)
 		% count
 	)
-	dialog.ok_button_text = "REMOVE FLAGGED"
-	dialog.cancel_button_text = "KEEP"
-	dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
-	dialog.confirmed.connect(
-		func() -> void:
-			var removed: int = RandomizerLibrary.remove_stash_flagged()
-			_status.text = "Removed %d clip%s." % [removed, "" if removed == 1 else "s"]
-			dialog.queue_free()
+	_open_confirm_modal(
+		"Clips Missing From Stash",
+		body_text,
+		"REMOVE FLAGGED",
+		UITheme.DANGER,
+		_remove_flagged_clips,
+		null,
+		"KEEP"
 	)
-	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered()
+
+
+func _remove_flagged_clips() -> void:
+	var removed: int = RandomizerLibrary.remove_stash_flagged()
+	_status.text = "Removed %d clip%s." % [removed, "" if removed == 1 else "s"]
 
 
 func _stash_client() -> StashClient:
@@ -1774,7 +1874,7 @@ func _generate_and_preview(force_random: bool) -> void:
 	# filter problem. Name the real cause instead, and don't bother generating.
 	if entries.is_empty() and not lib.is_empty():
 		_close_preview()
-		_status.text = 'No clip produced any parts — turn off "Cut into parts" or re-import.'
+		_status.text = "No clip produced any parts — turn off CUT INTO PARTS or re-import."
 		return
 	for e: Dictionary in entries:
 		_pending_entries[str(e["id"])] = e
@@ -1989,7 +2089,7 @@ func _show_preview(res: Dictionary) -> void:
 	btns.add_child(reroll_btn)
 
 	var back_btn := Button.new()
-	back_btn.text = "✕ BACK"
+	back_btn.text = "< BACK"
 	UITheme.style_button(back_btn, UITheme.PURPLE_MID, 20, 12, 16)
 	back_btn.pressed.connect(_close_preview)
 	btns.add_child(back_btn)
@@ -2151,7 +2251,7 @@ func _reason_text(reason: String) -> String:
 			# Two filters can empty the pool; name the one that did.
 			if not _tag_filter.is_empty():
 				return "No clips match the tag filter — clear a ✓ or ✕ tag to widen it."
-			return 'Every clip is vibrator-only — switch on "Include vibrator-only clips".'
+			return "Every clip is vibrator-only — switch on INCLUDE VIBRATOR-ONLY CLIPS."
 		_:
 			return "Could not generate a run (%s)." % reason
 

@@ -7290,34 +7290,22 @@ func _round_template_names() -> Array:
 # Small name-entry dialog for saving the current round as a template; rebuilds the panel on
 # success so the new template shows in the apply selector.
 func _prompt_save_round_template(arr: Array, idx: int, reselect: Callable) -> void:
-	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "Save Round Template"
-	dialog.ok_button_text = "SAVE"
-	var vb: VBoxContainer = VBoxContainer.new()
-	var lbl: Label = Label.new()
-	lbl.text = "Template name:"
-	vb.add_child(lbl)
-	var name_edit: LineEdit = LineEdit.new()
-	name_edit.placeholder_text = "e.g. 3-clip encounter"
-	name_edit.custom_minimum_size = Vector2(320, 0)
-	name_edit.text = str(arr[idx].get("name", ""))
-	vb.add_child(name_edit)
-	dialog.add_child(vb)
-	dialog.register_text_enter(name_edit)
-	dialog.confirmed.connect(
-		func() -> void:
-			var nm: String = name_edit.text.strip_edges()
-			if nm != "":
-				RoundTemplates.add(nm, arr[idx])
-				_round_template_names_memo = {}
-				_owner._show_status('Saved template "%s".' % nm, false)
-				reselect.call(idx)
-			dialog.queue_free()
+	_owner._show_builder_prompt(
+		"Save Round Template",
+		"Template name:",
+		"e.g. 3-clip encounter",
+		"SAVE",
+		_save_round_template.bind(arr, idx, reselect),
+		str(arr[idx].get("name", ""))
 	)
-	dialog.canceled.connect(func() -> void: dialog.queue_free())
-	_owner.add_child(dialog)
-	dialog.popup_centered()
-	name_edit.grab_focus()
+
+
+# The prompt only calls this with a name that is not blank.
+func _save_round_template(template_name: String, arr: Array, idx: int, reselect: Callable) -> void:
+	RoundTemplates.add(template_name, arr[idx])
+	_round_template_names_memo = {}
+	_owner._show_status('Saved template "%s".' % template_name, false)
+	reselect.call(idx)
 
 
 func _make_side_shop_editor(arr: Array, idx: int) -> Control:
@@ -9092,13 +9080,13 @@ func _round_timeline(data: Dictionary) -> Dictionary:
 func _encounter_length_notice(round_data: Dictionary, length_ms: int) -> String:
 	if not JourneyData.normalize_segments(round_data).is_empty():
 		return (
-			"This round has a cut that isn't applied yet. The encounter shows the full video until you "
+			"This round has a cut that isn't applied yet. The boss fight shows the full video until you "
 			+ "save the journey."
 		)
 	var built_for: int = int(_round_timeline(round_data).get("built_for_ms", 0))
 	if built_for > 0 and absi(built_for - length_ms) > ENCOUNTER_LENGTH_TOLERANCE_MS:
 		return (
-			"This round's length changed after its encounter was built (%s → %s). Check the event timing."
+			"This round's length changed after its boss fight was built (%s → %s). Check the event timing."
 			% [_clock_text(built_for), _clock_text(length_ms)]
 		)
 	return ""
@@ -9106,6 +9094,9 @@ func _encounter_length_notice(round_data: Dictionary, length_ms: int) -> String:
 
 # Re-encoding the same clip can shift its probed length by a frame or two; that is not a cut.
 const ENCOUNTER_LENGTH_TOLERANCE_MS: int = 500
+
+# A pool entry's WEIGHT tooltip, shared by the label, its chance readout and the field.
+const POOL_WEIGHT_TIP: String = "How often this encounter is rolled compared with the others: an encounter with weight 2 comes up twice as often as one with weight 1."
 
 
 func _clock_text(ms: int) -> String:
@@ -9119,7 +9110,7 @@ func _make_encounter_button(arr: Array, idx: int) -> Control:
 	var button: Button = Button.new()
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var count: int = (_round_timeline(arr[idx]).get("events", []) as Array).size()
-	button.text = "◆ EDIT ENCOUNTER  (%d)" % count if count > 0 else "◆ BUILD ENCOUNTER"
+	button.text = "◆ EDIT BOSS FIGHT  (%d)" % count if count > 0 else "◆ BUILD BOSS FIGHT"
 	UITheme.style_button(button, UITheme.DANGER)
 
 	var length_ms: int = _round_clock_ms(arr[idx])
@@ -9128,7 +9119,7 @@ func _make_encounter_button(arr: Array, idx: int) -> Control:
 		button.tooltip_text = (
 			UITheme
 			. wrap_tip(
-				"Add this round's video (or its funscript) first — the encounter is placed against the round's length."
+				"Add this round's video (or its funscript) first — the boss fight is placed against the round's length."
 			)
 		)
 		column.add_child(button)
@@ -9161,7 +9152,7 @@ func _make_encounter_button(arr: Array, idx: int) -> Control:
 					# encounter modal is open.
 					if is_instance_valid(button):
 						button.text = (
-							tr("◆ EDIT ENCOUNTER  (%d)")
+							tr("◆ EDIT BOSS FIGHT  (%d)")
 							% (edited.get("events", []) as Array).size()
 						)
 					_owner._refresh_graph()
@@ -9246,7 +9237,7 @@ func _make_boss_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	boss_panel.add_theme_constant_override("separation", 8)
 
 	var hint: Label = Label.new()
-	hint.text = "BOSS ROUNDS APPLY FORCED MODIFIERS THE PLAYER CANNOT REMOVE AND OPEN WITH A TELEGRAPHED INTRO CARD. ITEMS ARE LOCKED OUT UNLESS AN ENCOUNTER ALLOWS THEM."
+	hint.text = "BOSS ROUNDS APPLY FORCED MODIFIERS THE PLAYER CANNOT REMOVE AND OPEN WITH A TELEGRAPHED INTRO CARD. ITEMS ARE LOCKED OUT UNLESS ITS BOSS FIGHT ALLOWS THEM."
 	hint.add_theme_color_override("font_color", UITheme.TEXT_HINT)
 	hint.add_theme_font_size_override("font_size", 10)
 	hint.uppercase = true
@@ -9278,7 +9269,7 @@ func _make_boss_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	# The authored ENCOUNTER — attacks, cast cues, audio and windowed effects placed on this round's
 	# video clock (BOSS_ROUND_DESIGN). Optional: a boss with no timeline plays exactly as it always has,
 	# driven by the forced modifiers below.
-	boss_panel.add_child(_side_field_label("ENCOUNTER TIMELINE  (OPTIONAL)"))
+	boss_panel.add_child(_side_field_label("BOSS FIGHT TIMELINE  (OPTIONAL)"))
 	boss_panel.add_child(_make_encounter_button(arr, idx))
 
 	# Boss CHROME. Both default ON, so a boss authored before these existed is untouched; an author who
@@ -9420,7 +9411,7 @@ func _make_pool_expander(arr: Array, idx: int, reselect: Callable) -> Control:
 	add_btn.pressed.connect(
 		func() -> void:
 			(arr[idx]["pool_entries"] as Array).append(_default_pool_entry())
-			_rebuild_pool_entries(arr, idx, list, reselect)
+			_on_pool_entries_changed(arr, idx, list, reselect)
 	)
 	body.add_child(add_btn)
 
@@ -9515,7 +9506,7 @@ func _bulk_add_pool_entries(
 				}
 			)
 		)
-	_rebuild_pool_entries(arr, idx, list, reselect)
+	_on_pool_entries_changed(arr, idx, list, reselect)
 
 	var note: String = "Added %d encounter%s." % [rounds.size(), "s" if rounds.size() != 1 else ""]
 	if skipped > 0:
@@ -9549,6 +9540,16 @@ func _move_pool_entry(arr: Array, idx: int, e_idx: int, delta: int) -> void:
 	entries[j] = tmp
 
 
+# An entry was added or removed, or its type changed: relist the entries and redraw the canvas, whose card
+# for this round counts its entries and marks a boss among them (GraphView.round_card_face). Not part of
+# _rebuild_pool_entries itself, which also runs while the panel is being built.
+func _on_pool_entries_changed(
+	arr: Array, idx: int, list: VBoxContainer, reselect: Callable
+) -> void:
+	_rebuild_pool_entries(arr, idx, list, reselect)
+	_owner._refresh_graph()
+
+
 func _rebuild_pool_entries(arr: Array, idx: int, list: VBoxContainer, reselect: Callable) -> void:
 	for c: Node in list.get_children():
 		c.queue_free()
@@ -9570,8 +9571,20 @@ func _rebuild_pool_entries(arr: Array, idx: int, list: VBoxContainer, reselect: 
 		summary.add_theme_font_size_override("font_size", 10)
 		summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		list.add_child(summary)
+	# Each row's "≈ N%" label, in entry order, so a weight edit relabels every row in place: rebuilding
+	# the list on each keystroke would free the very SpinBox being typed in.
+	var chance_labels: Array[Label] = []
 	for i: int in entries.size():
-		list.add_child(_make_pool_entry_row(arr, idx, list, i, reselect))
+		list.add_child(_make_pool_entry_row(arr, idx, list, i, reselect, chance_labels))
+	_refresh_pool_chances(entries, chance_labels)
+
+
+# Rewrites every pool row's chance label from the entries' current weights.
+func _refresh_pool_chances(entries: Array, chance_labels: Array[Label]) -> void:
+	var chances: Array = JourneyData.pool_entry_chances(entries)
+	for i: int in mini(chances.size(), chance_labels.size()):
+		if is_instance_valid(chance_labels[i]):
+			chance_labels[i].text = JourneyData.chance_text(float(chances[i]))
 
 
 # Aggregate readout for a pool round: the weighted-AVERAGE runtime + action count (the expected value), plus
@@ -9619,7 +9632,12 @@ func _pool_entries_summary(entries: Array) -> String:
 
 
 func _make_pool_entry_row(
-	arr: Array, idx: int, list: VBoxContainer, e_idx: int, reselect: Callable
+	arr: Array,
+	idx: int,
+	list: VBoxContainer,
+	e_idx: int,
+	reselect: Callable,
+	chance_labels: Array[Label]
 ) -> Control:
 	var entries: Array = arr[idx]["pool_entries"]
 	var entry: Dictionary = entries[e_idx]
@@ -9662,7 +9680,7 @@ func _make_pool_entry_row(
 	rm.pressed.connect(
 		func() -> void:
 			(arr[idx]["pool_entries"] as Array).remove_at(e_idx)
-			_rebuild_pool_entries(arr, idx, list, reselect)
+			_on_pool_entries_changed(arr, idx, list, reselect)
 	)
 	header.add_child(rm)
 	box.add_child(header)
@@ -9725,14 +9743,29 @@ func _make_pool_entry_row(
 	wlbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
 	wlbl.add_theme_font_size_override("font_size", 10)
 	wlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wlbl.mouse_filter = Control.MOUSE_FILTER_STOP  # a Label ignores the mouse, so it shows no tooltip
 	wrow.add_child(wlbl)
+	# The chance this weight gives the entry, filled in (and kept current) by _refresh_pool_chances.
+	var chance: Label = Label.new()
+	chance.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+	chance.add_theme_font_size_override("font_size", 10)
+	chance.mouse_filter = Control.MOUSE_FILTER_STOP
+	wrow.add_child(chance)
+	chance_labels.append(chance)
 	var wspin: SpinBox = SpinBox.new()
 	wspin.min_value = 1
 	wspin.max_value = 100
 	wspin.step = 1
 	wspin.value = maxi(1, int(entry.get("weight", 1)))
 	UITheme.style_spin_box(wspin)
-	wspin.value_changed.connect(func(v: float) -> void: entry["weight"] = int(v))
+	var weight_tip: String = UITheme.wrap_tip(POOL_WEIGHT_TIP)
+	wlbl.tooltip_text = weight_tip
+	chance.tooltip_text = weight_tip
+	wspin.tooltip_text = weight_tip
+	var on_weight_changed: Callable = func(v: float) -> void:
+		entry["weight"] = int(v)
+		_refresh_pool_chances(entries, chance_labels)
+	wspin.value_changed.connect(on_weight_changed)
 	wrow.add_child(wspin)
 	box.add_child(wrow)
 
@@ -9741,7 +9774,7 @@ func _make_pool_entry_row(
 	# boss (its own modifiers / tagline / image). With neither switched on, the entry plays as a normal round.
 	box.add_child(HSeparator.new())
 	var rebuild_entries: Callable = func(_i: int) -> void:
-		_rebuild_pool_entries(arr, idx, list, reselect)
+		_on_pool_entries_changed(arr, idx, list, reselect)  # a boss entry changes the canvas's ⚔
 	box.add_child(_make_boss_expander(entry_arr, 0, rebuild_entries))
 	# And the round's Effect expander, the same way: this encounter's own effects, intro card and border,
 	# played when it is the one rolled. Boss and effect share the entry's round_type, so one switches the

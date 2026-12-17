@@ -1559,6 +1559,46 @@ static func pool_entry_weights(entries: Array) -> Array:
 	return w
 
 
+# Each entry's chance of being the one rolled, in percent (summing to 100), from the same weights the
+# runtime draws with (pool_entry_weights). A weight below 1 counts as 1 there, so a pool whose weights are
+# all 0 rolls every entry equally, and so does this. The no-repeat filter is left out: it changes the odds
+# during a run, and the builder shows the odds a fresh run starts with.
+static func pool_entry_chances(entries: Array) -> Array:
+	var weights: Array = pool_entry_weights(entries)
+	var total: int = 0
+	for weight: int in weights:
+		total += weight
+	var chances: Array = []
+	for weight: int in weights:
+		chances.append(100.0 * weight / total)
+	return chances
+
+
+# The name the "ENCOUNTER!" card shows for a drawn pool entry, or "" for none. Only a name the author wrote
+# counts. The builder fills an empty name in from the video's file name when a video is dropped (and a bulk
+# add does the same), and that is a file name, not a name for the player — so a name that IS the video's
+# file name is treated as no name. Compared as the save pools it: content/<file name>__<fingerprint>.<ext>
+# keeps a cleaned-up copy of the file name, and the name is cleaned up the same way, so an auto-filled name
+# is still recognised once the journey is saved. Compared whatever the case, since a bulk add may take the
+# name from the funscript's file. A name typed to match the file name reads as none too.
+static func authored_encounter_name(entry: Dictionary) -> String:
+	var entry_name: String = str(entry.get("name", "")).strip_edges()
+	if entry_name == "":
+		return ""
+	var video: String = str(entry.get("video_path", ""))
+	if video != "" and _pooled_prefix(entry_name).to_lower() == _pooled_prefix(video).to_lower():
+		return ""
+	return entry_name
+
+
+# A chance as the builder shows it beside a weight: "≈ 25%". A share too small to round to 1% says "< 1%"
+# rather than a misleading 0%.
+static func chance_text(percent: float) -> String:
+	if percent > 0.0 and percent < 0.5:
+		return "< 1%"
+	return "≈ %d%%" % roundi(percent)
+
+
 # Weights for a NO-REPEAT pool draw: an entry whose video already played this run (its video_path is
 # in `played`, a {video_path: true} set) gets weight 0 so it's skipped — UNLESS every entry has
 # played, in which case the full weights are returned (repeat rather than dead-end). Pure; pairs with

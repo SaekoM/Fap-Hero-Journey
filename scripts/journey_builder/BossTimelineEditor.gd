@@ -56,6 +56,9 @@ const UNDO_DEPTH: int = 60
 # or scrubbing a spin box is a single undo rather than a hundred.
 const COALESCE_MS: int = 500
 
+# The tooltip on a control greyed out because the health bar follows TIME (_grey_out_on_time).
+const SCORE_ONLY_TIP: String = "Only applies when the health bar follows SCORE."
+
 # Entries in the track's right-click menu.
 const CONTEXT_SET_WIN_POINT: int = 0
 const CONTEXT_CLEAR_WIN_POINT: int = 1
@@ -172,7 +175,7 @@ func open(
 	parent.add_child(self)  # in the tree, so the modal below is freed with this node
 
 	var parts: Dictionary = UITheme.build_centered_modal(
-		"◆ BOSS ENCOUNTER", UITheme.DANGER, _modal_size()
+		"◆ BOSS FIGHT", UITheme.DANGER, _modal_size()
 	)
 	_modal = parts["modal"]
 	var column: VBoxContainer = parts["vbox"]
@@ -382,11 +385,11 @@ func _build_kit_row() -> Control:
 	row.add_child(separator)
 
 	var encounter_button: Button = Button.new()
-	encounter_button.text = "⚙ ENCOUNTER"
+	encounter_button.text = "⚙ BOSS FIGHT"
 	encounter_button.tooltip_text = (
 		UITheme
 		. wrap_tip(
-			"The encounter's own settings — boss name, health bar. Also reached by clicking empty track."
+			"The boss fight's own settings — boss name, health bar. Also reached by clicking empty track."
 		)
 	)
 	UITheme.style_button_subtle(encounter_button, UITheme.DANGER, 10, 6, 11)
@@ -399,7 +402,7 @@ func _build_kit_row() -> Control:
 	phase_button.tooltip_text = (
 		UITheme
 		. wrap_tip(
-			"A new stage of the fight, set on the health bar rather than the clock. It begins when the boss drops to the health you give it."
+			"A new phase of the fight, set on the health bar rather than the clock. It begins when the boss drops to the health you give it."
 		)
 	)
 	phase_button.pressed.connect(func() -> void: _add_phase())
@@ -623,7 +626,7 @@ func _build_footer() -> Control:
 	row.add_child(hint)
 
 	var save: Button = Button.new()
-	save.text = "SAVE ENCOUNTER"
+	save.text = "SAVE BOSS FIGHT"
 	UITheme.style_button(save, UITheme.DANGER)
 	save.pressed.connect(
 		func() -> void:
@@ -655,13 +658,13 @@ func _request_close() -> void:
 		return
 	_confirming = true
 	var parts: Dictionary = UITheme.build_centered_modal(
-		"DISCARD ENCOUNTER CHANGES?", UITheme.DANGER, Vector2i(520, 240)
+		"DISCARD BOSS FIGHT CHANGES?", UITheme.DANGER, Vector2i(520, 240)
 	)
 	var confirm: Control = parts["modal"]
 	var column: VBoxContainer = parts["vbox"]
 
 	var message: Label = Label.new()
-	message.text = "This encounter has unsaved changes. Discard them?"
+	message.text = "This boss fight has unsaved changes. Discard them?"
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	message.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1322,7 +1325,7 @@ func _rebuild_inspector() -> void:
 
 func _build_encounter_inspector() -> void:
 	var title: Label = Label.new()
-	title.text = "ENCOUNTER"
+	title.text = "BOSS FIGHT"
 	UITheme.style_label(title, UITheme.DANGER, 14, true)
 	_inspector.add_child(title)
 
@@ -1345,7 +1348,7 @@ func _build_encounter_inspector() -> void:
 	items.tooltip_text = (
 		UITheme
 		. wrap_tip(
-			"Lets the player open their inventory during this encounter. Turn it off for a sealed-room fight. An authored ATTACK always outranks an override item — one used mid-attack is refused rather than consumed."
+			"Lets the player open their inventory during this boss fight. Turn it off for a sealed-room fight. An authored ATTACK always outranks an override item — one used mid-attack is refused rather than consumed."
 		)
 	)
 	items.button_pressed = bool(_timeline.get("items_allowed", true))
@@ -1404,8 +1407,8 @@ func _build_health_section() -> void:
 				(
 					"The boss's colour: the bar, its brackets, its glow and the name above it. A phase can "
 					+ "still override "
-					+ "it for that stage. STANCES keep their own colours — a player learns those once and "
-					+ "reads them on every boss, so an encounter does not get to redefine GUARDING."
+					+ "it while that phase lasts. STANCES keep their own colours — a player learns those once and "
+					+ "reads them on every boss, so a boss fight does not get to redefine GUARDING."
 				)
 			)
 		)
@@ -1448,7 +1451,7 @@ func _build_health_section() -> void:
 	ticks.tooltip_text = (
 		UITheme
 		. wrap_tip(
-			"Cuts the health bar into one stage per phase, so the player can see there is more of this fight coming without being told. The divisions follow the phases you placed, so they cannot disagree with the banners."
+			"Cuts the health bar into one part per phase, so the player can see there is more of this fight coming without being told. The divisions follow the phases you placed, so they cannot disagree with the banners."
 		)
 	)
 	ticks.button_pressed = bool(_timeline.get("phase_ticks", true))
@@ -1468,16 +1471,12 @@ func _build_health_section() -> void:
 	source.add_item("TIME — round progress")
 	source.add_item("SCORE — what the player earns")
 	source.selected = (1 if _health_follows_score() else 0)
-	source.tooltip_text = (
-		UITheme
-		. wrap_tip(
-			(
-				"What drains the bar. TIME is the clock read backwards — the same number the ordinary "
-				+ "progress bar shows. SCORE points it at the player, so it empties as they earn. Emptying "
-				+ "it does nothing by itself: hang a rule on Score to decide what happens."
-			)
+	source.tooltip_text = (UITheme.wrap_tip(
+		(
+			"What drains the bar. TIME is the clock read backwards — the same number the ordinary "
+			+ "progress bar shows. SCORE points it at the player, so it empties as they earn."
 		)
-	)
+	))
 	source.item_selected.connect(
 		func(index: int) -> void:
 			_snapshot("field:hp_source")
@@ -1488,60 +1487,80 @@ func _build_health_section() -> void:
 	)
 	hp_row.add_child(_labeled("Health bar follows", source))
 
-	if _health_follows_score():
-		var target: SpinBox = SpinBox.new()
-		# Zero, not one: a SpinBox snaps to min + n*step, so a minimum of 1 with a step of 50 could only
-		# land on 1, 51, 101 … and a typed 1000 became 1001. The model floors it at 1 regardless.
-		target.min_value = 0
-		target.max_value = 1000000
-		target.step = 50
-		target.value = float(_timeline.get("damage_target", RoundTimeline.DEFAULT_DAMAGE_TARGET))
-		target.tooltip_text = (
-			UITheme
-			. wrap_tip(
-				(
-					"Score that empties the bar. What is achievable depends entirely on the round, so tune "
-					+ "it against what you actually see yourself score playing this one."
-				)
-			)
+	# Built on TIME as well, so an author sees what SCORE adds. The ones that do nothing on TIME are greyed
+	# out with their values kept (_grey_out_on_time): on TIME the bar is the clock, so nothing here that
+	# counts score, attempts or healing has anything to act on.
+	var target: SpinBox = SpinBox.new()
+	# Zero, not one: a SpinBox snaps to min + n*step, so a minimum of 1 with a step of 50 could only land on
+	# 1, 51, 101 … and a typed 1000 became 1001. The model floors it at 1 regardless.
+	target.min_value = 0
+	target.max_value = 1000000
+	target.step = 50
+	target.value = float(_timeline.get("damage_target", RoundTimeline.DEFAULT_DAMAGE_TARGET))
+	target.tooltip_text = (UITheme.wrap_tip(
+		(
+			"Score that empties the bar. What is achievable depends entirely on the round, so tune "
+			+ "it against what you actually see yourself score playing this one."
 		)
-		UITheme.style_spin_box(target)
-		target.value_changed.connect(
-			func(value: float) -> void:
-				_snapshot("field:damage_target")
-				_timeline["damage_target"] = int(value)
-				_refresh_derived()
-		)
-		hp_row.add_child(_labeled("Score to defeat", target))
+	))
+	UITheme.style_spin_box(target)
+	target.value_changed.connect(
+		func(value: float) -> void:
+			_snapshot("field:damage_target")
+			_timeline["damage_target"] = int(value)
+			_refresh_derived()
+	)
+	_grey_out_on_time(target)
+	hp_row.add_child(_labeled("Score to defeat", target))
 
-		var attempts: SpinBox = SpinBox.new()
-		attempts.min_value = 1
-		attempts.max_value = 20
-		attempts.step = 1
-		attempts.value = float(_timeline.get("max_attempts", RoundTimeline.DEFAULT_MAX_ATTEMPTS))
-		attempts.tooltip_text = (
-			UITheme
-			. wrap_tip(
-				(
-					"How many passes the player gets. ONE plays the round once and moves on, whatever the "
-					+ "bar reached. More turns it into a fight: a pass that ends with the boss still "
-					+ "standing replays this round, carrying the damage already done."
-				)
-			)
+	var attempts: SpinBox = SpinBox.new()
+	attempts.min_value = 1
+	attempts.max_value = 20
+	attempts.step = 1
+	attempts.value = float(_timeline.get("max_attempts", RoundTimeline.DEFAULT_MAX_ATTEMPTS))
+	attempts.tooltip_text = (UITheme.wrap_tip(
+		(
+			"How many passes the player gets. ONE plays the round once and moves on, whatever the "
+			+ "bar reached. More turns it into a fight: a pass that ends with the boss still "
+			+ "standing replays this round, carrying the damage already done."
 		)
-		UITheme.style_spin_box(attempts)
-		attempts.value_changed.connect(
-			func(value: float) -> void:
-				_snapshot("field:max_attempts")
-				_timeline["max_attempts"] = int(value)
-				_refresh()
-		)
-		hp_row.add_child(_labeled("Attempts", attempts))
+	))
+	UITheme.style_spin_box(attempts)
+	attempts.value_changed.connect(
+		func(value: float) -> void:
+			_snapshot("field:max_attempts")
+			_timeline["max_attempts"] = int(value)
+			_refresh()
+	)
+	_grey_out_on_time(attempts)
+	hp_row.add_child(_labeled("Attempts", attempts))
 	_inspector.add_child(hp_row)
-	# Sits under the row it explains, and only when the bar actually reads a score.
+
+	# One plain line under the picker saying what the choice means, whichever it is.
+	var meaning: Label = Label.new()
+	meaning.text = (
+		"The player empties it by scoring. Winning, attempts and healing apply."
+		if _health_follows_score()
+		else "A countdown. This fight cannot be won or lost."
+	)
+	meaning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITheme.style_label(meaning, UITheme.DARK_TEXT, 10)
+	_inspector.add_child(meaning)
+
+	_add_target_recommendation()
+	_add_regen_fields()
+
+
+# Greys out a control that only matters when the health bar follows SCORE, while it follows TIME: disabled,
+# never hidden, and its stored value left alone, so switching back to SCORE finds it as it was.
+func _grey_out_on_time(control: Control) -> void:
 	if _health_follows_score():
-		_add_target_recommendation()
-		_add_regen_fields()
+		return
+	if control is SpinBox:
+		(control as SpinBox).editable = false
+	elif control is BaseButton:
+		(control as BaseButton).disabled = true
+	control.tooltip_text = UITheme.wrap_tip(SCORE_ONLY_TIP)
 
 
 # The DEFEAT events. They live here rather than on a lane because they have no place on the clock: they
@@ -1735,7 +1754,7 @@ func _build_phases_list() -> void:
 	if phases.is_empty():
 		_inspector.add_child(
 			_make_quiet_note(
-				"No phases — the bar is one stage from full to empty. Add one to split the fight.",
+				"No phases — the bar is one phase from full to empty. Add one to split the fight.",
 				9
 			)
 		)
@@ -1768,7 +1787,7 @@ func _make_phase_row(phase: Dictionary) -> Control:
 	at.value = 100.0 * RoundTimeline.phase_hp_at(phase, _full_ms)
 	at.custom_minimum_size.x = PHASE_AT_WIDTH
 	at.tooltip_text = UITheme.wrap_tip(
-		"The boss enters this stage the moment the bar drops to here. 100% is the opening stage."
+		"The boss enters this phase the moment the bar drops to here. 100% is the opening phase."
 	)
 	UITheme.style_spin_box(at)
 	at.value_changed.connect(
@@ -1781,7 +1800,7 @@ func _make_phase_row(phase: Dictionary) -> Control:
 
 	var name_field: LineEdit = LineEdit.new()
 	name_field.text = str(phase.get("name", ""))
-	name_field.placeholder_text = "Stage name — e.g. Enraged"
+	name_field.placeholder_text = "Phase name — e.g. Enraged"
 	name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.style_line_edit(name_field)
 	name_field.text_changed.connect(
@@ -1796,7 +1815,7 @@ func _make_phase_row(phase: Dictionary) -> Control:
 	tint.edit_alpha = false
 	tint.color = RoundTimeline.phase_tint(phase, RoundTimeline.bar_color(_timeline, UITheme.DANGER))
 	tint.tooltip_text = UITheme.wrap_tip(
-		"The bar's colour during this stage, so a fight that changes character shows it."
+		"The bar's colour during this phase, so a fight that changes character shows it."
 	)
 	tint.color_changed.connect(
 		func(value: Color) -> void:
@@ -1919,8 +1938,14 @@ func _build_outcome_block(
 	for event: Dictionary in _outcome_events(on_mode):
 		_inspector.add_child(_make_outcome_row(event))
 
+	# A win only happens when the bar follows SCORE (GameLoop._boss_just_fell), so on TIME the win's flag
+	# and its ＋ buttons are greyed out. Cues already written stay as they are.
+	var never_fires: bool = on_mode == RoundTimeline.ON_WON and not _health_follows_score()
 	if flag_key != "":
-		_inspector.add_child(_make_outcome_flag_field(flag_key))
+		var flag_field: OptionButton = _make_outcome_flag_field(flag_key)
+		if never_fires:
+			_grey_out_on_time(flag_field)
+		_inspector.add_child(flag_field)
 
 	var add_row: HBoxContainer = HBoxContainer.new()
 	add_row.add_theme_constant_override("separation", 8)
@@ -1929,6 +1954,8 @@ func _build_outcome_block(
 		button.text = "＋ %s" % track.to_upper()
 		UITheme.style_button_subtle(button, BossTimeline.track_color(track), 10, 6, 11)
 		button.pressed.connect(func() -> void: _add_outcome_event(on_mode, track))
+		if never_fires:
+			_grey_out_on_time(button)
 		add_row.add_child(button)
 	_inspector.add_child(add_row)
 
@@ -3023,7 +3050,7 @@ func _add_win_jump_fields() -> void:
 		. wrap_tip(
 			(
 				"Jumps the clip forward the moment the boss goes down, so a win reaches the ending sooner. "
-				+ "Forward only — a backward jump would replay events the encounter has already fired."
+				+ "Forward only — a backward jump would replay events the boss fight has already fired."
 			)
 		)
 	)
@@ -3033,6 +3060,7 @@ func _add_win_jump_fields() -> void:
 			_timeline["win_jump_ms"] = 10000 if pressed else RoundTimeline.NO_TIME
 			_refresh()
 	)
+	_grey_out_on_time(enabled)  # a win only happens on SCORE (GameLoop._boss_just_fell)
 	row.add_child(enabled)
 	_inspector.add_child(row)
 
@@ -3067,6 +3095,7 @@ func _add_win_jump_fields() -> void:
 			)
 			_refresh_derived()
 	)
+	_grey_out_on_time(anchor)
 	where.add_child(_labeled("Measured", anchor))
 
 	var at: SpinBox = _make_ms_spin(maxi(0, int(_timeline.get("win_jump_ms", 0))))
@@ -3079,6 +3108,7 @@ func _add_win_jump_fields() -> void:
 			_timeline["win_jump_ms"] = int(value)
 			_refresh()
 	)
+	_grey_out_on_time(at)
 	where.add_child(_labeled("Jump to (ms)", at))
 	_inspector.add_child(where)
 
@@ -3118,6 +3148,7 @@ func _add_regen_fields() -> void:
 			_timeline["pause_regen_per_sec"] = int(value)
 			_refresh_derived()
 	)
+	_grey_out_on_time(pause)
 	row.add_child(_labeled("Heals while paused (per sec)", pause))
 
 	var attempt: SpinBox = SpinBox.new()
@@ -3143,10 +3174,12 @@ func _add_regen_fields() -> void:
 			_timeline["attempt_regen_pct"] = value / 100.0
 			_refresh_derived()
 	)
+	_grey_out_on_time(attempt)
 	row.add_child(_labeled("Heals between attempts", attempt))
 	_inspector.add_child(row)
 
-	if not RoundTimeline.allows_replay(_timeline):
+	# On TIME the field is greyed out and the line under the picker already says why.
+	if _health_follows_score() and not RoundTimeline.allows_replay(_timeline):
 		var note: Label = Label.new()
 		note.text = "Healing between attempts needs more than one attempt to matter."
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3201,6 +3234,7 @@ func _add_target_recommendation() -> void:
 			_timeline["damage_target"] = suggested
 			_refresh()
 	)
+	_grey_out_on_time(use)
 	row.add_child(use)
 	_inspector.add_child(row)
 
@@ -3283,7 +3317,7 @@ func _add_stance_field(event: Dictionary) -> void:
 				_make_amber_callout(
 					(
 						"⚠  The health bar follows the CLOCK here, so there is no damage for a stance to "
-						+ "change. Point it at SCORE in the encounter settings to make this do anything."
+						+ "change. Point it at SCORE in the boss fight settings to make this do anything."
 					),
 					9
 				)

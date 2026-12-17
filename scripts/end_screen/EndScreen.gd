@@ -803,21 +803,46 @@ func _on_continue_pressed(sequel: Dictionary) -> void:
 	if not JourneySaveService.has_save(str(sequel.get("folder_name", ""))):
 		_continue_into(sequel)
 		return
-	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "Start a New Run?"
-	dialog.dialog_text = (
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"Start a New Run?", UITheme.DANGER, Vector2i(560, 260)
+	)
+	var modal: Control = parts["modal"]
+	var column: VBoxContainer = parts["vbox"]
+	var body: Label = Label.new()
+	body.text = (
 		tr(
 			'You have a saved run for "%s". Continuing into it starts a new run and permanently deletes that save.'
 		)
 		% str(sequel.get("title", "this journey"))
 	)
-	dialog.ok_button_text = "DELETE SAVE & CONTINUE"
-	dialog.cancel_button_text = "CANCEL"
-	dialog.get_ok_button().add_theme_color_override("font_color", UITheme.DANGER)
-	dialog.confirmed.connect(_continue_into.bind(sequel))
-	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered()
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(480, 0)  # an autowrap label with no width grows tall
+	UITheme.style_label(body, UITheme.WHITE_SOFT, 14)
+	column.add_child(body)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 10)
+	buttons.alignment = BoxContainer.ALIGNMENT_END
+	column.add_child(buttons)
+	var delete_btn: Button = Button.new()
+	delete_btn.text = "DELETE SAVE & CONTINUE"
+	UITheme.style_button(delete_btn, UITheme.DANGER)
+	delete_btn.pressed.connect(_on_continue_confirmed.bind(modal, sequel))
+	buttons.add_child(delete_btn)
+	var cancel_btn: Button = Button.new()
+	cancel_btn.text = "CANCEL"
+	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
+	cancel_btn.pressed.connect(modal.queue_free)
+	buttons.add_child(cancel_btn)
+	UITheme.cancel_on_escape(modal, modal.queue_free)
+	add_child(modal)
+	# The modal covers the screen but not the keyboard: the CONTINUE TO button that opened it would still
+	# take Enter. Focus moves to the confirm button, the one the engine's dialog focused before.
+	delete_btn.grab_focus.call_deferred()
+
+
+func _on_continue_confirmed(modal: Control, sequel: Dictionary) -> void:
+	modal.queue_free()
+	_continue_into(sequel)
 
 
 func _continue_into(sequel: Dictionary) -> void:

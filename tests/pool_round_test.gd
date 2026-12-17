@@ -302,3 +302,71 @@ func test_a_boss_encounter_keeps_its_replacement_audio() -> void:
 		{"video_path": "a.mp4", "round_type": "boss", "replacement_audio": "voice.ogg"}
 	)
 	assert_str(str(entry["replacement_audio"])).is_equal("voice.ogg")
+
+
+# ── Chances shown beside a WEIGHT (pool_entry_chances / chance_text) ──
+
+
+func test_chances_follow_the_weights_and_sum_to_100() -> void:
+	var chances: Array = JourneyData.pool_entry_chances([{"weight": 1}, {"weight": 3}])
+	assert_float(float(chances[0])).is_equal_approx(25.0, 0.0001)
+	assert_float(float(chances[1])).is_equal_approx(75.0, 0.0001)
+
+
+func test_all_zero_weights_roll_every_entry_equally_as_the_runtime_does() -> void:
+	# pool_entry_weights counts a weight below 1 as 1, so the draw is even, not stuck on one entry.
+	var entries: Array = [{"weight": 0}, {"weight": 0}, {}, {"weight": -4}]
+	var chances: Array = JourneyData.pool_entry_chances(entries)
+	for chance: Variant in chances:
+		assert_float(float(chance)).is_equal_approx(25.0, 0.0001)
+
+
+func test_an_empty_pool_has_no_chances() -> void:
+	assert_array(JourneyData.pool_entry_chances([])).is_empty()
+
+
+func test_a_lone_entry_is_certain() -> void:
+	assert_float(float(JourneyData.pool_entry_chances([{"weight": 7}])[0])).is_equal_approx(
+		100.0, 0.0001
+	)
+
+
+func test_chance_text_rounds_and_never_reads_zero_for_a_real_chance() -> void:
+	assert_str(JourneyData.chance_text(25.0)).is_equal("≈ 25%")
+	assert_str(JourneyData.chance_text(33.3333)).is_equal("≈ 33%")
+	assert_str(JourneyData.chance_text(66.6667)).is_equal("≈ 67%")
+	assert_str(JourneyData.chance_text(100.0)).is_equal("≈ 100%")
+	assert_str(JourneyData.chance_text(0.3)).is_equal("< 1%")
+
+
+# ── The name the "ENCOUNTER!" card shows (authored_encounter_name) ──
+
+
+func test_an_authored_encounter_name_is_shown() -> void:
+	var entry: Dictionary = {"name": "The Warden", "video_path": "C:/clips/warden_take3.mp4"}
+	assert_str(JourneyData.authored_encounter_name(entry)).is_equal("The Warden")
+
+
+func test_an_unnamed_encounter_shows_nothing() -> void:
+	assert_str(JourneyData.authored_encounter_name({"video_path": "C:/clips/a.mp4"})).is_empty()
+	var blank: Dictionary = {"name": "   ", "video_path": "C:/clips/a.mp4"}
+	assert_str(JourneyData.authored_encounter_name(blank)).is_empty()
+
+
+func test_a_name_filled_in_from_the_file_is_not_an_authored_name() -> void:
+	# What the builder writes when a video is dropped on an unnamed entry: the file's own name.
+	var dropped: Dictionary = {"name": "Warden Take 3", "video_path": "C:/clips/Warden Take 3.mp4"}
+	assert_str(JourneyData.authored_encounter_name(dropped)).is_empty()
+
+
+func test_a_file_name_is_still_recognised_once_the_journey_is_saved() -> void:
+	# Saving pools the video as content/<cleaned file name>__<fingerprint>.<ext>.
+	var saved: Dictionary = {
+		"name": "Warden Take 3", "video_path": "content/Warden_Take_3__0123456789abcdef.mp4"
+	}
+	assert_str(JourneyData.authored_encounter_name(saved)).is_empty()
+
+
+func test_a_file_name_differing_only_in_case_is_not_an_authored_name() -> void:
+	var entry: Dictionary = {"name": "warden", "video_path": "C:/clips/Warden.mp4"}
+	assert_str(JourneyData.authored_encounter_name(entry)).is_empty()

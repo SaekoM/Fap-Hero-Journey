@@ -72,6 +72,7 @@ func _ready() -> void:
 	if _intro_played:
 		# Already played this session — show the menu fully formed.
 		_intro_done = true
+		_focus_start()
 	else:
 		_intro_played = true
 		_play_intro()
@@ -139,7 +140,7 @@ func _apply_layout() -> void:
 	_button_container.add_theme_constant_override("separation", 14)
 	_button_container.alignment = BoxContainer.ALIGNMENT_CENTER
 
-	for btn: Button in [_start_btn, _options_btn, _build_btn, _quit_btn]:
+	for btn: Button in [_start_btn, _randomize_btn, _options_btn, _build_btn, _quit_btn]:
 		btn.custom_minimum_size = Vector2(BUTTON_MIN_WIDTH, BUTTON_MIN_HEIGHT)
 
 
@@ -469,6 +470,14 @@ func _play_intro() -> void:
 	for btn: Button in btns:
 		btn.disabled = false
 	_intro_done = true
+	_focus_start()
+
+
+# START takes the keyboard focus once the menu can be pressed, so Enter starts and the arrow keys move
+# through the buttons without a Tab first. Deferred: on a return to the menu the scene is still entering
+# the tree when _ready runs.
+func _focus_start() -> void:
+	_start_btn.grab_focus.call_deferred()
 
 
 # Smoothly scales a menu button on hover. Ignored until the intro finishes so

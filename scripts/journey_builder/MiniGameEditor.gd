@@ -143,7 +143,7 @@ func make_library_section() -> Control:
 				_panel
 				. _side_hint(
 					(
-						"Games set up once and played by mini-game nodes, or by boss encounters for a QTE. Each "
+						"Games set up once and played by mini-game nodes, or by boss fights for a QTE. Each "
 						+ "ends in a tier, and each tier pays out like a round's rewards."
 					)
 				)
@@ -697,7 +697,7 @@ static func types_offered(
 
 static func why_types_are_limited(uses_on_nodes: int, uses_on_encounters: int) -> String:
 	if uses_on_encounters > 0:
-		return "A boss encounter plays this game, so it has to stay a game that runs during a round."
+		return "A boss fight plays this game, so it has to stay a game that runs during a round."
 	if uses_on_nodes > 0:
 		return "A mini-game node plays this game, so it can't become a Quick-Time Event."
 	return ""
@@ -1813,7 +1813,7 @@ func _add_quick_time_event_knobs(body: VBoxContainer, definition: Dictionary) ->
 				. _side_hint(
 					(
 						"Rings close on targets at random places during a boss round; the player presses the key "
-						+ "each one names, inside the window. Place it on a boss encounter: on an attack, to "
+						+ "each one names, inside the window. Place it on a boss fight: on an attack, to "
 						+ "dodge it, or on the QTE lane."
 					)
 				)

@@ -94,6 +94,14 @@ static var draft_to_open: String = ""
 # Whether the builder was opened from the catalogue (EDIT, or a draft's card) and not from the main menu: leaving
 # goes back to where the author came from. Kept through a test play, which comes back to the builder.
 static var opened_from_the_catalogue: bool = false
+# Set by a test play on its way back to the builder (GameLoop._exit_test_to_builder) and cleared once read:
+# coming back from a test is not opening the journey, so the canvas is not framed again.
+static var returning_from_a_test: bool = false
+# The canvas's view and selection when a test play started (GraphView.view_state), put back on return so
+# the author lands where they were working. Static because the builder is rebuilt after the test.
+static var view_before_the_test: Dictionary = {}
+# How long the open-time framing waits for the canvas's first layout before it gives up.
+const OPEN_FIT_MAX_FRAMES: int = 30
 
 const SIDE_PANEL_WIDTH: int = 480
 
@@ -221,6 +229,7 @@ var _badge_warnings_valid: bool = false  # false until the first computation
 var _selected_graph_node_id: String = ""  # the lone selected node id, or "" when 0 or 2+ are selected
 var _selected_graph_node_ids: Array = []  # the full selection set (mirrors GraphView; drives group ops)
 var _arrange_btn: Button = null  # ⊞ ARRANGE: the whole graph, or just the selection when two or more are selected
+var _find_btn: Button = null  # 🔍: find a node, note or group (also Ctrl+F); the search list opens under it
 var _connecting_from: String = ""  # source node while wiring an edge (click-to-connect), else ""
 var _connecting_edge_idx: int = -1  # while wiring: the fork choice index to wire, or -1 for a regular node's single out-edge
 
@@ -359,11 +368,22 @@ func _ready() -> void:
 		# about that work as it does for any other journey. (_load_graph takes a loaded journey's.)
 		_mark_clean()
 	_begin_draft_keeping()
+	# Frame the journey (or the draft just opened over it) once, as ⊡ FIT would. After a test play, put
+	# back the view and selection the author left instead.
+	var back_from_a_test: bool = returning_from_a_test
+	returning_from_a_test = false
+	var view_to_restore: Dictionary = view_before_the_test if back_from_a_test else {}
+	view_before_the_test = {}
+	if not back_from_a_test:
+		_fit_graph_when_laid_out.call_deferred()
+	elif not view_to_restore.is_empty():
+		_restore_view_when_laid_out.call_deferred(view_to_restore)
 	# Check for leftover staging folders from interrupted saves (crash, force-
 	# kill, power loss). They take disk space and the user has no way to know
 	# they exist otherwise — the dot prefix hides them from the catalogue.
 	# Deferred so the dialog appears over the fully-rendered builder.
 	call_deferred("_check_for_stale_staging_folders")
+	call_deferred("_refresh_ffmpeg_notice")  # over the rendered canvas, like the staging check
 
 
 # Builds the GraphView inside the GraphHost slot and wires its node-selected
@@ -404,6 +424,44 @@ func _setup_graph_view() -> void:
 	)
 	_graph.call_deferred("set_graph", _graph_model)
 	call_deferred("_push_backdrops")  # push any loaded backdrops once the graph exists
+
+
+# Frames the whole journey when the builder opens one, exactly as ⊡ FIT does: the canvas's own first view
+# only puts the origin at the top centre, and a journey's saved positions can sit anywhere, so it often
+# opened off-centre and clipped at the side panel's edge. The canvas is the host beside the side panel,
+# so its size already leaves the panel out. Waits for the canvas's first layout (set_graph is deferred,
+# and so is the layout it queues) and for the canvas to have its real size.
+func _fit_graph_when_laid_out() -> void:
+	if (_graph_model.get("nodes", {}) as Dictionary).is_empty():
+		return  # a new journey: nothing to frame, and the empty canvas keeps its onboarding view
+	var frames_waited: int = 0
+	while (
+		frames_waited < OPEN_FIT_MAX_FRAMES
+		and (_graph.size.x <= 0.0 or _graph.content_bounds().is_empty())
+	):
+		await get_tree().process_frame
+		frames_waited += 1
+	# One frame more, so the canvas's first centring (_center_initial_view, deferred from that same layout,
+	# and waiting a frame itself while the canvas had no size) has run and does not land on top of this.
+	await get_tree().process_frame
+	if is_instance_valid(_graph) and not _graph.content_bounds().is_empty():
+		_graph.fit_to_view()
+
+
+# Puts the canvas back where a test play left it, once the canvas has laid the graph out (the same wait
+# as _fit_graph_when_laid_out: a selection needs the nodes to exist, and the canvas's own first centring
+# must not land on top).
+func _restore_view_when_laid_out(view: Dictionary) -> void:
+	var frames_waited: int = 0
+	while (
+		frames_waited < OPEN_FIT_MAX_FRAMES
+		and (_graph.size.x <= 0.0 or _graph.content_bounds().is_empty())
+	):
+		await get_tree().process_frame
+		frames_waited += 1
+	await get_tree().process_frame
+	if is_instance_valid(_graph):
+		_graph.restore_view_state(view)
 
 
 # Rebuilds the graph view from _graph_model. Called after a structural change.
@@ -806,6 +864,21 @@ func _setup_toolbar_buttons() -> void:
 	)
 	_top_bar.add_child(fit_btn)
 	_top_bar.move_child(fit_btn, _save_btn.get_index())
+
+	# Icon only, beside FIT: both move the view, and the bar has little room left.
+	_find_btn = Button.new()
+	_find_btn.text = "🔍"
+	_find_btn.focus_mode = Control.FOCUS_NONE
+	_find_btn.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Find a node, note or group (Ctrl+F). Searches names, fork choices, storyboard lines, media file names, flags and counters."
+		)
+	)
+	UITheme.style_button(_find_btn, UITheme.PURPLE_MID)
+	_find_btn.pressed.connect(_open_find)
+	_top_bar.add_child(_find_btn)
+	_top_bar.move_child(_find_btn, fit_btn.get_index())
 
 	_arrange_btn = Button.new()
 	_arrange_btn.focus_mode = Control.FOCUS_NONE
@@ -3034,6 +3107,7 @@ func _show_shortcuts_overlay() -> void:
 				["Middle-drag  or  Space + drag", "Pan the graph"],
 				["Mouse wheel", "Zoom in / out"],
 				["⊡ Fit button", "Frame the whole journey"],
+				["Ctrl + F  or  🔍", "Find a node, note or group and go to it"],
 			]
 		],
 		[
@@ -3128,6 +3202,10 @@ func _input(event: InputEvent) -> void:
 
 	if k.ctrl_pressed:
 		match k.keycode:
+			KEY_F:
+				# Global like save: no text field here has a find of its own.
+				_open_find()
+				get_viewport().set_input_as_handled()
 			KEY_S:
 				# Save is global — fires even from inside a text field. With Shift it keeps a draft.
 				if not _save_btn.disabled:
@@ -3237,6 +3315,85 @@ func _on_options_closed() -> void:
 		return  # the builder itself is going
 	_graph.keyboard_pan_enabled = true
 	_apply_animated_background_setting()
+	_refresh_ffmpeg_notice()  # ffmpeg may have just been fetched there
+
+
+# ---------------------------------------------------------------------------
+# ffmpeg pre-flight notice
+# ---------------------------------------------------------------------------
+
+# A first save without ffmpeg used to be the first the author heard of it, after the work was done. This
+# says so on opening instead: a slim strip along the bottom of the canvas that blocks nothing, with a way
+# to Options and a ✕ that hides it for this visit. It is not shown when Auto-Transcode is off, because
+# a save then copies videos as they are and only needs ffmpeg for cuts and animated images, which the
+# save-time message already explains.
+var _ffmpeg_notice: PanelContainer = null
+var _ffmpeg_notice_dismissed: bool = false
+const FFMPEG_NOTICE_MARGIN: int = 12
+const FFMPEG_NOTICE_TEXT_MIN_W: int = 360
+
+
+func _refresh_ffmpeg_notice() -> void:
+	var needed: bool = (
+		not _ffmpeg_notice_dismissed
+		and SettingsService.get_auto_transcode()
+		and not MediaPoolService.is_available()
+	)
+	if not needed:
+		if is_instance_valid(_ffmpeg_notice):
+			_ffmpeg_notice.queue_free()
+		_ffmpeg_notice = null
+		return
+	if not is_instance_valid(_ffmpeg_notice):
+		_build_ffmpeg_notice()
+
+
+func _build_ffmpeg_notice() -> void:
+	_ffmpeg_notice = PanelContainer.new()
+	_ffmpeg_notice.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_ffmpeg_notice.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_ffmpeg_notice.offset_left = FFMPEG_NOTICE_MARGIN
+	_ffmpeg_notice.offset_right = -FFMPEG_NOTICE_MARGIN
+	_ffmpeg_notice.offset_bottom = -FFMPEG_NOTICE_MARGIN
+	var plate: StyleBoxFlat = StyleBoxFlat.new()
+	plate.bg_color = Color(UITheme.PANEL_BG.r, UITheme.PANEL_BG.g, UITheme.PANEL_BG.b, 0.94)
+	plate.border_color = UITheme.AMBER
+	plate.set_border_width_all(1)
+	plate.set_content_margin_all(8)
+	_ffmpeg_notice.add_theme_stylebox_override("panel", plate)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_ffmpeg_notice.add_child(row)
+
+	var text: Label = Label.new()
+	text.text = (
+		"Saving needs ffmpeg, and it wasn't found. Get it under"
+		+ " ⚙ OPTIONS → GENERAL → TRANSCODING → ⭳ GET FFMPEG."
+	)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size = Vector2(FFMPEG_NOTICE_TEXT_MIN_W, 0)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UITheme.style_label(text, UITheme.WHITE_SOFT, 13, false)
+	row.add_child(text)
+
+	var options_btn: Button = UITheme.make_icon_btn("⚙ OPTIONS", false, UITheme.AMBER)
+	options_btn.tooltip_text = "Open Options (GET FFMPEG is under GENERAL → TRANSCODING)"
+	options_btn.pressed.connect(_on_options_pressed)
+	row.add_child(options_btn)
+
+	var close_btn: Button = UITheme.make_icon_btn("✕", false, UITheme.PURPLE_TEXT)
+	close_btn.tooltip_text = "Hide this notice until the builder is next opened"
+	close_btn.pressed.connect(_dismiss_ffmpeg_notice)
+	row.add_child(close_btn)
+
+	_graph_host.add_child(_ffmpeg_notice)
+
+
+func _dismiss_ffmpeg_notice() -> void:
+	_ffmpeg_notice_dismissed = true
+	_refresh_ffmpeg_notice()
 
 
 # Optional plain-black canvas: hides the animated layer, which lets the black Background ColorRect show, and stops
@@ -5352,6 +5509,36 @@ func _save_after_the_list(list_modal: Control) -> void:
 	_save_now()
 
 
+# 🔍 / Ctrl+F: the search list of everything on the canvas (NodeSearch), under the 🔍 button. A few letters
+# and Enter go to the first match.
+func _open_find() -> void:
+	if _graph == null or _find_btn == null:
+		return
+	CatalogPicker.open(
+		_find_btn,
+		NodeSearch.groups_of(_graph_model, _journey_minigames),
+		_go_to_find_result,
+		"Find a node, note or group…",
+		"The canvas is empty."
+	)
+
+
+# A 🔍 FIND result was picked: select it on its own and bring it to the middle of the view.
+func _go_to_find_result(id: Variant) -> void:
+	var target: Dictionary = NodeSearch.target_of(str(id))
+	match str(target.get("kind", "")):
+		"node":
+			var node_id: String = str(target["key"])
+			if not (_graph_model.get("nodes", {}) as Dictionary).has(node_id):
+				return
+			_graph.select_graph_node(node_id)
+			_graph.center_on(node_id)
+		"note":
+			_graph.focus_note(int(target["key"]))
+		"group":
+			_graph.focus_frame(int(target["key"]))
+
+
 # A change list's row was clicked in `list_modal`: the list closes and the map goes to that node.
 func _go_to_node_from(node_id: String, list_modal: Control) -> void:
 	if not (_graph_model.get("nodes", {}) as Dictionary).has(node_id):
@@ -5523,6 +5710,7 @@ func _start_test_play(journey: Dictionary, seek_node: String, as_a_run: bool = f
 	GameState.set_meta("_test_seed_flags", [] if as_a_run else _test_seed_flags)
 	GameState.set_meta("_test_seed_items", [] if as_a_run else _test_seed_items)
 	GameState.set_meta("_test_seed_counters", {} if as_a_run else _test_seed_counters)
+	view_before_the_test = _graph.view_state()
 	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")
 
 
@@ -5629,11 +5817,17 @@ func _show_builder_confirm(title: String, body: String, ok_text: String, on_ok: 
 
 # The confirm dialog's text-entry sibling: same shape, with a field whose contents go to `on_ok`. An
 # empty entry is treated as a cancel, so nothing downstream has to defend against a blank name.
+# `initial_text` starts the field filled, for a name the author will usually keep.
 #
 # A Control modal rather than a Window — the canvas stands its panning down for a focused LineEdit in
 # this viewport (GraphView._text_focused), which a separate window would not report.
 func _show_builder_prompt(
-	title: String, body: String, placeholder: String, ok_text: String, on_ok: Callable
+	title: String,
+	body: String,
+	placeholder: String,
+	ok_text: String,
+	on_ok: Callable,
+	initial_text: String = ""
 ) -> void:
 	var parts: Dictionary = UITheme.build_centered_modal(title, UITheme.CYAN, Vector2i(560, 300))
 	var modal: Control = parts["modal"]
@@ -5648,6 +5842,7 @@ func _show_builder_prompt(
 
 	var edit: LineEdit = LineEdit.new()
 	edit.placeholder_text = placeholder
+	edit.text = initial_text
 	UITheme.style_line_edit(edit)
 	vbox.add_child(edit)
 
@@ -9463,9 +9658,9 @@ func _save_check_encounter(round_data: Dictionary, label: String, issues: Array)
 		return
 	var first: String = str((found[0] as Dictionary).get("message", ""))
 	var detail: String = (
-		"Its encounter has a problem: %s" % first
+		"Its boss fight has a problem: %s" % first
 		if found.size() == 1
-		else "Its encounter has %d problems. The first: %s" % [found.size(), first]
+		else "Its boss fight has %d problems. The first: %s" % [found.size(), first]
 	)
 	(
 		issues
@@ -9474,7 +9669,7 @@ func _save_check_encounter(round_data: Dictionary, label: String, issues: Array)
 				"cause": CAUSE_ENCOUNTER_ISSUE,
 				"item": label,
 				"detail": detail,
-				"hint": "Open ◆ EDIT ENCOUNTER: each block marked ⚠ says what is wrong with it.",
+				"hint": "Open ◆ EDIT BOSS FIGHT: each block marked ⚠ says what is wrong with it.",
 				"warn_only": true,
 			}
 		)
@@ -9701,7 +9896,7 @@ func _save_check_minigame(data: Dictionary, ctx: String, issues: Array) -> void:
 	elif definition.is_empty():
 		detail = "Plays a game that is no longer in the journey's mini-game library."
 	elif not MiniGameLibrary.HOST_NODE in MiniGameLibrary.KIND_HOSTS[definition["kind"]]:
-		detail = "Plays a game that only runs during a boss encounter, not between rounds."
+		detail = "Plays a game that only runs during a boss fight, not between rounds."
 	var hint: String = "Pick a game for this node in its side panel, or delete the node."
 	if detail == "" and MiniGameLibrary.lacks_its_picture(definition):
 		detail = "Plays a Slide Puzzle that has no picture to cut into tiles."
