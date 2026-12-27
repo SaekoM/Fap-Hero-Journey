@@ -376,7 +376,7 @@ func _celebrate_flawless() -> void:
 	second_burst.tween_callback(
 		func() -> void: MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0, _style)
 	)
-	MiniGameFx.show_banner(self, _word("flawless"), FLAWLESS_HOLD_SECS)
+	MiniGameFx.show_banner(self, _word("flawless"), FLAWLESS_HOLD_SECS, _style)
 
 
 func _react_to_tier(strength: float) -> void:

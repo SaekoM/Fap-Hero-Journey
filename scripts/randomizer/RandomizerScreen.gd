@@ -23,6 +23,15 @@ const PART_RANGE_MAX_S: float = 600.0
 # RandomizerBaker builds a lead during play; the time target keeps that lead from being too thin
 # on runs of short high-intensity rounds, which was catching the player up to the encoder.
 const START_BUFFER_ROUNDS: int = 2
+# The page: a header, two flat panels side by side, and a footer that holds GENERATE.
+const PAGE_MARGIN: int = 28
+const BAR_PAD_X: int = 16
+const PANEL_GAP: int = 16
+const PANEL_PAD: int = 18
+const FOOTER_PAD_Y: int = 12
+const LIBRARY_PANEL_SHARE: float = 2.0
+const SETTINGS_PANEL_SHARE: float = 1.0
+const DROP_AREA_HEIGHT: int = 220
 
 # Reused for the per-card "attach a funscript" affordance (drop + browse).
 const DropZoneScript := preload("res://scripts/journey_builder/DropZone.gd")
@@ -206,47 +215,36 @@ func _build_ui() -> void:
 	bg.anchor_right = 1.0
 	bg.anchor_bottom = 1.0
 	add_child(bg)
+	add_child(UITheme.make_backdrop_glow())
+
+	# Top to bottom: the header, the two panels, the footer.
+	var page := VBoxContainer.new()
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override("separation", 0)
+	add_child(page)
+	page.add_child(_build_header())
 
 	var margin := MarginContainer.new()
-	margin.anchor_right = 1.0
-	margin.anchor_bottom = 1.0
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for side: String in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 32)
-	add_child(margin)
+		margin.add_theme_constant_override("margin_" + side, PAGE_MARGIN)
+	page.add_child(margin)
 
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 16)
+	root.add_theme_constant_override("separation", PANEL_GAP)
 	margin.add_child(root)
-
-	# Header row: title + back.
-	var header := HBoxContainer.new()
-	var title := Label.new()
-	title.text = "🎲 RANDOMIZER"
-	UITheme.style_label(title, UITheme.PURPLE_BRIGHT, 28, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
-	_back_btn = Button.new()
-	_back_btn.text = "< BACK"
-	UITheme.style_button(_back_btn, UITheme.PURPLE_MID)
-	_back_btn.pressed.connect(
-		func() -> void: Transition.change_scene("res://scenes/main/Main.tscn")
-	)
-	header.add_child(_back_btn)
-	root.add_child(header)
 	_add_ffmpeg_notice(root)
 
-	# Two columns: library (left, wider) + settings (right).
+	# Two panels: library (left, wider) + settings (right).
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 24)
+	cols.add_theme_constant_override("separation", PANEL_GAP)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(cols)
-	cols.add_child(_build_library_column())
+	cols.add_child(_in_a_panel(_build_library_column(), LIBRARY_PANEL_SHARE))
 	# The settings column is taller than a 1080p window. Unscrolled, it forced the whole page taller
-	# than the window and pushed GENERATE (below the columns) off the bottom — so it scrolls on its own,
-	# and the page always fits.
+	# than the window and pushed GENERATE off the bottom, so it scrolls on its own and the page
+	# always fits.
 	var settings_scroll := ScrollContainer.new()
-	settings_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	settings_scroll.size_flags_stretch_ratio = 1.0
 	settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	# Right-hand gutter so the scrollbar sits clear of the controls instead of over their edge.
 	var settings_gutter := MarginContainer.new()
@@ -254,40 +252,126 @@ func _build_ui() -> void:
 	settings_gutter.add_theme_constant_override("margin_right", 16)
 	settings_gutter.add_child(_build_settings_column())
 	settings_scroll.add_child(settings_gutter)
-	cols.add_child(settings_scroll)
+	cols.add_child(_in_a_panel(settings_scroll, SETTINGS_PANEL_SHARE))
 
-	# Footer: generate + status.
-	_generate_btn = Button.new()
-	_generate_btn.text = "⚡ GENERATE"
-	UITheme.style_button(_generate_btn, UITheme.PURPLE_BRIGHT, 24, 14, 18)
-	_generate_btn.pressed.connect(_on_generate_pressed)
-	root.add_child(_generate_btn)
+	page.add_child(_build_footer())
+
+
+# The bar every screen has: BACK, then the screen's name.
+func _build_header() -> Control:
+	var bar := PanelContainer.new()
+	var box: StyleBoxFlat = UITheme.header_box()
+	box.content_margin_left = BAR_PAD_X
+	box.content_margin_right = BAR_PAD_X
+	bar.add_theme_stylebox_override("panel", box)
+	bar.custom_minimum_size.y = UITheme.HEADER_HEIGHT
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	bar.add_child(row)
+
+	_back_btn = Button.new()
+	_back_btn.text = "< BACK"
+	UITheme.style_button_quiet(_back_btn)
+	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_back_btn.pressed.connect(_leave_to_main_menu)
+	row.add_child(_back_btn)
+	var title := Label.new()
+	title.text = "🎲 RANDOMIZER"
+	UITheme.style_heading(title, 20)
+	title.uppercase = true
+	row.add_child(title)
+	return bar
+
+
+# The bar along the bottom: what last happened on the left, GENERATE (the screen's one main button) on
+# the right. It stays in view however long the two panels grow.
+func _build_footer() -> Control:
+	var bar := PanelContainer.new()
+	var box := StyleBoxFlat.new()
+	box.bg_color = UITheme.BAR_BG
+	box.border_color = UITheme.BORDER
+	box.border_width_top = 1
+	box.content_margin_left = PAGE_MARGIN
+	box.content_margin_right = PAGE_MARGIN
+	box.content_margin_top = FOOTER_PAD_Y
+	box.content_margin_bottom = FOOTER_PAD_Y
+	bar.add_theme_stylebox_override("panel", box)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", PANEL_GAP)
+	bar.add_child(row)
 
 	_status = Label.new()
-	UITheme.style_label(_status, UITheme.DARK_TEXT, 13)
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(_status)
+	UITheme.style_label(_status, UITheme.TEXT_HINT, 14)
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.clip_text = true
+	row.add_child(_status)
+
+	_generate_btn = Button.new()
+	_generate_btn.text = "⚡ GENERATE"
+	UITheme.style_button_primary(_generate_btn, 28, 14, 16)
+	_generate_btn.pressed.connect(_on_generate_pressed)
+	row.add_child(_generate_btn)
+	return bar
+
+
+# `content` inside one of the screen's two flat panels, which takes `share` of the width between them.
+func _in_a_panel(content: Control, share: float) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var box: StyleBoxFlat = UITheme.panel_box()
+	box.set_content_margin_all(PANEL_PAD)
+	panel.add_theme_stylebox_override("panel", box)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_stretch_ratio = share
+	panel.add_child(content)
+	return panel
+
+
+func _leave_to_main_menu() -> void:
+	Transition.change_scene("res://scenes/main/Main.tscn")
+
+
+# What an empty library shows in place of its list: a plain area that says where clips come from.
+func _make_drop_area() -> Control:
+	var area := PanelContainer.new()
+	var box: StyleBoxFlat = UITheme.panel_box(UITheme.BORDER, Color(UITheme.PURPLE_DARK, 0.35))
+	box.set_border_width_all(2)
+	area.add_theme_stylebox_override("panel", box)
+	area.custom_minimum_size.y = DROP_AREA_HEIGHT
+	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lines := VBoxContainer.new()
+	lines.alignment = BoxContainer.ALIGNMENT_CENTER
+	lines.add_theme_constant_override("separation", 8)
+	area.add_child(lines)
+	var headline := Label.new()
+	headline.text = "Drop videos or folders here"
+	UITheme.style_heading(headline, 20)
+	var detail := Label.new()
+	detail.text = "No clips yet. Each video's .funscript is paired by file name."
+	UITheme.style_label(detail, UITheme.TEXT_HINT, 14)
+	for line: Label in [headline, detail]:
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lines.add_child(line)
+	return area
 
 
 func _build_library_column() -> Control:
 	var col := VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.size_flags_stretch_ratio = 2.0
 	col.add_theme_constant_override("separation", 10)
 
 	var bar := HBoxContainer.new()
 	_lib_count = Label.new()
-	UITheme.style_label(_lib_count, UITheme.WHITE_SOFT, 15, true)
+	UITheme.style_heading(_lib_count, 15)
+	_lib_count.uppercase = true
 	_lib_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(_lib_count)
 	var folder_btn := Button.new()
 	folder_btn.text = "+ FOLDER"
-	UITheme.style_button(folder_btn, UITheme.CYAN)
+	UITheme.style_button(folder_btn, UITheme.PURPLE_BRIGHT)
 	folder_btn.pressed.connect(_on_folder_pressed)
 	bar.add_child(folder_btn)
 	var add_btn := Button.new()
 	add_btn.text = "+ FILES"
-	UITheme.style_button(add_btn, UITheme.CYAN)
+	UITheme.style_button(add_btn, UITheme.PURPLE_BRIGHT)
 	add_btn.pressed.connect(_on_add_pressed)
 	bar.add_child(add_btn)
 	var stash_btn := Button.new()
@@ -295,7 +379,7 @@ func _build_library_column() -> Control:
 	stash_btn.tooltip_text = UITheme.wrap_tip(
 		"Import the interactive scenes from a Stash library on this PC or your network."
 	)
-	UITheme.style_button(stash_btn, UITheme.CYAN)
+	UITheme.style_button(stash_btn, UITheme.PURPLE_BRIGHT)
 	stash_btn.pressed.connect(_on_stash_pressed)
 	bar.add_child(stash_btn)
 	_sync_btn = Button.new()
@@ -309,7 +393,7 @@ func _build_library_column() -> Control:
 			)
 		)
 	)
-	UITheme.style_button(_sync_btn, UITheme.CYAN)
+	UITheme.style_button(_sync_btn, UITheme.PURPLE_BRIGHT)
 	_sync_btn.pressed.connect(_sync_stash)
 	_sync_btn.visible = false
 	bar.add_child(_sync_btn)
@@ -322,7 +406,7 @@ func _build_library_column() -> Control:
 
 	var hint := Label.new()
 	hint.text = "Drag videos or folders anywhere to import (funscripts pair by filename)."
-	UITheme.style_label(hint, UITheme.DARK_TEXT, 11)
+	UITheme.style_label(hint, UITheme.TEXT_HINT, 13)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(hint)
 
@@ -347,7 +431,7 @@ func _build_library_column() -> Control:
 	_select_shown_btn.tooltip_text = UITheme.wrap_tip(
 		"Tick every clip the list is showing (or untick them, if they all are)."
 	)
-	UITheme.style_button(_select_shown_btn, UITheme.CYAN, 12, 8, 12)
+	UITheme.style_button(_select_shown_btn, UITheme.PURPLE_MID, 12, 8, 12)
 	_select_shown_btn.pressed.connect(_on_select_shown_pressed)
 	search_row.add_child(_select_shown_btn)
 	col.add_child(search_row)
@@ -367,12 +451,12 @@ func _build_library_column() -> Control:
 func _build_settings_column() -> Control:
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.size_flags_stretch_ratio = 1.0
 	col.add_theme_constant_override("separation", 12)
 
 	var heading := Label.new()
 	heading.text = "SETTINGS"
-	UITheme.style_label(heading, UITheme.WHITE_SOFT, 15, true)
+	UITheme.style_heading(heading, 15)
+	heading.uppercase = true
 	col.add_child(heading)
 
 	# Presets row: load a saved combo, or save/delete the current one.
@@ -381,7 +465,7 @@ func _build_settings_column() -> Control:
 	_preset_opt.item_selected.connect(_on_preset_selected)
 	var save_preset_btn := Button.new()
 	save_preset_btn.text = "SAVE"
-	UITheme.style_button(save_preset_btn, UITheme.CYAN, 12, 8, 12)
+	UITheme.style_button(save_preset_btn, UITheme.PURPLE_MID, 12, 8, 12)
 	save_preset_btn.pressed.connect(_on_save_preset_pressed)
 	var del_preset_btn := Button.new()
 	del_preset_btn.text = "DELETE"
@@ -823,18 +907,18 @@ func _refresh_library() -> void:
 		if shown.size() == entries.size()
 		else tr("CLIP LIBRARY  (%d of %d shown)") % [shown.size(), entries.size()]
 	)
+	if entries.is_empty():
+		_lib_list.add_child(_make_drop_area())
+		_refresh_selection_bar()
+		return
 	if shown.is_empty():
 		var empty := Label.new()
 		empty.text = (
-			"No clips yet — add videos (their .funscript is paired automatically)."
-			if entries.is_empty()
-			else (
-				'No clips match "%s".' % query
-				if query != "" and _tag_filter.is_empty()
-				else "No clips match the search and tag filter."
-			)
+			'No clips match "%s".' % query
+			if query != "" and _tag_filter.is_empty()
+			else "No clips match the search and tag filter."
 		)
-		UITheme.style_label(empty, UITheme.DARK_TEXT, 13)
+		UITheme.style_label(empty, UITheme.TEXT_HINT, 14)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_lib_list.add_child(empty)
 		_refresh_selection_bar()

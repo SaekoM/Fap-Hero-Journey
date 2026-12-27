@@ -294,6 +294,18 @@ static func journey_ids(graph: Dictionary, entry_points: Array = []) -> Dictiona
 	return ids
 
 
+# Whether `n` can be the first node of an aftercare sequence. A round or a storyboard can, as something
+# for the player to land on. So can a fork that routes with no screen (a silent fork), so the aftercare
+# played can depend on the run: a counter, a flag, an item. A fork that shows its screen cannot start one.
+static func can_begin_aftercare(n: Dictionary) -> bool:
+	match str(n.get("type", "")):
+		"round", "storyboard":
+			return true
+		"fork":
+			return JourneyData.fork_is_silent(n.get("data", {}))
+	return false
+
+
 # The aftercare entry a round links to itself ("" when it has none, or `id` isn't a round). Only rounds
 # carry one: the "I came" button only exists during rounds.
 static func aftercare_of(graph: Dictionary, id: String) -> String:

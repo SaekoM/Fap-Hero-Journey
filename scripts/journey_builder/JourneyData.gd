@@ -1336,6 +1336,16 @@ static func coerce_node_save_data(type: String, data: Dictionary) -> Dictionary:
 				out["silent"] = true
 			else:
 				out.erase("silent")
+			# A Random fork the player picks at after enough visits. Written only where it takes effect,
+			# as the silent flag is: `out` already carries the resolution and that flag.
+			out[ForkResolver.CHOICE_AFTER_VISITS_KEY] = int(
+				data.get(ForkResolver.CHOICE_AFTER_VISITS_KEY, 0)
+			)
+			var visits_needed: int = ForkResolver.choice_after_visits(out)
+			if visits_needed > 0:
+				out[ForkResolver.CHOICE_AFTER_VISITS_KEY] = visits_needed
+			else:
+				out.erase(ForkResolver.CHOICE_AFTER_VISITS_KEY)
 			# Any arrangement of its choices onto the setting's backdrop.
 			out["layout"] = normalize_layout_slots(data.get("layout", {}))
 			_carry_scene_override(out, data)

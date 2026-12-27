@@ -345,7 +345,7 @@ func _jackpot() -> void:
 	create_tween().tween_property(_wheel, "gold", 1.0, 0.6)
 	_burst(1.0)
 	get_tree().create_timer(0.35).timeout.connect(func() -> void: _burst(1.0))
-	MiniGameFx.show_banner(self, _word("jackpot"), JACKPOT_HOLD_SECS)
+	MiniGameFx.show_banner(self, _word("jackpot"), JACKPOT_HOLD_SECS, _style)
 	await get_tree().create_timer(JACKPOT_HOLD_SECS).timeout
 
 

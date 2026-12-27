@@ -41,6 +41,7 @@ const TIMER_FONT_SIZE: int = 14
 const TIMER_FINAL_FONT_SIZE: int = 28
 const FINAL_TICK_PITCH: float = 0.7
 const INTRO_FONT_SIZE: int = 18
+const MAIN_BUTTON_PAD_X: int = 28
 # The result card's prize reveal.
 # How long a passing reaction (a wrong try, a number opened) holds before the character returns to rest.
 const REACTION_HOLD_SECS: float = 1.6
@@ -155,7 +156,7 @@ func _build_frame() -> void:
 	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_center)
 	var panel: PanelContainer = PanelContainer.new()
-	StylePanel.dress(panel, StylePanel.stylebox(_style), _style)
+	StylePanel.dress(panel, _panel_box(), _style)
 	panel.custom_minimum_size = Vector2(640, 0)
 	# The strip keeps its place under the panel even while empty, so a line appearing never moves the game.
 	var stack: VBoxContainer = VBoxContainer.new()
@@ -172,7 +173,7 @@ func _build_frame() -> void:
 	_title.text = str(_definition.get("name", "")).to_upper()
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style.style_label(_title, _accent, UITheme.story_font_size(26))
-	StyleFiles.give_heading_font(_title, _style)
+	_give_heading_font(_title)
 	column.add_child(_title)
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -207,7 +208,11 @@ func _build_options_button() -> Button:
 	button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	button.offset_right = -18
 	button.offset_top = 14
-	StylePanel.style_button(button, _style.text_dim, _style)
+	# It steps aside from the game, so in the app's own look it is words only until the pointer finds it.
+	if _style.is_apps_own:
+		UITheme.style_button_quiet(button)
+	else:
+		StylePanel.style_button(button, _style.text_dim, _style)
 	button.pressed.connect(func() -> void: options_requested.emit())
 	return button
 
@@ -239,7 +244,7 @@ func _build_line_strip() -> Control:
 	bar.bg_color = UITheme.BAR_BG
 	bar.border_color = Color(_accent, StylePanel.EDGE_ALPHA)
 	bar.set_border_width_all(1)
-	bar.set_corner_radius_all(UITheme.CORNER_RADIUS)
+	bar.set_corner_radius_all(UITheme.PANEL_RADIUS if _style.is_apps_own else UITheme.CORNER_RADIUS)
 	bar.set_content_margin_all(10)
 	_line_strip.add_theme_stylebox_override("panel", bar)
 	var rows: VBoxContainer = VBoxContainer.new()
@@ -316,7 +321,7 @@ func _show_intro() -> void:
 		_style.style_label(intro_label, _accent, UITheme.story_font_size(INTRO_FONT_SIZE))
 		_body.add_child(intro_label)
 	_body.add_child(_paragraph(_instructions()))
-	var start: Button = _button("▶  START", _accent)
+	var start: Button = _main_button("▶  START", _accent)
 	start.pressed.connect(_start_attempt)
 	_body.add_child(start)
 	start.grab_focus.call_deferred()
@@ -661,7 +666,9 @@ func _finish_play(tier_id: String, headline: String) -> void:
 	var tier: Dictionary = _tier(tier_id)
 	if headline != "":
 		_body.add_child(_heading(headline, _style.text_dim, 15))
-	_body.add_child(_heading(str(tier.get("name", "")).to_upper(), _accent, 30))
+	var tier_name: Label = _heading(str(tier.get("name", "")).to_upper(), _accent, 30)
+	_give_heading_font(tier_name)
+	_body.add_child(tier_name)
 	var result_text: String = str(tier.get("result_text", ""))
 	if result_text != "":
 		_body.add_child(_paragraph(result_text))
@@ -677,7 +684,9 @@ func _finish_play(tier_id: String, headline: String) -> void:
 	buttons.add_theme_constant_override("separation", 12)
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	var retry_allowed: bool = MiniGameLibrary.may_retry(_definition, tier_id, _attempt)
-	var keep: Button = _button("KEEP THIS RESULT" if retry_allowed else "CONTINUE", _style.second)
+	var keep: Button = _main_button(
+		"KEEP THIS RESULT" if retry_allowed else "CONTINUE", _style.second
+	)
 	keep.pressed.connect(func() -> void: _resolve(_result_tier))
 	buttons.add_child(keep)
 	if retry_allowed:
@@ -1226,3 +1235,32 @@ func _button(text: String, accent: Color) -> Button:
 	button.text = text
 	StylePanel.style_button(button, accent, _style)
 	return button
+
+
+# The button that carries the game on (START, KEEP THIS RESULT, CONTINUE). In the app's own look it is the kit's
+# one solid button, unless the creator gave the game a colour of its own, which it then keeps. Under a style it is
+# a button in `colour` like the rest.
+func _main_button(text: String, colour: Color) -> Button:
+	var button: Button = _button(text, colour)
+	if _style.is_apps_own and str(_definition.get("accent_color", "")) == "":
+		UITheme.style_button_primary(button, MAIN_BUTTON_PAD_X)
+		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return button
+
+
+# The panel the game plays in: the kit's flat panel in the app's own look, the style's frame under a style.
+func _panel_box() -> StyleBoxFlat:
+	if not _style.is_apps_own:
+		return StylePanel.stylebox(_style)
+	var box: StyleBoxFlat = UITheme.panel_box()
+	box.set_content_margin_all(StylePanel.CONTENT_MARGIN)
+	return box
+
+
+# The game's name and the name of the result are headings: the app's heading font in the app's own look, the
+# style's typeface under a style that has one.
+func _give_heading_font(label: Label) -> void:
+	if _style.is_apps_own:
+		label.add_theme_font_override("font", UITheme.heading_font())
+	else:
+		StyleFiles.give_heading_font(label, _style)

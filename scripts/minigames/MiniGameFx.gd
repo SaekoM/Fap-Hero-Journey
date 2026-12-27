@@ -726,8 +726,11 @@ static func _dot() -> Texture2D:
 
 
 # A big banner across the screen for `hold_secs`, for a game's best moment, above the screen's own UI. It sweeps in
-# from the side, or only fades in with REDUCE FLASHING on, and it goes when `host` does.
-static func show_banner(host: Control, text: String, hold_secs: float) -> void:
+# from the side, or only fades in with REDUCE FLASHING on, and it goes when `host` does. In the app's own look
+# (`style` is the game's) it is lettered in the app's heading font.
+static func show_banner(
+	host: Control, text: String, hold_secs: float, style: JourneyStyle = null
+) -> void:
 	var layer: CanvasLayer = CanvasLayer.new()
 	layer.layer = 10
 	host.add_child(layer)
@@ -739,6 +742,8 @@ static func show_banner(host: Control, text: String, hold_secs: float) -> void:
 	banner.offset_top = -70.0
 	banner.offset_bottom = 70.0
 	UITheme.style_label(banner, UITheme.AMBER, 96)
+	if style == null or style.is_apps_own:
+		banner.add_theme_font_override("font", UITheme.heading_font())
 	var backing: StyleBoxFlat = StyleBoxFlat.new()
 	backing.bg_color = Color(0, 0, 0, 0.6)
 	banner.add_theme_stylebox_override("normal", backing)

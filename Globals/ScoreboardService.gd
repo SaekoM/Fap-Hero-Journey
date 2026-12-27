@@ -25,6 +25,8 @@ extends Node
 #         (each absent on runs recorded before it was kept) },
 #       ...
 #     ]   # ranked by score desc, capped to MAX_RUNS
+#     "discovered": [node id, ...],   # every node the player ever reached
+#     "fork_visits": { fork node id: { "runs": int, "last_run": String } }   # see count_fork_visit
 #   }
 #
 # C# callers reach this via the autoload node:
@@ -35,6 +37,8 @@ extends Node
 # resumed from a save.
 const RUN_STROKERLESS_ROUNDS_META: String = "_run_strokerless_rounds"
 const STROKERLESS_ROUNDS_SO_FAR_META: String = "_strokerless_rounds_so_far"
+# How a run's id crosses the scene change into a run resumed from a save (see new_run_id).
+const RUN_ID_SO_FAR_META: String = "_run_id_so_far"
 const SCOREBOARD_DIR: String = "user://scoreboards"
 const SCHEMA_VERSION: int = 1
 const MAX_RUNS: int = 10  # the board keeps the top N runs by score
@@ -212,6 +216,59 @@ func merge_discovered(journey_folder_name: String, node_ids: Array) -> bool:
 	data["discovered"] = discovered
 	_write_file(journey_folder_name, data)
 	return true
+
+
+# ── Fork visits ──────────────────────────────────────────────────────────────
+# How many of the player's runs reached each fork, for a Random fork that hands its choice to the player
+# after enough of them (ForkResolver.player_may_choose). Kept in the journey's record, so clearing the run
+# history sets every fork back to rolling.
+
+
+# An id for one run of a journey, the same from its start to its end through any checkpoint save. It is what
+# makes a fork count once for a run however often the run comes to it.
+func new_run_id() -> String:
+	return "%d-%08x" % [int(Time.get_unix_time_from_system()), randi()]
+
+
+# The runs BEFORE the one asking that reached this fork. The asking run's own visit is left out, so a fork
+# met a second time in one run (a loop, or a resume) is told the same as the first time.
+func fork_visits_before(journey_folder_name: String, fork_id: String, run_id: String) -> int:
+	var visit: Dictionary = _fork_visit(_read_file(journey_folder_name), fork_id)
+	var runs: int = int(visit.get("runs", 0))
+	if _is_the_run_counted_last(visit, run_id):
+		runs -= 1
+	return maxi(0, runs)
+
+
+# Counts this run's visit to the fork, once. Returns true when it was counted, false when this run had
+# been counted for the fork already or there is nothing to count it against.
+func count_fork_visit(journey_folder_name: String, fork_id: String, run_id: String) -> bool:
+	if journey_folder_name.is_empty() or fork_id.is_empty():
+		return false
+	var data: Dictionary = _read_file(journey_folder_name)
+	var visit: Dictionary = _fork_visit(data, fork_id)
+	if _is_the_run_counted_last(visit, run_id):
+		return false
+	var visits: Dictionary = {}
+	if data.get("fork_visits") is Dictionary:
+		visits = data["fork_visits"]
+	visits[fork_id] = {"runs": int(visit.get("runs", 0)) + 1, "last_run": run_id}
+	data["fork_visits"] = visits
+	_write_file(journey_folder_name, data)
+	return true
+
+
+# One fork's entry in a journey's record; {} for a fork no run has reached.
+func _fork_visit(data: Dictionary, fork_id: String) -> Dictionary:
+	var visits: Variant = data.get("fork_visits")
+	if not (visits is Dictionary):
+		return {}
+	var visit: Variant = (visits as Dictionary).get(fork_id)
+	return visit if visit is Dictionary else {}
+
+
+func _is_the_run_counted_last(visit: Dictionary, run_id: String) -> bool:
+	return run_id != "" and str(visit.get("last_run", "")) == run_id
 
 
 # Wipes the journey's run history. Idempotent. Called when the player clears it

@@ -3,8 +3,8 @@ extends RefCounted
 
 # How a fork takes the journey's style (JourneyStyle). MINIGAMES_DESIGN.md → "Journey style", step 3.
 #
-# ForkScreen always draws through these rules. In the app's own look (JourneyStyle.is_apps_own) each gives what
-# the fork has always had, so that look is exactly as it was. Under a style:
+# ForkScreen always draws through these rules. In the app's own look (JourneyStyle.is_apps_own) the card the
+# player is on has a heavy frame and the one solid button, and the others are quiet. Under a style:
 #   the title and the line under it sit on a header panel in the style's frame, readable over any backdrop;
 #   a card is cut to the frame's shape and edged in it, and the fade its words stand on is the style's surface;
 #   a list row is a small panel of the style;
@@ -30,6 +30,10 @@ const APPS_FADE_STRENGTH: float = 0.90
 const APPS_BUTTON_PAD_X: int = 14
 const APPS_BUTTON_PAD_Y: int = 10
 const APPS_BUTTON_FONT_SIZE: int = 14
+const APPS_MARKED_FRAME_WIDTH: int = 3
+const APPS_BUTTON_PLATE_ALPHA: float = 0.55
+const TAG_PAD_X: int = 9
+const TAG_PAD_Y: int = 5
 
 
 # Whether the title and the line under it sit on a panel of their own. Under a style they do (the owner's
@@ -72,17 +76,34 @@ static func card_fade(style: JourneyStyle) -> Gradient:
 	return fade
 
 
-# The outline laid over a card: the style's frame, with nothing inside it.
-static func card_frame_box(style: JourneyStyle) -> StyleBoxFlat:
+# The outline laid over a card: the style's frame, with nothing inside it. `is_marked` is the card the player is
+# on, which the app's own look frames heavily; a style's frame is the same on every card.
+static func card_frame_box(style: JourneyStyle, is_marked: bool = false) -> StyleBoxFlat:
 	if style.is_apps_own:
 		var plain: StyleBoxFlat = StyleBoxFlat.new()
 		plain.draw_center = false
-		plain.border_color = UITheme.PURPLE_MID
-		plain.set_border_width_all(1)
+		plain.border_color = UITheme.PURPLE_BRIGHT if is_marked else UITheme.PURPLE_MID
+		plain.set_border_width_all(APPS_MARKED_FRAME_WIDTH if is_marked else 1)
 		return plain
 	var box: StyleBoxFlat = StylePanel.stylebox(style)
 	box.draw_center = false
 	box.set_content_margin_all(0)
+	return box
+
+
+# The small plate a card's round count sits on, so it reads over any picture.
+static func tag_box(style: JourneyStyle) -> StyleBoxFlat:
+	if not style.is_apps_own:
+		return HudStyle.plate_box(style.edge, TAG_PAD_X, TAG_PAD_Y, style)
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = Color(UITheme.BG, APPS_BUTTON_PLATE_ALPHA)
+	box.border_color = UITheme.BORDER
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
+	box.content_margin_left = TAG_PAD_X
+	box.content_margin_right = TAG_PAD_X
+	box.content_margin_top = TAG_PAD_Y
+	box.content_margin_bottom = TAG_PAD_Y
 	return box
 
 
@@ -96,12 +117,36 @@ static func card_mask_box(style: JourneyStyle) -> StyleBoxFlat:
 	return box
 
 
-# Styles a card's CHOOSE button, which may be disabled for a choice the player can't take.
-static func style_choose_button(button: Button, style: JourneyStyle) -> void:
-	if style.is_apps_own:
+# Styles a card's CHOOSE button, which may be disabled for a choice the player can't take. `is_marked` is the
+# button of the card the player is on: the app's own look makes it the one solid button.
+static func style_choose_button(
+	button: Button, style: JourneyStyle, is_marked: bool = false
+) -> void:
+	if not style.is_apps_own:
+		StylePanel.style_disableable_button(button, style.accent, style)
+		return
+	if button.disabled:
 		_style_apps_own_button(button)
 		return
-	StylePanel.style_disableable_button(button, style.accent, style)
+	if is_marked:
+		UITheme.style_button_primary(
+			button, APPS_BUTTON_PAD_X, APPS_BUTTON_PAD_Y, APPS_BUTTON_FONT_SIZE
+		)
+		return
+	# Left from the last time it was the marked one: dark letters meant for the solid button.
+	button.remove_theme_color_override("font_focus_color")
+	UITheme.style_button(
+		button, UITheme.PURPLE_BRIGHT, APPS_BUTTON_PAD_X, APPS_BUTTON_PAD_Y, APPS_BUTTON_FONT_SIZE
+	)
+	button.add_theme_stylebox_override(
+		"normal",
+		UITheme.make_btn_style(
+			UITheme.PURPLE_BRIGHT,
+			Color(UITheme.BG, APPS_BUTTON_PLATE_ALPHA),
+			APPS_BUTTON_PAD_X,
+			APPS_BUTTON_PAD_Y
+		)
+	)
 
 
 # Styles the MAP button in the corner.

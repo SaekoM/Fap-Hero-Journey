@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11. Polish and Balance · Fap Hero Journey</title>
+<meta name="description" content="Goal: find the problems before your players do: paths nobody can take, prices nobody can afford, checkpoints too far apart, and content almost nobody sees.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Polish and Balance</b></span></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li class="now"><a href="#" aria-current="page"><span class="n">11</span>Polish and Balance</a><ul><li><a href="#the-journey-audit">The Journey Audit</a></li><li><a href="#-traffic--the-heatmap">🔥 TRAFFIC — the heatmap</a></li><li><a href="#-on-arrival--what-the-player-is-carrying">⚖ ON ARRIVAL — what the player is carrying</a></li><li><a href="#-state--follow-one-flag-counter-or-item">± STATE — follow one flag, counter or item</a></li><li><a href="#the-final-test-pass">The final test pass</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>11. Polish and Balance</h1><p><b>Goal:</b> find the problems before your players do: paths nobody can take, prices nobody can afford, checkpoints too far apart, and content almost nobody sees.</p>
+<p><b>Starting from:</b> the finished practice journey from <a href="../../guides/authoring/10-settings-music-and-journey-options.html">chapter 10</a>.</p>
+<p>The builder has four tools for this. None of them change your journey, and none of them block a save. They just tell you things.</p>
+<div class="table"><table><thead><tr><th>Tool</th><th>Where</th><th>Answers</th></tr></thead><tbody><tr><td><b>⚖ AUDIT</b></td><td>top bar</td><td><i>What's broken, unaffordable or unreachable?</i></td></tr><tr><td><b>🔥 TRAFFIC</b></td><td>top bar</td><td><i>Which paths do players actually take?</i></td></tr><tr><td><b>⚖ ON ARRIVAL</b></td><td>a node's side panel</td><td><i>What does the player have when they get here?</i></td></tr><tr><td><b>± STATE</b></td><td>top bar</td><td><i>Where does this flag, counter or item change, and where is it checked?</i></td></tr></tbody></table></div>
+<hr>
+<h2 id="the-journey-audit">The Journey Audit<a class="anchor" href="#the-journey-audit" aria-label="Link to this section">#</a></h2>
+<p>Click <b>⚖ AUDIT</b>. The builder walks every route through your journey, then <b>simulates 1,000 runs</b>, and reports back. In a sequel with STARTS FROM nodes, <b>A RUN THAT BEGINS AT</b> at the top of the report picks which run is audited: one from START, or a continued run from a ⏭ node. The heatmap and ON ARRIVAL follow the pick.</p>
+<p><b>Before you save, check what you changed.</b> <b>CHANGES</b> in the top bar lists every node you added, changed or removed since the last save, and what changed in each, so nothing goes out by accident. Turn on <b>MARK THEM ON THE MAP</b> to see them on the canvas. <b>SAVE JOURNEY</b> shows the same list and asks you to confirm with <b>SAVE</b>.</p>
+<figure><a href="../../assets/shots/authoring-11-polish-and-balance__the-audit-modal-summary-on-the-left-findings-on-the-right.jpg"><img src="../../assets/shots/authoring-11-polish-and-balance__the-audit-modal-summary-on-the-left-findings-on-the-right.jpg" alt="The audit modal: summary on the left, findings on the right" loading="lazy"></a><figcaption>The audit modal: summary on the left, findings on the right</figcaption></figure>
+<h3 id="the-simulated-player">The simulated player<a class="anchor" href="#the-simulated-player" aria-label="Link to this section">#</a></h3>
+<p>The simulation plays a <b>"baseline" player</b>: they complete every round, endure every curse, and <b>only buy what a locked path ahead requires</b>. They don't use items for fun. Read the results as <i>"what a plain, sensible run looks like"</i>, not as how good players are.</p>
+<p>Boss fights are a <b>coin flip</b> in the simulation: half the runs win, half lose. So both outcome branches get traffic. That tells you <b>both paths work</b>, not how hard the boss is.</p>
+<h3 id="summary-left">SUMMARY (left)<a class="anchor" href="#summary-left" aria-label="Link to this section">#</a></h3>
+<ul><li><b>COINS AT END</b>, <b>TOTAL SCORE</b>, <b>RUN LENGTH</b>: typical values plus their range.</li><li><b>CHECKPOINTS</b>: how far apart your save points are.</li><li><b>ENDINGS (SHARE OF SIMULATED RUNS)</b>: how often each ending happens. An ending at 0.5% is one almost nobody will see. Is that what you meant?</li><li><b>COUNTERS</b>: each counter's <b>RANGE</b>, <b>HIGHEST</b> value reached, typical <b>ENDS AT</b> value, and how often it's <b>AT ITS LIMIT</b>.</li></ul>
+<h3 id="findings-right">FINDINGS (right)<a class="anchor" href="#findings-right" aria-label="Link to this section">#</a></h3>
+<p>Each finding has a severity. Use the <b>DEAD / WARN / INFO</b> buttons to show or hide each kind. <b>Click a finding to jump to the node.</b></p>
+<div class="table"><table><thead><tr><th>Severity</th><th>Means</th><th>Do</th></tr></thead><tbody><tr><td><b>DEAD</b></td><td>This can <b>never</b> happen. A choice nobody can take, a gate nobody can open.</td><td>Fix it.</td></tr><tr><td><b>WARN</b></td><td>It fails on <b>some</b> routes, or in some runs.</td><td>Check it was deliberate.</td></tr><tr><td><b>INFO</b></td><td>Worth knowing; not necessarily a problem.</td><td>Read it.</td></tr></tbody></table></div>
+<p><b>Common findings, and what to do about them:</b></p>
+<div class="table"><table><thead><tr><th>Finding</th><th>Typical fix</th></tr></thead><tbody><tr><td><i>Choice costs ♦300 but the best-case balance here is ♦120</i> (DEAD)</td><td>Lower the cost, pay more coins earlier, or put a cheaper path beside it.</td></tr><tr><td><i>…is unaffordable on some routes</i> (WARN)</td><td>Fine if it's meant as a reward for the "rich" route. Otherwise rebalance.</td></tr><tr><td><i>…requires "Key", which no route here can ever grant</i> (DEAD)</td><td>Stock X in a shop earlier, or give it as a reward on the way.</td></tr><tr><td><i>Needs a last-round score of N, but the best possible is M</i> (DEAD)</td><td>Lower the threshold. Score depends on the previous round's script.</td></tr><tr><td><i>…requires flag "X", but no route into this fork sets it</i> (DEAD)</td><td>A typo, or the setter is missing. <b>± STATE</b> shows where it's set.</td></tr><tr><td><i>…which only using "Keycard" sets here — the player may never use it</i> (INFO)</td><td>Fine, but the player might never use the item.</td></tr><tr><td><i>Choice N is this fork's default, so its requirement never applies</i> (WARN)</td><td>Move the requirement to another choice, or pick another default.</td></tr><tr><td><i>Flag / item / counter is set here, but nothing ever checks it</i> (INFO)</td><td>Leftovers from an idea you dropped? Remove them, or use them.</td></tr><tr><td><i>Counter isn't declared</i> (INFO) / <i>name mismatch</i> (WARN)</td><td>Declare it in <b>COUNTERS</b>. A mismatch is usually a typo like <code>Grit</code> vs <code>grit</code>.</td></tr><tr><td><i>Counter pinned at its limit</i> (WARN) / <i>no headroom</i> (INFO)</td><td>The limit is cutting the counter off. Widen it, or rebalance what adds to it.</td></tr><tr><td><i>Checkpoint gap</i> (INFO)</td><td>A long stretch with no save point. Add a checkpoint.</td></tr><tr><td><i>Uses multi-axis modifiers</i> (INFO)</td><td>Players without those axes get the stroke version. Consider tagging the journey <b>Multi-Axis</b>.</td></tr><tr><td><i>No score can land in the "Perfect" tier</i> (WARN)</td><td>A Safe-Cracker scores in steps, so a tier can fall between them, and with no time or wrong-try limit a game can't end below 40%. Move the tier's <b>FROM</b> score, or change the game's settings. If it says <i>only auto-advance running out can give it</i>, it's fine as a timeout result.</td></tr><tr><td><i>Its game character is no longer in CAST</i>, or <i>a portrait that's gone</i> (WARN)</td><td>The game still plays, without the character or with their first portrait. Pick a new one with <b>✎ EDIT</b> on the game.</td></tr><tr><td><i>Has mini-games, but isn't tagged Mini-Games</i> (INFO)</td><td>Add the <b>Mini-Games</b> tag so players looking for them can find the journey.</td></tr><tr><td><i>This choice was taken in 2% of simulated runs</i> (INFO, "cold path")</td><td>Content behind it is rarely seen. Make it more tempting, or accept it as a secret.</td></tr></tbody></table></div>
+<p>When everything checks out: <i>NO ISSUES FOUND — every gate is reachable and affordable.</i></p>
+<hr>
+<h2 id="-traffic--the-heatmap">🔥 TRAFFIC — the heatmap<a class="anchor" href="#-traffic--the-heatmap" aria-label="Link to this section">#</a></h2>
+<p>Click <b>🔥 TRAFFIC</b>. The map is tinted by how often the simulated runs travel each path. <b>Red and thick</b> means very common; <b>light green and thin</b> means very rare.</p>
+<ul><li>Use it to spot the <b>"main road"</b> and the <b>neglected branches</b>.</li><li>It switches itself off when you change the structure. Click it again to re-run.</li><li>TRAFFIC and <b>± STATE</b> take turns; turning one on turns the other off.</li></ul>
+<figure><a href="../../assets/shots/authoring-11-polish-and-balance__the-map-with-traffic-on.jpg"><img src="../../assets/shots/authoring-11-polish-and-balance__the-map-with-traffic-on.jpg" alt="The map with TRAFFIC on" loading="lazy"></a><figcaption>The map with TRAFFIC on</figcaption></figure>
+<h2 id="-on-arrival--what-the-player-is-carrying">⚖ ON ARRIVAL — what the player is carrying<a class="anchor" href="#-on-arrival--what-the-player-is-carrying" aria-label="Link to this section">#</a></h2>
+<p>Select any node. Near the top of its panel, <b>⚖ ON ARRIVAL</b> shows what the simulation says players have when they get there (click <b>⚖ COMPUTE</b> first, and <b>⟳ REFRESH</b> after changes). The row itself shows the average coins and score; click <b>⚖ ON ARRIVAL</b> to open the rest:</p>
+<ul><li><b>COINS</b>: lowest to highest, plus the average. Perfect for pricing the shop at that node.</li><li><b>LAST SCORE</b>: for score gates.</li><li><b>REACHED IN</b>: the percentage of simulated runs that get here.</li><li>The average of each <b>counter</b>.</li></ul>
+<h2 id="-state--follow-one-flag-counter-or-item">± STATE — follow one flag, counter or item<a class="anchor" href="#-state--follow-one-flag-counter-or-item" aria-label="Link to this section">#</a></h2>
+<p>Covered in <a href="../../guides/authoring/06-flags-and-counters.html">chapter 6</a>: chips on the map for every change (<b>+2 grit</b>, <b>⚑ set</b>, <b>⚐ cleared</b>, <b>🎒 +Keycard</b>) and every check (<b>🔒</b> on a fork choice, <b>⟲</b> on a loop exit). Pick a single name to fade out everything else and get a clickable list of everywhere it's used.</p>
+<p>Items only appear when they matter to routing: when something checks them, or when they set a flag or counter.</p>
+<p>Mini-games show here too. A game's chips sit on its node, or on the round for a Quick-Time Event, and name the results that make the change, because it depends on how the player does: <b>⚑ opened_safe (Pass, Perfect)</b>, <b>+2 grit (Perfect)</b>, <b>⚐ lucky (Bust)</b>, <b>−1 grit (Retry)</b>.</p>
+<hr>
+<h2 id="the-final-test-pass">The final test pass<a class="anchor" href="#the-final-test-pass" aria-label="Link to this section">#</a></h2>
+<p>The audit checks the logic. Only playing checks the <i>feel</i>. A checklist:</p>
+<ol><li><b>▸ TEST FROM HERE</b> on each fork, with <b>TEST SEEDS</b> (score and coins), <b>SEED FLAGS</b>, <b>SEED ITEMS</b> and <b>SEED COUNTERS</b> set to reach every branch.</li><li>Use <b>→</b> in a test play to finish rounds instantly and check the <b>flow</b> of the whole journey.</li><li>Play the <b>whole thing once</b>, for real, without skipping. Check the timing, the difficulty curve and the pacing.</li><li>Fight every boss once to <b>win</b> and once to <b>lose</b>.</li><li>Try <b>"I came"</b> in a few different rounds, and check that the aftercare plays.</li><li>Check it on another screen size if you can. Storyboard text and arranged layouts scale.</li><li><b>📷 IMAGE</b> exports a picture of your map. It's great for a release post, or for asking for feedback.</li></ol>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<p>Your journey is balanced and tested. Last step: getting it into players' hands.</p>
+<p>➡ <a href="../../guides/authoring/12-sharing-your-journey.html">12. Sharing your journey</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/10-settings-music-and-journey-options.html"><small>← Previous</small>10. Settings, Music and Journey-Wide Options</a><a class="next" href="../../guides/authoring/12-sharing-your-journey.html"><small>Next →</small>12. Sharing Your Journey</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

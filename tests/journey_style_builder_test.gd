@@ -92,7 +92,10 @@ func test_choosing_a_preset_stores_and_reports_it() -> void:
 	picker.changed.connect(func(style: Dictionary) -> void: reported.append(style))
 	picker._on_preset_selected(picker._options.find(JourneyStyle.PRESET_BRASS))
 	assert_int(reported.size()).is_equal(1)
-	assert_dict(reported[0]).is_equal({"preset": JourneyStyle.PRESET_BRASS})
+	# A preset is stored with the layout it starts with.
+	assert_dict(reported[0]).is_equal(
+		{"preset": JourneyStyle.PRESET_BRASS, "layout": JourneyStyle.LAYOUT_FRAMED}
+	)
 	assert_str(picker._sample.style.palette).is_equal(JourneyStyle.PRESET_BRASS)
 
 
@@ -306,3 +309,40 @@ func test_the_button_to_try_stands_on_the_styles_surface() -> void:
 	picker.refresh_sample()
 	picker.refresh_sample()
 	assert_str(picker._try_button.text).is_equal(JourneyStylePicker.TRY_BUTTON_TEXT)
+
+
+# ── The layout of the shop and the end screen ────────────────────────────────
+
+
+func test_the_layout_is_only_offered_with_a_look() -> void:
+	assert_bool(_picker({})._layout_box.visible).is_false()
+	assert_bool(_picker(_stone())._layout_box.visible).is_true()
+
+
+func test_a_style_stored_before_layouts_shows_the_framed_panel() -> void:
+	var picker: JourneyStylePicker = _picker({"preset": JourneyStyle.PRESET_NEON})
+	var shown: String = JourneyStyle.LAYOUTS[picker._layout_picker.selected]
+	assert_str(shown).is_equal(JourneyStyle.LAYOUT_FRAMED)
+
+
+func test_picking_a_layout_stores_it_and_keeps_the_preset() -> void:
+	var picker: JourneyStylePicker = _picker(_stone())
+	var reported: Array[Dictionary] = []
+	picker.changed.connect(func(style: Dictionary) -> void: reported.append(style))
+	picker._on_layout_selected(JourneyStyle.LAYOUTS.find(JourneyStyle.LAYOUT_PAGE))
+	assert_dict(reported[-1]).is_equal(
+		{"preset": JourneyStyle.PRESET_STONE, "layout": JourneyStyle.LAYOUT_PAGE}
+	)
+
+
+func test_a_custom_style_keeps_the_layout_that_was_showing() -> void:
+	var picker: JourneyStylePicker = _picker(
+		{"preset": JourneyStyle.PRESET_STONE, "layout": JourneyStyle.LAYOUT_PAGE}
+	)
+	var reported: Array[Dictionary] = []
+	picker.changed.connect(func(style: Dictionary) -> void: reported.append(style))
+	picker._on_preset_selected(picker._options.find(JourneyStyle.PRESET_CUSTOM))
+	assert_str(str(reported[-1]["layout"])).is_equal(JourneyStyle.LAYOUT_PAGE)
+	var glossy: int = JourneyStyle.MATERIALS.find(JourneyStyle.MATERIAL_GLOSSY)
+	picker._on_part_selected(glossy, JourneyStyle.PART_MATERIAL)
+	assert_str(str(reported[-1]["layout"])).is_equal(JourneyStyle.LAYOUT_PAGE)

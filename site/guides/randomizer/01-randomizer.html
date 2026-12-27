@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. The Randomizer · Fap Hero Journey</title>
+<meta name="description" content="The randomizer turns your own videos and funscripts into an instant journey. Add your clips once, set a few options, and every press of ⚡ GENERATE builds a fresh run, with effect rounds, shops and a b">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Randomizer › <b>The Randomizer</b></span></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Randomizer</button>
+  <aside id="tracknav"><h2>RANDOMIZER</h2><ol><li class="now"><a href="#" aria-current="page"><span class="n">1</span>The Randomizer</a><ul><li><a href="#step-1--build-your-library">Step 1 — Build your library</a></li><li><a href="#step-2--choose-your-settings">Step 2 — Choose your settings</a></li><li><a href="#step-3--generate-preview-play">Step 3 — Generate, preview, play</a></li><li><a href="#good-to-know">Good to know</a></li><li><a href="#next">Next</a></li></ul></li><li><a href="../../guides/randomizer/02-stash.html"><span class="n">2</span>Importing from Stash</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>1. The Randomizer</h1><p>The randomizer turns <b>your own videos and funscripts</b> into an instant journey. Add your clips once, set a few options, and every press of <b>⚡ GENERATE</b> builds a fresh run, with effect rounds, shops and a boss finale if you want them.</p>
+<p><b>You'll need:</b> videos with matching funscripts, and <b>ffmpeg</b> installed. FHJ uses ffmpeg to prepare clips for play: see <b>OPTIONS → GENERAL → TRANSCODING</b>, where <b>⭳ GET FFMPEG</b> walks you through it.</p>
+<p>Main menu → <b>RANDOMIZE</b>.</p>
+<hr>
+<h2 id="step-1--build-your-library">Step 1 — Build your library<a class="anchor" href="#step-1--build-your-library" aria-label="Link to this section">#</a></h2>
+<p>Add clips with <b>+ FOLDER</b>, <b>+ FILES</b>, or by <b>dragging videos or folders</b> anywhere onto the screen. Folders are searched all the way down.</p>
+<ul><li><b>Scripts pair by filename.</b> <code>clip.mp4</code> pairs with <code>clip.funscript</code>. Multi-axis scripts (<code>clip.twist.funscript</code>, <code>clip_L1.funscript</code> …) and vibration scripts (<code>clip.vib1.funscript</code> …) are picked up automatically.</li><li><b>Tags for new clips</b>: type tags here <i>before</i> importing (e.g. <code>ch, pmv</code>), and every new clip gets them.</li><li>Each clip is rated for <b>intensity (1–5)</b> automatically from its script.</li></ul>
+<p><b>Editing a clip</b> (in its library row):</p>
+<ul><li><b>tags</b>: comma-separated.</li><li><b>intensity</b>: correct the automatic rating if it's wrong.</li><li><b>weight</b>: higher means it gets picked more often.</li></ul>
+<p><b>Tagging lots of clips at once:</b> select clips (or use <b>SELECT SHOWN</b> after a search), then click a tag to add it to all of them. Click it again to remove it.</p>
+<blockquote><p><b>Your files stay where they are.</b> The library remembers where each clip lives and prepares a playable copy only when a run uses it. If you move or delete a source video, the run tells you rather than silently skipping it.</p></blockquote>
+<hr>
+<h2 id="step-2--choose-your-settings">Step 2 — Choose your settings<a class="anchor" href="#step-2--choose-your-settings" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><b>Presets</b></td><td>Save the current settings under a name and load them later.</td></tr><tr><td><b>Clip tags</b></td><td>Click a tag once for <b>✓</b> (only clips with it), again for <b>✕</b> (never clips with it), and a third time to clear it. A line underneath shows how many clips match.</td></tr><tr><td><b>Length mode</b></td><td><b>By round count</b>, or <b>By session time</b> (target minutes). The run won't go over the time.</td></tr><tr><td><b>CUT INTO PARTS</b></td><td>Splits long videos into rounds. <b>Target round length</b> is the length range to aim for.</td></tr><tr><td><b>Intensity → length</b></td><td>Whether hard rounds aim <b>shorter</b> (the classic feel), <b>longer</b> (endurance), or ignore intensity altogether.</td></tr><tr><td><b>ONE CLIP PER VIDEO</b></td><td>Never plays two parts of the same video in one run.</td></tr><tr><td><b>INCLUDE VIBRATOR-ONLY CLIPS</b></td><td>Lets clips with only a vibration script join the run.</td></tr><tr><td><b>Effect-round chance</b></td><td>How often a round becomes an effect round, with hexes and/or boons.</td></tr><tr><td><b>Shop every N rounds</b></td><td>Puts a shop in every N rounds. Coins are scaled so you can afford things. 0 = no shops.</td></tr><tr><td><b>BOSS FINALE</b></td><td>The last round is a boss.</td></tr><tr><td><b>INTENSITY BUILD-UP</b></td><td>Starts gentle and ramps up.</td></tr><tr><td><b>Seed</b></td><td>Leave it blank for a random run. Enter the same seed with the same library and settings to get the same run again.</td></tr></tbody></table></div>
+<blockquote><p><b>About "Target round length":</b> this is a target, not an exact cut. Rounds are built from whole stretches of script, so lengths vary. A round may end early where the intensity changes or the script pauses, and a video's last part can be short.</p></blockquote>
+<hr>
+<h2 id="step-3--generate-preview-play">Step 3 — Generate, preview, play<a class="anchor" href="#step-3--generate-preview-play" aria-label="Link to this section">#</a></h2>
+<ol><li>Click <b>⚡ GENERATE</b>. A <b>◇ RUN PREVIEW</b> shows the run as a map.</li><li>Choose:<ul><li><b>▶ PLAY</b>: play it now.</li><li><b>★ KEEP</b>: save it to your journey catalogue as a permanent journey.</li><li><b>🎲 RE-ROLL</b>: generate a different run with the same settings.</li></ul></li><li>The first time a clip is used, it's prepared for play, and a progress window shows <i>Clip x of y</i>. After that it's cached.</li></ol>
+<p>Enjoyed a run you didn't keep? The end screen has <b>★ SAVE THIS RUN</b>.</p>
+<hr>
+<h2 id="good-to-know">Good to know<a class="anchor" href="#good-to-know" aria-label="Link to this section">#</a></h2>
+<ul><li><b>Runs don't include forks or checkpoints.</b> They're one straight line of rounds, shops and a finale.</li><li>Runs you don't keep are cleaned up automatically, along with their saves and scores.</li><li><b>CLEAR ALL</b> empties the library. It doesn't touch your original files.</li></ul>
+<h2 id="next">Next<a class="anchor" href="#next" aria-label="Link to this section">#</a></h2>
+<p>➡ <a href="../../guides/randomizer/02-stash.html">Importing from Stash</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><span></span><a class="next" href="../../guides/randomizer/02-stash.html"><small>Next →</small>2. Importing from Stash</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

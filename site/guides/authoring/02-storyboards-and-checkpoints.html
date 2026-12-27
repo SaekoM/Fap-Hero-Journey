@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. Storyboards and Checkpoints · Fap Hero Journey</title>
+<meta name="description" content="Goal: add an intro scene before Round 1, and a save point before Round 3.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Storyboards and Checkpoints</b></span><a class="chip" href="../../guides/reference/node-storyboard.html">Look it up: Storyboard Node reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li class="now"><a href="#" aria-current="page"><span class="n">2</span>Storyboards and Checkpoints</a><ul><li><a href="#part-1--storyboards">Part 1 — Storyboards</a></li><li><a href="#part-2--checkpoints">Part 2 — Checkpoints</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>2. Storyboards and Checkpoints</h1><p><b>Goal:</b> add an intro scene before Round 1, and a save point before Round 3.</p>
+<p><b>Starting from:</b> the three-round journey from <a href="../../guides/authoring/01-your-first-journey.html">chapter 1</a>.</p>
+<hr>
+<h2 id="part-1--storyboards">Part 1 — Storyboards<a class="anchor" href="#part-1--storyboards" aria-label="Link to this section">#</a></h2>
+<p>A <b>storyboard</b> is a scene between rounds: a background image, lines of dialogue or narration, and optionally character portraits, music and voice lines. The player clicks through the lines, then the journey moves on.</p>
+<h3 id="step-1--add-it-and-wire-it-in">Step 1 — Add it and wire it in<a class="anchor" href="#step-1--add-it-and-wire-it-in" aria-label="Link to this section">#</a></h3>
+<ol><li>Right-click empty canvas → <b>＋ STORYBOARD</b> (or select a node and press <b>Ctrl + 3</b>).</li><li>It needs to come <b>before</b> Round 1:<ul><li>Drag the storyboard's bottom handle onto <b>Round 1</b>.</li><li>Right-click the storyboard → <b>★ SET AS START</b>.</li></ul></li></ol>
+<blockquote><p><b>Inserting a node in the middle of a chain</b> works the same way. Drag from the node <i>before</i> it onto the new node (this replaces the old arrow), then drag from the new node to the one <i>after</i> it.</p></blockquote>
+<figure><a href="../../assets/shots/authoring-02-storyboards-and-checkpoints__storyboard-node-at-the-top-with-start-tag-arrow-down-into-round-1.jpg"><img src="../../assets/shots/authoring-02-storyboards-and-checkpoints__storyboard-node-at-the-top-with-start-tag-arrow-down-into-round-1.jpg" alt="Storyboard node at the top with START tag, arrow down into Round 1" loading="lazy"></a><figcaption>Storyboard node at the top with START tag, arrow down into Round 1</figcaption></figure>
+<h3 id="step-2--fill-it-in">Step 2 — Fill it in<a class="anchor" href="#step-2--fill-it-in" aria-label="Link to this section">#</a></h3>
+<p>Select the storyboard. The top of its panel shows <b>STORYBOARD</b>:</p>
+<div class="table"><table><thead><tr><th>Field</th><th>What it's for</th></tr></thead><tbody><tr><td><b>NAME</b></td><td>For your map only. Players never see it.</td></tr><tr><td><b>DEFAULT IMAGE</b></td><td>The scene's background. Still images, or <b>animated</b> ones (GIF, short MP4 / WebM), which are converted when you save.</td></tr><tr><td><b>BACKGROUND MUSIC</b></td><td>Optional. It loops under every line.</td></tr><tr><td><b>DIALOGUE LINES</b></td><td>The scene itself. See below.</td></tr><tr><td><b>REWARDS + FLAGS / COUNTERS</b></td><td>Coins or an item given when the scene ends.</td></tr><tr><td><b>◍ DEVICE FILLER</b></td><td>Gives this scene its own gentle device motion while the player reads. Turn on the switch at the end of its row and the section opens; closing it afterwards keeps it on.</td></tr></tbody></table></div>
+<p>(Ignore the <b>SETTING</b> picker for now; it's covered in chapter 10.)</p>
+<h3 id="step-3--write-the-lines">Step 3 — Write the lines<a class="anchor" href="#step-3--write-the-lines" aria-label="Link to this section">#</a></h3>
+<p>Use <b>╋ INSERT LINE</b> to add a line. One line is open at a time: click a line's row to open it, and the one that was open closes to a single row showing its number, speaker and first words. There is an <b>╋ INSERT LINE</b> above and below the open line and one after the last line, so you can insert anywhere; the new line opens. The open line's <b>↑ ↓ ✕</b> (move up, move down, remove) are at the right of its title. Each line has:</p>
+<ul><li><b>SPEAKER</b>: who's talking. Leave it blank for narration.</li><li><b>DIALOGUE</b>: the text.</li><li><b>BACKGROUND (THIS LINE, OPTIONAL)</b>: change the picture partway through the scene. The <b>↑</b> beside the field (USE BACKGROUND FROM LINE ABOVE) keeps the previous one, and the <b>✕</b> removes it.</li><li><b>LINE AUDIO (OPTIONAL)</b>: a voice line or sound effect. <b>LOWER MUSIC WHILE IT PLAYS</b> ducks the background music under it.</li><li><b>STAGE</b>: characters standing over the background (see below).</li></ul>
+<p><b>The fast way: ⎘ PASTE LINES.</b> Write the whole scene in a text editor, then paste it in. Use one line per piece of dialogue, with <code>SPEAKER: text</code>; a line without a colon becomes narration:</p>
+<pre><code>ARIA: Hello there.
+The wind howled outside.
+KAI: It&#x27;s getting cold.</code></pre>
+<figure><a href="../../assets/shots/authoring-02-storyboards-and-checkpoints__the-storyboard-panel-with-three-lines-one-with-a-per-line-background.jpg"><img src="../../assets/shots/authoring-02-storyboards-and-checkpoints__the-storyboard-panel-with-three-lines-one-with-a-per-line-background.jpg" alt="The storyboard panel with three lines, one with a per-line background" loading="lazy"></a><figcaption>The storyboard panel with three lines, one with a per-line background</figcaption></figure>
+<h3 id="step-4-optional--characters-on-stage">Step 4 (optional) — Characters on stage<a class="anchor" href="#step-4-optional--characters-on-stage" aria-label="Link to this section">#</a></h3>
+<p>To show character portraits:</p>
+<ol><li>Deselect everything to get <b>// JOURNEY INFO //</b>, then go to <b>LIBRARY → CAST → ＋ ADD CHARACTER</b>. Give the character a name and one or more portraits (moods, outfits…).</li><li>Back in the storyboard, use <b>＋ ADD TO STAGE</b> on a line and pick the character. Portraits take up about half the screen, and two can share the stage (left and right).</li><li>To animate them, set <b>Enter/react</b> on the line where they arrive, or where their expression changes: <b>Pop</b> for a happy face, <b>Shake</b> for a shocked one, <b>Slide</b> to walk in. <b>Exit</b> sets how they leave after that line.</li></ol>
+<h3 id="step-5--test-it">Step 5 — Test it<a class="anchor" href="#step-5--test-it" aria-label="Link to this section">#</a></h3>
+<p>Select the storyboard → <b>▸ TEST FROM HERE → ▶ PLAY FROM HERE</b>. Click through the scene and check that it leads into Round 1.</p>
+<blockquote><p><b>Writing tips</b></p>
+<ul><li>Keep each line short. One or two sentences reads much better than a paragraph.</li><li>Players can enlarge story text (<b>OPTIONS → STORY TEXT</b>), so don't rely on exact line breaks.</li><li>A storyboard with no lines can't be saved. Give every scene at least one.</li></ul></blockquote>
+<hr>
+<h2 id="part-2--checkpoints">Part 2 — Checkpoints<a class="anchor" href="#part-2--checkpoints" aria-label="Link to this section">#</a></h2>
+<p>A <b>checkpoint</b> is a save point. When the player reaches it, they choose <b>💾 SAVE &amp; QUIT</b> (to resume here later) or <b>▶ CONTINUE</b>.</p>
+<h3 id="add-one-before-round-3">Add one before Round 3<a class="anchor" href="#add-one-before-round-3" aria-label="Link to this section">#</a></h3>
+<ol><li>Right-click → <b>＋ CHECKPOINT</b>.</li><li>Wire <b>Round 2 → Checkpoint → Round 3</b>, using the insert-in-the-middle method above.</li></ol>
+<p>There's nothing you have to fill in. Optionally, give it a <b>LABEL</b>, such as <i>End of Act 1</i>.</p>
+<figure><a href="../../assets/shots/authoring-02-storyboards-and-checkpoints__round-2--checkpoint--round-3-on-the-canvas.jpg"><img src="../../assets/shots/authoring-02-storyboards-and-checkpoints__round-2--checkpoint--round-3-on-the-canvas.jpg" alt="Round 2 → Checkpoint → Round 3 on the canvas" loading="lazy"></a><figcaption>Round 2 → Checkpoint → Round 3 on the canvas</figcaption></figure>
+<h3 id="what-players-should-know-and-what-you-should-design-for">What players should know (and what you should design for)<a class="anchor" href="#what-players-should-know-and-what-you-should-design-for" aria-label="Link to this section">#</a></h3>
+<ul><li><b>Each journey has one save, and it's used up when the player resumes.</b> To save again, they need to reach another checkpoint.</li><li>So place checkpoints at <b>natural breaks</b>: after a long stretch, before a boss, at the start of a new act. Roughly every 20–30 minutes of play works well. The Journey Audit (<a href="../../guides/authoring/11-polish-and-balance.html">chapter 11</a>) checks the spacing for you.</li><li>Players can also save by buying the <b>The Safe Word</b> item in a shop (chapter 4).</li><li><b>Saving your journey clears your own saved run and high scores for it.</b> Players who update keep their high scores, and their saved run too if the place it stood at is still in the journey, unless you ask for a reset when you release.</li></ul>
+<hr>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<p>Your journey is now: <b>Intro storyboard → Round 1 (warmup) → Round 2 → 💾 Checkpoint → Round 3</b>.</p>
+<p>Test it from the start, save it, and play it. Next, the fun part: choices.</p>
+<p>➡ <a href="../../guides/authoring/03-forks.html">3. Forks</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/01-your-first-journey.html"><small>← Previous</small>1. Your First Journey: Three Rounds, Start to Finish</a><a class="next" href="../../guides/authoring/03-forks.html"><small>Next →</small>3. Forks: Letting the Player Choose</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

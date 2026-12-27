@@ -317,10 +317,22 @@
 
 ### ◆ Builder
 
+- **A Random fork can become the player's choice.** On a Random fork, **PLAYER CHOOSES AFTER … VISITS** lets the
+  fork roll on a player's first runs and hands them the pick from then on. A visit is one run that reached the
+  fork: a loop back to it, or a run resumed from a save, is still one. A returning player sees the cards with
+  **> CHOOSE**, the map button, and **ROLL FOR ME** for the old roll with the same weights. Players aren't told
+  by the fork screen, so say it in your own text if you want them to know. **Clear Run History** on a journey's
+  page starts the count again. Test plays count nothing: **LET ME CHOOSE IN TESTS** on the fork shows the
+  choice in a test play and isn't saved with the journey. Not for silent forks. An older FHJ ignores the
+  setting and always rolls.
 - **Ctrl-click a note to add it to the selection.** Ctrl-click toggles a sticky note in or out of the selection
   and Shift-click adds it, as on a node, keeping the selected nodes; Ctrl-clicking a node keeps the selected
   notes. Before, Ctrl-click on a note dropped the selection and opened the note. Notes picked this way move,
   delete and split with the nodes.
+- **Aftercare can start with a silent fork.** An "I came" link, and the journey's default aftercare, used to
+  accept only a round or a storyboard as the first node. A fork set to SILENT (NO FORK SCREEN) is accepted
+  too, so the aftercare played can depend on the run: a counter, a flag or an item. A journey that loops can
+  tell one story the first time through and another on later laps.
 - **Groups can be picked into the selection.** Ctrl-click or Shift-click a group's header, or drag a selection
   box around the whole group, and it is selected with the nodes (a bright border). **⏭ SPLIT INTO A SEQUEL**
   takes a picked group along, even one with no moved node inside it.
@@ -378,6 +390,96 @@
 - **Boss Health Left in a rule reads what the bar shows.** On a TIME bar that is the clip's progress, as the
   boss fight's preview already tested it; the round itself used to read score against the target there. A TIME
   bar no longer heals or shows RECOVERING while paused.
+
+### ◆ A new front door
+
+- **A new icon and an opening.** The icon is a fork inside a gem: the branching route, and where it leads.
+  While the app starts it shows the fork on black; the gem then closes around it and the title fades in. The
+  gem drops onto a script line with a low boom and rides it, a bass note for each action it passes climbing
+  the scale, until the line turns out to be the main menu's route and the gem stops on START on a chord. It
+  takes about four and a half seconds, any key or click skips it, and it plays once per launch. Its music
+  follows the UI sounds switch and volume.
+- **A new main menu.** The journey you last played is on the front: its cover whole on the right, a blurred
+  copy of it behind, and **▶ CONTINUE** when it has a saved run or **▶ PLAY AGAIN** when it does not. Both
+  open that journey's page. **START**, **RANDOMIZE**,
+  **BUILD JOURNEY**, **OPTIONS** and **QUIT** are stops on a route along the bottom, and the gem slides along
+  it to the one in use. Point at a stop or at its name to pick it, and the menu ticks each time the choice
+  moves. ← and → move along the route, ↑ reaches the big button and ↓ comes back. With nothing played yet, or a journey
+  with no cover, the menu is plain.
+- **OPTIONS → GENERAL → COVER ON THE MAIN MENU** turns the cover off, for a main menu that shows no cover art.
+- The main menu's backdrop moves slowly: the blurred cover drifts, soft lights wander over it and specks of
+  light rise. It never follows the music. **OPTIONS → GENERAL → MENU MOTION** turns it off, and the
+  **High contrast** colour mode keeps the menu still.
+- Titles, headings and buttons are set in Exo 2 (SIL Open Font License). Body text and hints keep the app font,
+  and a journey's own style still brings its own typeface.
+- **The journey list is tidier.** Every card is the same height, a long name is cut with "…" (hover to read it
+  whole), and a journey with no cover shows the gem instead of a lone letter. Difficulty is a row of buttons
+  under the header instead of a list, the sort sits beside it, and the soft glow of the main menu replaces the
+  drifting dots.
+- **A journey's page fills the window.** It reads like the main menu: the cover blurred behind, the cover whole
+  in a card on the left, the name large to its right with one solid PLAY (or RESUME) button. The rounds and
+  your high scores share the lower part of the page under two tabs, **ROUNDS** and **HIGH SCORES**. **< BACK**
+  or Esc returns to the list, and Esc on the list returns to the main menu. A journey with a style of its own still shows its page in that style, and HIGH
+  CONTRAST keeps the page on plain black.
+- **Options uses the whole window.** The five tabs run down the left side, and ↑ / ↓ open each one as you
+  reach it. The settings sit in one wide, flat panel.
+- **The randomizer is two panels and a footer.** The clip library and the settings each sit in a panel of
+  their own, an empty library shows a clear "drop videos or folders here" area, and **⚡ GENERATE** is the one
+  solid button, in a footer that stays in view with the last message beside it.
+- **The builder's top bar is grouped.** Its buttons are in three groups (view, tools, file) with a thin rule
+  between them, and they are plain words: **SAVE JOURNEY** is the one solid button. TRAFFIC and ± STATE are
+  outlined while they are switched on, and the time the draft was last kept sits beside the screen's name.
+- **A quieter bar during a round.** The round's progress is a thin line across the whole screen on top of the
+  bar. The round's number and name sit on the left, and coins, score and the timer sit together in larger
+  figures. Every button has the same rank, and **< MENU** is plain words.
+- **Storyboards fade into the picture.** The text band at the bottom melts into the scene instead of ending in
+  a line, and **MAP** and **SKIP** sit on dark plates so they read on any picture.
+- **Fork cards are tidier.** A choice's name, text and round count sit at the bottom left of its picture. The
+  card you are on has a heavy frame and the solid **CHOOSE** button, and a click anywhere on a card takes it.
+- **The shop is a full page.** It has the same header as every other screen, with your coins in it. The price
+  is on each item's button (**BUY · ♦ 30**). What you can't afford steps back and says how much you are short
+  (**♦ 60 · 15 SHORT**). **CONTINUE** stays in view in a footer, beside a count of what you can afford.
+- **The end screen is a page, not a box.** The score is the one large thing; rounds, actions and time are
+  tiles; the round list and your route each sit in a plain panel.
+- **A journey's style picks the layout of its shop and end screen.** The style editor has a new choice under
+  any style, **SHOP AND END SCREEN**: **Whole page** (the new layouts, in the style's colours, frames and
+  buttons) or **Framed panel** (one panel in the middle of the screen, inside the style's frame). Each preset
+  starts with the one that suits it. A journey styled before 1.0 keeps its framed panel until its author
+  changes it, so nothing already published changes its look. The editor's shop and end screen previews show
+  the layout picked.
+- **The small panels during play match the rest.** The map viewer has the same header as every other screen,
+  with **✕ CLOSE** in plain words. The inventory and quick settings drawers have a thin edge, heading letters
+  and a quiet **✕**. The pause card, the hold-to-exit card and every pop-up dialog in the app have the same
+  rounded corners, thin edge and heading letters. At a checkpoint, **▶ CONTINUE** is the solid button.
+- **Boss rounds and the cards before a round match too.** The boss intro, the **ENCOUNTER!** card and an
+  effect round's card have the same rounded corners and heading letters, and so do a boss's name and phase
+  over her health bar. When a device drops, the message sits in a card of its own, so it reads over a bright
+  picture, and **RESUME NOW** is the solid button.
+- **Mini-games, toasts and effect chips match as well.** A mini-game plays in the same flat panel, with its name
+  in the heading font and START, KEEP THIS RESULT and CONTINUE as the one solid button. A game with a colour of
+  its own keeps that colour. A toast is a dark card inside an amber line, and effect chips have rounded ends.
+- **The builder's journey panel has tabs.** With nothing picked, JOURNEY INFO is split into JOURNEY, STATE
+  (counters and flags) and LIBRARY (items, mini-games, style, music, settings and cast), so each is a short
+  list. Picking a node shows its editor as before.
+- **Options rows are shorter.** Every ON/OFF box is a switch. A short explanation sits on the same line as its
+  switch, a sound's volume sits at the end of that sound's row, RESOLUTION follows FULLSCREEN, and OPEN
+  JOURNEYS FOLDER ends the STORAGE LOCATION row. MY DEVICES ticks keep their buttons.
+- **A node's panel in the builder is shorter and easier to scan.** The node's kind and name stay at the top
+  while you scroll, with **▶ TEST** (save and play from this node) and a **⋯** menu for DUPLICATE and DELETE
+  NODE. Where the node leads, **🔗 CONNECT TO…** and **✂** (disconnect) stay at the bottom. Each section
+  (EXTRA AXES, REWARDS, BOSS ROUND, TEMPLATES and the rest) has its name on a filled band that says what it holds while
+  it is closed, an open section's contents sit in a box under its band, and BOSS ROUND, EFFECT ROUND, POOL and DEVICE FILLER carry their switch on that row in place of the
+  USE THIS row inside. Storyboard lines and pool encounters open one at a time; a closed one is a single row
+  (a line's speaker and first words, an encounter's name, clip length and chance), and **╋ INSERT LINE** sits
+  above and below the open line and after the last one. Removing a file is a small **✕** beside its field,
+  every on/off is the same switch, and the buttons in the panel are one colour. A round's EXTRA AXES and
+  VIBRATOR SCRIPTS sit straight under its FUNSCRIPT, with PREVIEW & CUT and SEGMENTS after them. A storyboard
+  line's DIALOGUE box grows with its text, up to twelve lines, so a few sentences are read without scrolling.
+  **╋ INSERT LINE** is easier to see, and the builder's scroll bars are slim and purple.
+- **Results read over a bright video.** A Quick-Time Event's result and the reward line under it have a dark
+  outline, and a boss fight's **VICTORY** or **DEFEATED** under the health bar is twice the size it was.
+- A journey with a style of its own keeps its framed text box on storyboards, and its own map frame, drawer
+  and checkpoint card.
 
 ### ◆ Playing
 

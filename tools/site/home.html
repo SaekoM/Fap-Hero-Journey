@@ -1,0 +1,45 @@
+<div class="hero">
+  <div class="pitch">
+    <div class="kicker">VERSION {{version}}</div>
+    <h1>Journeys for your scripts and your device.</h1>
+    <p>Play branching, scripted journeys with rounds, forks, shops, boss rounds and mini-games. Build your own
+    on a node canvas, or let the Randomizer make a run from your library.</p>
+    <div class="buttons">
+      <a class="primary" href="{{download}}">DOWNLOAD {{version}}</a>
+      <a class="quiet" href="{{guides}}">READ THE GUIDES</a>
+    </div>
+    <div class="small">Serial T-code · The Handy · Intiface · Autoblow · restim</div>
+  </div>
+  <div class="screen"><img src="assets/img/menu.jpg" alt="The main menu: START, RANDOMIZE, BUILD JOURNEY and OPTIONS along a line" width="1600" height="900"></div>
+</div>
+
+<nav class="route" aria-label="Where to start">
+  <svg viewBox="0 0 1280 70" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M 0 40 C 160 18, 300 64, 470 38 S 760 14, 900 40 S 1140 62, 1280 32"/>
+  </svg>
+  <a class="stop first" href="{{play}}"><img src="assets/img/gem.png" alt=""><b>PLAY</b><span>Pick a journey, connect a device, go. Saves, a map, items and an end screen with your whole run.</span></a>
+  <a class="stop" href="{{randomize}}"><i></i><b>RANDOMIZE</b><span>Point it at your videos and scripts and get a fresh run each time.</span></a>
+  <a class="stop" href="{{build}}"><i></i><b>BUILD</b><span>Rounds, storyboards, forks, shops and loops on one canvas. Test from any node.</span></a>
+  <a class="stop" href="{{guides}}"><i></i><b>GUIDES</b><span>{{guide_count}} guides, from your first device to a branching journey with bosses.</span></a>
+</nav>
+
+<section class="band">
+  <div class="words">
+    <h2>Every run can go another way</h2>
+    <p>Journeys branch. A fork can be your choice, a roll of the dice, a price to pay or a door that opens only
+    if you earned it. Shops, items, boss rounds and twelve mini-games sit between the rounds.</p>
+    <a href="{{play}}">Start with the player guides →</a>
+  </div>
+  <img src="assets/img/fork.jpg" alt="A fork screen with two choice cards" width="1600" height="900" loading="lazy">
+</section>
+
+<section class="band flip">
+  <div class="words">
+    <h2>Build it on a canvas</h2>
+    <p>Drop in your videos and scripts and the builder makes the rounds. Connect them with storyboards, forks,
+    shops, loops and checkpoints, then test from any node. An audit and a traffic heatmap show where players
+    will end up.</p>
+    <a href="{{build}}">Start the Learning Track →</a>
+  </div>
+  <img src="assets/img/builder.jpg" alt="The journey builder: a canvas of nodes and the side panel of one fork" width="1600" height="900" loading="lazy">
+</section>

@@ -35,6 +35,8 @@ const PART_TIPS: Dictionary = {
 	JourneyStyle.PART_BUTTONS:
 	"How a button answers the pointer. Tint: its fill takes a little of its colour. Glow: a halo. Lift: a raised key that stands on a ledge, rises, and is pushed flat when pressed. Underline: a heavy bar along its bottom. Invert: it fills with its colour. Heavy edge: its border thickens. Ghost: only its words show until the pointer finds it. Grow: it swells. Tab: a heavy bar down its left side. Soften: its corners round off. Every one fills in when pressed.",
 }
+const LAYOUT_LABEL: String = "SHOP AND END SCREEN"
+const LAYOUT_TIP: String = "How the shop and the end screen are laid out in this style. Whole page: the screen is the page, with a header and a footer, and the style's frame is on the cards and panels inside it. Framed panel: everything sits in one panel in the middle of the screen, inside the style's frame. Each preset starts with the one that suits it, and a journey styled before FHJ 1.0 keeps the framed panel until you change it."
 # The four colours of a palette of the author's own, and what each one colours.
 const OWN_COLOUR_LABELS: Dictionary = {
 	JourneyStyle.OWN_SURFACE: "SURFACE",
@@ -77,6 +79,8 @@ var _definition: Dictionary = {}
 var _options: Array[String] = []
 var _preset: OptionButton
 var _parts_box: VBoxContainer
+var _layout_box: VBoxContainer
+var _layout_picker: OptionButton
 var _part_pickers: Dictionary = {}  # part -> OptionButton
 var _own_colours_box: VBoxContainer
 var _own_colour_swatches: Dictionary = {}  # role -> ColorPickerButton
@@ -180,6 +184,7 @@ func _build() -> void:
 		_part_pickers[part] = picker
 
 	_build_own_colours()
+	_build_layout_picker()
 	if offers_files:
 		_files_picker = StyleFilesPicker.new()
 		_files_picker.changed.connect(_on_files_changed)
@@ -195,6 +200,27 @@ func _build() -> void:
 	)
 	_sample.clicked.connect(_on_sample_clicked)
 	add_child(_sample)
+
+
+# The layout of the shop and the end screen: offered with any style that brings a look, preset or custom.
+func _build_layout_picker() -> void:
+	_layout_box = VBoxContainer.new()
+	_layout_box.add_theme_constant_override("separation", 4)
+	add_child(_layout_box)
+	var label: Label = Label.new()
+	label.text = LAYOUT_LABEL
+	label.add_theme_color_override("font_color", UITheme.TEXT_HINT)
+	label.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	label.tooltip_text = UITheme.wrap_tip(LAYOUT_TIP)
+	_layout_box.add_child(label)
+	_layout_picker = OptionButton.new()
+	_layout_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for layout: String in JourneyStyle.LAYOUTS:
+		_layout_picker.add_item(str(JourneyStyle.LAYOUT_NAMES[layout]))
+	UITheme.style_option_button(_layout_picker)
+	_layout_picker.item_selected.connect(_on_layout_selected)
+	_layout_box.add_child(_layout_picker)
 
 
 # A button to try, standing on a strip of the style's surface so it is seen on the ground it was made for.
@@ -290,6 +316,10 @@ func _show_stored() -> void:
 		var choices: Array = JourneyStyle.PART_CHOICES[part]
 		(_part_pickers[part] as OptionButton).selected = maxi(0, choices.find(parts[part]))
 	_show_own_colours(parts)
+	_layout_box.visible = JourneyStyle.is_a_look(_stored)
+	_layout_picker.selected = maxi(
+		0, JourneyStyle.LAYOUTS.find(JourneyStyle.layout_of(effective_style()))
+	)
 	if _files_picker != null:
 		_files_picker.show_files(_stored, not _stored.is_empty())
 	refresh_sample()
@@ -332,7 +362,15 @@ func _show_try_button(style: JourneyStyle) -> void:
 
 func _on_preset_selected(index: int) -> void:
 	var showing: Dictionary = JourneyStyle.parts_of(effective_style())
-	_store(style_for_option(_options[index], _has_inherit(), showing))
+	# A preset starts with its own layout; a custom style starts with the one that was showing.
+	var layout: String = JourneyStyle.preset_layout(_options[index])
+	if layout == "":
+		layout = JourneyStyle.layout_of(effective_style())
+	_store(style_for_option(_options[index], _has_inherit(), showing), layout)
+
+
+func _on_layout_selected(index: int) -> void:
+	_store(_stored.duplicate(true), JourneyStyle.LAYOUTS[index])
 
 
 func _on_part_selected(index: int, part: String) -> void:
@@ -359,9 +397,11 @@ func _on_own_colour_changed(colour: Color, role: String) -> void:
 
 # Stores `style`, a new preset or new parts, keeping the files the style had: changing its look doesn't drop its
 # typeface, its picture or its sounds. Only going back to no style at all does, since there is then no style to
-# carry them.
-func _store(style: Dictionary) -> void:
-	_stored = style if style.is_empty() else JourneyStyle.with_files_of(style, _stored)
+# carry them. It is stored with `layout`, or with the layout the style had when none is given.
+func _store(style: Dictionary, layout: String = "") -> void:
+	var kept_layout: String = layout if layout != "" else JourneyStyle.layout_of(_stored)
+	var laid_out: Dictionary = JourneyStyle.with_layout(style, kept_layout)
+	_stored = laid_out if laid_out.is_empty() else JourneyStyle.with_files_of(laid_out, _stored)
 	_show_stored()
 	changed.emit(_stored.duplicate(true))
 

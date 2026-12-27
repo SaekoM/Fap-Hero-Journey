@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5. Twists: Effect Rounds, Warmups and Encounters · Fap Hero Journey</title>
+<meta name="description" content="Goal: make rounds less predictable. One round gets a hex the player can pay to lift, and another becomes a random encounter that plays a different video each time.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Twists</b></span><a class="chip" href="../../guides/reference/effect-catalog.html">Look it up: The Effect Catalog reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li class="now"><a href="#" aria-current="page"><span class="n">5</span>Twists</a><ul><li><a href="#warmup-rounds-quick-recap">Warmup rounds (quick recap)</a></li><li><a href="#effect-rounds">Effect rounds</a></li><li><a href="#pool-rounds-random-encounters">Pool rounds (random encounters)</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>5. Twists: Effect Rounds, Warmups and Encounters</h1><p><b>Goal:</b> make rounds less predictable. One round gets a <b>hex</b> the player can pay to lift, and another becomes a <b>random encounter</b> that plays a different video each time.</p>
+<p><b>Starting from:</b> <a href="../../guides/authoring/04-coins-shops-items.html">chapter 4</a>.</p>
+<p>These are all settings on a <b>round</b>. Each one is a fold-out section in the round's panel: the switch at the end of its row turns it on and off, and its name opens and closes it once it is on. Closing a section never switches it off. A round can be <b>one</b> of: normal, <b>✦ EFFECT ROUND</b>, <b>Boss</b> (<a href="../../guides/authoring/08-boss-rounds.html">chapter 8</a>), or <b>🎲 POOL (RANDOM ENCOUNTER)</b>. <b>WARMUP ROUND</b> can be added to any of them.</p>
+<hr>
+<h2 id="warmup-rounds-quick-recap">Warmup rounds (quick recap)<a class="anchor" href="#warmup-rounds-quick-recap" aria-label="Link to this section">#</a></h2>
+<p>Turning the <b>WARMUP ROUND</b> switch on puts a free <b>⏭ SKIP WARMUP</b> button on the round. Skipping pays no coins and no rewards. Use it for intros and gentle openers that experienced players have already seen.</p>
+<hr>
+<h2 id="effect-rounds">Effect rounds<a class="anchor" href="#effect-rounds" aria-label="Link to this section">#</a></h2>
+<p>An effect round starts with an <b>intro card</b> listing its effects, then plays with them active. Effects can be:</p>
+<ul><li><b>Hindrances</b>: strokes squeezed or flipped, coins halved, HUD hidden, no pausing…</li><li><b>Boons</b>: double score, double coins, a free item, interest on savings…</li><li><b>Sensory</b>: visual and audio distortion, such as blur, static, tunnel vision, muffled sound…</li></ul>
+<p>A mix makes for interesting rounds: <i>"Fortune + Shrunken: double coins, but short strokes."</i></p>
+<h3 id="step-1--make-round-2b-an-effect-round">Step 1 — Make Round 2B an effect round<a class="anchor" href="#step-1--make-round-2b-an-effect-round" aria-label="Link to this section">#</a></h3>
+<p>Select <b>Round 2B</b> (the Intense path), then turn on the switch on the <b>✦ EFFECT ROUND</b> row. The section opens.</p>
+<h3 id="step-2--add-effects">Step 2 — Add effects<a class="anchor" href="#step-2--add-effects" aria-label="Link to this section">#</a></h3>
+<p>Click <b>＋ ADD EFFECT</b> and pick one or more. Open an added effect to:</p>
+<ul><li><b>rename</b> it and change its <b>FLAVOR</b> text (for example, <i>Shrunken</i> becomes <i>"The Corset"</i>),</li><li><b>tune its strength</b> (how much it shrinks or clamps, how many coins it costs…).</li></ul>
+<p>Stroke effects (shrink, clamp) can be tuned <b>live against the video</b>: the round's button becomes <b>📈 PREVIEW, CUT &amp; TUNE</b>.</p>
+<p>For Round 2B, add <b>Shrunken</b> and <b>Fortune</b>, then <b>turn off RANDOM (roll the effect)</b>. It's <b>on by default</b>, and while it's on the round applies only one of the effects you added (see <i>Random effects</i> below).</p>
+<figure><a href="../../assets/shots/authoring-05-twists__the-effect-round-section-with-two-effects-added-one-opened-for-renamin.jpg"><img src="../../assets/shots/authoring-05-twists__the-effect-round-section-with-two-effects-added-one-opened-for-renamin.jpg" alt="The effect round section with two effects added, one opened for renaming" loading="lazy"></a><figcaption>The effect round section with two effects added, one opened for renaming</figcaption></figure>
+<p><b>Sensory effects</b> have their own <b>VISUAL</b> and <b>AUDIO</b> lists below, each with its own intensity. Players can tone sensory effects down with their <b>SENSORY STRENGTH</b> setting, and <b>REDUCE FLASHING</b> softens flicker.</p>
+<h3 id="step-3--appearance">Step 3 — Appearance<a class="anchor" href="#step-3--appearance" aria-label="Link to this section">#</a></h3>
+<ul><li><b>SHOW SCREEN BORDER</b> with a <b>BORDER COLOUR</b>: a coloured frame around the video for the whole round.</li><li><b>INTRO CARD ACCENT</b> and <b>INTRO CARD HEADER</b>: the card's colour and title (for example <i>CURSED</i> or <i>BLESSED</i>).</li></ul>
+<h3 id="step-4--let-the-player-fight-back-optional">Step 4 — Let the player fight back (optional)<a class="anchor" href="#step-4--let-the-player-fight-back-optional" aria-label="Link to this section">#</a></h3>
+<p>Turn on <b>RESOLVABLE (pay to cleanse / endure for a reward)</b>:</p>
+<ul><li><b>CLEANSE COST (COINS)</b>: during the round, a <b>✦ CLEANSE</b> button lifts the effects for this many coins, or for free with a <b>Cleanse</b> item.</li><li><b>ENDURE REWARD (COINS)</b>: a bonus for sticking it out to the end without cleansing.</li></ul>
+<p>Set cleanse to 40 and endure to 30. Now the player has a real choice.</p>
+<h3 id="random-effects">Random effects<a class="anchor" href="#random-effects" aria-label="Link to this section">#</a></h3>
+<p><b>RANDOM (roll the effect)</b> is <b>on by default</b>. Each time the round plays it rolls <b>one</b> of the effects you added (about one time in five, <b>two</b>), rather than applying them all. Turn it off to apply every effect you added. <b>INCLUDE SENSORY IN RANDOM POOL</b> lets the roll pick sensory effects too.</p>
+<blockquote><p><b>An effect round with no effects</b> just shows its intro card and border. That's handy for a purely atmospheric "chapter title" round.</p></blockquote>
+<h3 id="the-full-effect-list">The full effect list<a class="anchor" href="#the-full-effect-list" aria-label="Link to this section">#</a></h3>
+<p><b>Hindrances:</b> Shrunken · Choked · Sunken · Inverted · Numbed · Greed · Pauper · Toll · Fog · Restless, plus multi-axis ones (Stiffened · Braced · Contrary · Stilled · Posed). Players whose device (or the round) lacks the needed axes get the stroke version instead, e.g. Stiffened plays as Shrunken.<br>
+<b>Boons:</b> Fervor · Fortune · Surge · Gift · Lingering · Interest, plus Limber · Vortex (multi-axis).<br>
+<b>Sensory:</b> Blinded · Murk · Tunnel · Strobe · Drained · Bleary · Censored · Negative · Faded · Banded · Feverish · Fracture · Swoon · Bloodshot · Interference · Flicker · Tremor · Silence · Muffled · Cavern · Distorted · Faltering.</p>
+<p>Every effect is described in the <a href="../../guides/reference/effect-catalog.html">Effect catalog reference</a>.</p>
+<hr>
+<h2 id="pool-rounds-random-encounters">Pool rounds (random encounters)<a class="anchor" href="#pool-rounds-random-encounters" aria-label="Link to this section">#</a></h2>
+<p>A pool round holds <b>several encounters</b>: each one its own video and script. Each time the round plays, the game <b>picks one at random</b>, revealed behind an <b>"⚔ ENCOUNTER!"</b> card. If you gave the picked encounter a name, the name fades in under <b>ENCOUNTER!</b> before the card clears; an encounter without one shows the card alone. The HUD shows <b>"???"</b> until the card clears.</p>
+<p>On the builder's canvas a pool round shows 🎲 and <i>ENCOUNTER POOL · 3</i> (its number of encounters), with <i>· ⚔</i> added when one of them is a boss. The player's map shows it as an ordinary round, so it gives nothing away.</p>
+<p>Use it for replayability (<i>"which monster this time?"</i>), or to keep a long journey fresh.</p>
+<h3 id="step-1--make-round-3-a-pool">Step 1 — Make Round 3 a pool<a class="anchor" href="#step-1--make-round-3-a-pool" aria-label="Link to this section">#</a></h3>
+<p>Select <b>Round 3</b>, then turn on the switch on the <b>🎲 POOL (RANDOM ENCOUNTER)</b> row. The section opens, and the round's own video fields disappear, because each encounter brings its own.</p>
+<h3 id="step-2--add-encounters">Step 2 — Add encounters<a class="anchor" href="#step-2--add-encounters" aria-label="Link to this section">#</a></h3>
+<ul><li>The fast way: <b>drop several videos or a folder</b> onto the <b>⧉ DROP VIDEOS OR FOLDERS HERE</b> zone. You get one encounter per video, with scripts matched by name.</li><li>Or use <b>+ ADD ENCOUNTER</b> and fill one in by hand.</li></ul>
+<p>One encounter is open at a time. A closed one is a single row with its number, name, clip length, weight and chance; click it to open it.</p>
+<p>Each encounter has:</p>
+<ul><li>a <b>name</b> (optional). It's what the reveal card shows. Dropping a video on an unnamed encounter fills in the file's name to tell them apart in the builder; the card doesn't show a name that is just the video's file name,</li><li>a <b>video</b> and <b>FUNSCRIPT</b>,</li><li>a <b>WEIGHT</b>, the relative odds (3 vs 1 means 75% vs 25%). Beside it, <i>≈ 25%</i> shows the chance that weight gives the encounter, and every row updates as you change any weight, and</li><li>its own <b>☠ BOSS ROUND</b> and <b>✦ EFFECT ROUND</b> sections, the same as a round's. A rolled encounter can turn out to be a boss round (<a href="../../guides/authoring/08-boss-rounds.html">chapter 8</a>) or an effect round with its own effects, intro card and border.</li></ul>
+<figure><a href="../../assets/shots/authoring-05-twists__a-pool-round-with-three-encounters-one-marked-as-boss.jpg"><img src="../../assets/shots/authoring-05-twists__a-pool-round-with-three-encounters-one-marked-as-boss.jpg" alt="A pool round with three encounters, one marked as boss" loading="lazy"></a><figcaption>A pool round with three encounters, one marked as boss</figcaption></figure>
+<h3 id="options">Options<a class="anchor" href="#options" aria-label="Link to this section">#</a></h3>
+<ul><li><b>SHOW "ENCOUNTER!" CARD</b>: turn it off to skip the reveal, so the chosen encounter just starts.</li><li><b>DON'T REPEAT CLIPS ACROSS COPIES</b>: if you've copied this pool round elsewhere in the journey, a run won't show the same clip twice until every clip has been used.</li></ul>
+<blockquote><p><b>Pool rounds and effects:</b> each encounter is normal, boss or effect, set by its own sections. Switching one on switches the other off, as on a round. An encounter left normal plays without effects.</p></blockquote>
+<hr>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<p>Round 2B is now a resolvable effect round (Shrunken + Fortune), and Round 3 rolls one of several encounters. Test Round 2B with <b>TEST SEEDS</b> of 100 coins, and try both cleansing and enduring.</p>
+<p>➡ <a href="../../guides/authoring/06-flags-and-counters.html">6. Remembering choices: flags and counters</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/04-coins-shops-items.html"><small>← Previous</small>4. Coins, Shops and Items</a><a class="next" href="../../guides/authoring/06-flags-and-counters.html"><small>Next →</small>6. Remembering Choices: Flags and Counters</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

@@ -4,8 +4,8 @@ extends RefCounted
 # How a storyboard takes the journey's style (JourneyStyle). MINIGAMES_DESIGN.md → "Journey style", step 2.
 #
 # StoryboardScreen always draws through these rules. In the app's own look (JourneyStyle.is_apps_own) the
-# storyboard is exactly as it has always been: a bar docked edge to edge along the bottom, with one line across
-# its top. Under a style the bar floats, set in from the screen's edges, so the style's whole frame shows; SKIP
+# storyboard's bar is docked edge to edge along the bottom, and fades up into the scene's picture instead of
+# ending in a line. Under a style the bar floats, set in from the screen's edges, so the style's whole frame shows; SKIP
 # and MAP become small panels in the style, so they read on any picture. The continue hint and the countdown are
 # left alone: light text with a dark shadow is what keeps them readable over a photo.
 
@@ -13,16 +13,18 @@ extends RefCounted
 const FLOATING_MARGIN: int = 24
 
 const CORNER_BUTTON_FONT_SIZE: int = 11
+const APPS_CORNER_BUTTON_FONT_SIZE: int = 12
 const CORNER_BUTTON_PAD_X: int = 10
 const CORNER_BUTTON_PAD_Y: int = 4
 const CORNER_BUTTON_BORDER: int = 1
 
-# The app's own SKIP and MAP: a faint fill that deepens under the pointer.
-const APPS_SKIP_FILL: float = 0.08
+# The app's own SKIP and MAP sit on a dark plate, so they read on any picture; under the pointer the plate
+# takes some of the button's own colour.
+const APPS_CORNER_PLATE_ALPHA: float = 0.55
 const APPS_SKIP_HOVER_FILL: float = 0.15
-const APPS_MAP_FILL: float = 0.10
 const APPS_MAP_HOVER_FILL: float = 0.28
-const APPS_BAR_TOP_LINE: int = 2
+# How far the app's own bar fades up into the picture above it.
+const APPS_BAR_FADE_HEIGHT: int = 96
 
 
 # How far the bar is set in from the screen's edges: a style's bar floats (the owner's choice), the app's own is
@@ -36,13 +38,37 @@ static func bar_box(style: JourneyStyle) -> StyleBoxFlat:
 	if style.is_apps_own:
 		var docked: StyleBoxFlat = StyleBoxFlat.new()
 		docked.bg_color = UITheme.BAR_BG
-		docked.border_color = UITheme.CYAN
-		docked.border_width_top = APPS_BAR_TOP_LINE
 		docked.set_content_margin_all(0)
 		return docked
 	var box: StyleBoxFlat = StylePanel.stylebox(style)
 	box.set_content_margin_all(0)
 	return box
+
+
+# How tall the fade above the bar is: the app's own bar melts into the picture, a style's bar has a frame.
+static func bar_fade_height(style: JourneyStyle) -> int:
+	return APPS_BAR_FADE_HEIGHT if style.is_apps_own else 0
+
+
+# The picture of that fade: nothing at the top, the bar's own colour where it meets the bar.
+static func bar_fade_texture() -> GradientTexture2D:
+	var fade: Gradient = Gradient.new()
+	fade.set_color(0, Color(UITheme.BAR_BG, 0.0))
+	fade.set_color(1, UITheme.BAR_BG)
+	var texture: GradientTexture2D = GradientTexture2D.new()
+	texture.gradient = fade
+	texture.fill_from = Vector2(0.0, 0.0)
+	texture.fill_to = Vector2(0.0, 1.0)
+	return texture
+
+
+# The speaker's name is a heading: the style's typeface where it has one, the app's heading font in its own look.
+static func letter_speaker(label: Label, style: JourneyStyle) -> void:
+	label.add_theme_color_override("font_color", speaker_colour(style))
+	if style.is_apps_own:
+		label.add_theme_font_override("font", UITheme.heading_font())
+	else:
+		StyleFiles.give_heading_font(label, style)
 
 
 # The colour of the speaker's name on the bar: the style's accent, made readable on its surface.
@@ -55,12 +81,14 @@ static func style_skip_button(button: Button, style: JourneyStyle) -> void:
 	if not style.is_apps_own:
 		style_corner_button(button, style.text_dim, style)
 		return
-	var quiet: Color = UITheme.DARK_TEXT
-	_style_apps_own_corner_button(button, quiet, APPS_SKIP_FILL)
+	var quiet: Color = UITheme.PURPLE_TEXT
+	_style_apps_own_corner_button(button, quiet)
 	button.add_theme_color_override("font_pressed_color", UITheme.BG)
-	var hovered: StyleBoxFlat = _apps_own_corner_box(UITheme.WHITE_SOFT, APPS_SKIP_HOVER_FILL)
+	var hovered: StyleBoxFlat = _apps_own_corner_box(
+		UITheme.WHITE_SOFT, UITheme.WHITE_SOFT, APPS_SKIP_HOVER_FILL
+	)
 	button.add_theme_stylebox_override("hover", hovered)
-	var pressed: StyleBoxFlat = _apps_own_corner_box(quiet, 1.0)
+	var pressed: StyleBoxFlat = _apps_own_corner_box(quiet, quiet, 1.0)
 	button.add_theme_stylebox_override("pressed", pressed)
 
 
@@ -70,24 +98,29 @@ static func style_map_button(button: Button, style: JourneyStyle) -> void:
 		style_corner_button(button, style.second, style)
 		return
 	var accent: Color = UITheme.PURPLE_BRIGHT
-	_style_apps_own_corner_button(button, accent, APPS_MAP_FILL)
-	button.add_theme_stylebox_override("hover", _apps_own_corner_box(accent, APPS_MAP_HOVER_FILL))
+	_style_apps_own_corner_button(button, accent)
+	button.add_theme_stylebox_override(
+		"hover", _apps_own_corner_box(accent, accent, APPS_MAP_HOVER_FILL)
+	)
 
 
-# What the app's own SKIP and MAP share: lettered and edged in `colour` over a faint fill of it.
-static func _style_apps_own_corner_button(button: Button, colour: Color, fill: float) -> void:
+# What the app's own SKIP and MAP share: lettered and edged in `colour`, on a dark plate.
+static func _style_apps_own_corner_button(button: Button, colour: Color) -> void:
 	button.add_theme_color_override("font_color", colour)
 	button.add_theme_color_override("font_hover_color", UITheme.WHITE_SOFT)
-	button.add_theme_font_size_override("font_size", CORNER_BUTTON_FONT_SIZE)
-	button.add_theme_stylebox_override("normal", _apps_own_corner_box(colour, fill))
+	button.add_theme_font_size_override("font_size", APPS_CORNER_BUTTON_FONT_SIZE)
+	button.add_theme_font_override("font", UITheme.button_font())
+	button.add_theme_stylebox_override(
+		"normal", _apps_own_corner_box(colour, UITheme.BG, APPS_CORNER_PLATE_ALPHA)
+	)
 	button.add_theme_stylebox_override("focus", UITheme.focus_ring_style())
 
 
-# One state of the app's own SKIP or MAP: edged in `colour`, and filled with it as strongly as `fill`.
-static func _apps_own_corner_box(colour: Color, fill: float) -> StyleBoxFlat:
+# One state of the app's own SKIP or MAP: edged in `edge`, and filled with `fill` as strongly as `fill_alpha`.
+static func _apps_own_corner_box(edge: Color, fill: Color, fill_alpha: float) -> StyleBoxFlat:
 	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = Color(colour.r, colour.g, colour.b, fill)
-	box.border_color = colour
+	box.bg_color = Color(fill, fill_alpha)
+	box.border_color = edge
 	box.set_border_width_all(CORNER_BUTTON_BORDER)
 	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
 	box.content_margin_left = CORNER_BUTTON_PAD_X

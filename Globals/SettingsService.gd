@@ -99,6 +99,8 @@ const DEFAULT_HUD_HIDE_DELAY: float = 3.0  # seconds
 const DEFAULT_UI_SCALE: float = 1.0  # Window.content_scale_factor multiplier
 const DEFAULT_BEAT_BAR_ENABLED: bool = false
 const DEFAULT_ROUND_TIMER_ENABLED: bool = false  # opt-in, like the beat bar
+const DEFAULT_MENU_COVER_SHOWN: bool = true  # the last-played journey's cover behind the main menu
+const DEFAULT_MENU_MOTION_ENABLED: bool = true  # the slow movement of the main menu's backdrop
 const DEFAULT_BUILDER_ANIMATED_BG: bool = true  # animated builder backdrop; off = plain black canvas
 const DEFAULT_BEAT_BAR_SHAPE: String = "heart"  # see BeatBar.SHAPES
 # Readability scales, separate from UI_SCALE (which resizes the whole interface, layout and all).
@@ -575,6 +577,26 @@ func get_builder_animated_bg_enabled() -> bool:
 
 func set_builder_animated_bg_enabled(value: bool) -> void:
 	_config.set_value("display", "builder_animated_bg", value)
+
+
+# The last-played journey's cover behind the main menu. On by default; off keeps the menu plain, for a
+# player who would rather the first screen showed no cover art.
+func get_menu_cover_shown() -> bool:
+	return bool(_config.get_value("display", "menu_cover_shown", DEFAULT_MENU_COVER_SHOWN))
+
+
+func set_menu_cover_shown(value: bool) -> void:
+	_config.set_value("display", "menu_cover_shown", value)
+
+
+# The slow movement behind the main menu (BackdropMotion). On by default; off keeps the menu still, for a
+# player who prefers that or a computer that would rather not draw it.
+func get_menu_motion_enabled() -> bool:
+	return bool(_config.get_value("display", "menu_motion", DEFAULT_MENU_MOTION_ENABLED))
+
+
+func set_menu_motion_enabled(value: bool) -> void:
+	_config.set_value("display", "menu_motion", value)
 
 
 # Multiplies the font size of narrative text — fork titles/descriptions, boss intro cards,

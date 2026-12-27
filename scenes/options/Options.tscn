@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://cqbh4f0hrd8mn"]
 
 [ext_resource type="Script" uid="uid://bgj4onmimjgml" path="res://scripts/options/Options.gd" id="1_opts"]
-[ext_resource type="Script" uid="uid://dscg7dyswe1h7" path="res://scripts/main/AnimatedBackground.gd" id="2_abg"]
 
 [node name="root" type="Control" unique_id=1278072632]
 layout_mode = 3
@@ -15,10 +14,6 @@ script = ExtResource("1_opts")
 [node name="Background" type="ColorRect" parent="." unique_id=209026964]
 layout_mode = 0
 color = Color(0, 0, 0, 1)
-
-[node name="AnimatedBackground" type="Control" parent="." unique_id=1629300971]
-anchors_preset = 0
-script = ExtResource("2_abg")
 
 [node name="TopBar" type="HBoxContainer" parent="." unique_id=1959050967]
 layout_mode = 0

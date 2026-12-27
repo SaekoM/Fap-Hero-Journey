@@ -459,3 +459,55 @@ func test_the_newer_presets_show_every_part_that_came_with_them() -> void:
 		JourneyStyle.PARTICLES_LIGHTNING,
 	]:
 		assert_bool(used.has(choice)).is_true()
+
+
+# ── The layout of the shop and the end screen ────────────────────────────────
+
+
+func test_a_style_stored_before_layouts_keeps_its_framed_panel() -> void:
+	var stored: Dictionary = JourneyStyle.normalize({"preset": JourneyStyle.PRESET_NEON})
+	assert_bool(stored.has(JourneyStyle.LAYOUT_KEY)).is_false()
+	assert_str(JourneyStyle.layout_of(stored)).is_equal(JourneyStyle.LAYOUT_FRAMED)
+	var neon: JourneyStyle = JourneyStyle.resolve(stored, {}, UITheme.COLOUR_MODE_OFF)
+	assert_bool(neon.fills_the_page()).is_false()
+
+
+func test_a_stored_layout_is_kept_and_an_unknown_one_is_dropped() -> void:
+	var page: Dictionary = JourneyStyle.normalize(
+		{"preset": JourneyStyle.PRESET_GOTHIC, "layout": JourneyStyle.LAYOUT_PAGE}
+	)
+	assert_str(JourneyStyle.layout_of(page)).is_equal(JourneyStyle.LAYOUT_PAGE)
+	var gothic: JourneyStyle = JourneyStyle.resolve(page, {}, UITheme.COLOUR_MODE_OFF)
+	assert_bool(gothic.fills_the_page()).is_true()
+	var odd: Dictionary = JourneyStyle.normalize(
+		{"preset": JourneyStyle.PRESET_GOTHIC, "layout": "sideways"}
+	)
+	assert_bool(odd.has(JourneyStyle.LAYOUT_KEY)).is_false()
+
+
+func test_the_apps_own_look_is_always_a_page() -> void:
+	assert_str(JourneyStyle.layout_of({})).is_equal(JourneyStyle.LAYOUT_PAGE)
+	assert_bool(JourneyStyle.app_style().fills_the_page()).is_true()
+	var framed_app: Dictionary = JourneyStyle.with_layout(
+		{"preset": JourneyStyle.PRESET_APP}, JourneyStyle.LAYOUT_FRAMED
+	)
+	assert_bool(framed_app.has(JourneyStyle.LAYOUT_KEY)).is_false()
+
+
+func test_every_preset_starts_with_a_layout() -> void:
+	for preset: String in JourneyStyle.PRESETS:
+		assert_bool(JourneyStyle.preset_layout(preset) in JourneyStyle.LAYOUTS).is_true()
+	assert_str(JourneyStyle.preset_layout(JourneyStyle.PRESET_CUSTOM)).is_equal("")
+
+
+func test_a_layout_stays_with_a_style_through_its_files() -> void:
+	var stored: Dictionary = {
+		"preset": JourneyStyle.PRESET_GOTHIC,
+		"layout": JourneyStyle.LAYOUT_PAGE,
+		"font": "fonts/a.ttf",
+	}
+	var moved: Dictionary = JourneyStyle.with_file_paths(
+		stored, func(path: String) -> String: return "moved/" + path
+	)
+	assert_str(str(moved["layout"])).is_equal(JourneyStyle.LAYOUT_PAGE)
+	assert_str(str(JourneyStyle.look_only(stored)["layout"])).is_equal(JourneyStyle.LAYOUT_PAGE)

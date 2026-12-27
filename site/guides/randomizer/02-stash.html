@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. Importing from Stash · Fap Hero Journey</title>
+<meta name="description" content="If you keep your library in Stash, the randomizer can import your interactive scenes directly, along with their tags, and keep them up to date.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Randomizer › <b>Importing from Stash</b></span></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Randomizer</button>
+  <aside id="tracknav"><h2>RANDOMIZER</h2><ol><li><a href="../../guides/randomizer/01-randomizer.html"><span class="n">1</span>The Randomizer</a></li><li class="now"><a href="#" aria-current="page"><span class="n">2</span>Importing from Stash</a><ul><li><a href="#before-you-start">Before you start</a></li><li><a href="#steps">Steps</a></li><li><a href="#staying-in-sync">Staying in sync</a></li><li><a href="#good-to-know">Good to know</a></li></ul></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>2. Importing from Stash</h1><p>If you keep your library in <b><a href="https://stashapp.cc/" target="_blank" rel="noopener">Stash</a></b>, the randomizer can import your interactive scenes directly, along with their tags, and keep them up to date.</p>
+<p><b>What's imported:</b> scenes Stash marks as <b>interactive</b> (they have a funscript), optionally only those with certain Stash tags. Each scene's Stash tags become randomizer tags.</p>
+<h2 id="before-you-start">Before you start<a class="anchor" href="#before-you-start" aria-label="Link to this section">#</a></h2>
+<ul><li>Stash must be running and reachable from this PC.</li><li>FHJ reads the video files themselves, so <b>this PC needs access to the folders Stash uses</b>:<ul><li>Stash on <b>this PC</b>: nothing to set up.</li><li>Stash on <b>another machine</b> (a NAS, server or Docker): you'll need a <b>mapped drive</b> or <b>network share</b> that points to the same folders.</li></ul></li></ul>
+<h2 id="steps">Steps<a class="anchor" href="#steps" aria-label="Link to this section">#</a></h2>
+<ol><li><b>RANDOMIZE</b>, then click <b>+ STASH</b>.</li><li><b>Connection</b><ul><li><b>Stash address</b>: for example <code>192.168.1.10:9999</code> (<code>localhost:9999</code> if Stash is on this PC).</li><li><b>API key</b>: in Stash, open <b>Settings → Security → API Key → Generate</b> and paste it here. Leave it blank if your Stash has no login.</li><li>Click <b>TEST CONNECTION</b>.</li></ul></li><li><b>Where this PC finds Stash's files</b> <i>(skip this if Stash runs on this PC)</i><ul><li>Click <b>+ ADD FOLDER</b> for each library folder.</li><li><b>Left box</b>: the folder as <b>Stash</b> sees it, for example <code>/data/videos</code>.</li><li><b>Right box</b>: the same folder as <b>this PC</b> sees it, for example <code>Z:\videos</code> or <code>\\nas\videos</code>.</li><li>Underneath, a few real scenes are checked live: <b>✓</b> found, <b>✗</b> not covered, or <b>✗ not found from this PC</b>. Keep adjusting until they all show ✓.</li></ul></li><li><b>Which scenes</b> <i>(optional)</i>: tick Stash tags to import only matching scenes. With none picked, <i>every interactive scene</i> is imported. A count shows how many scenes will come in.</li><li>Click <b>IMPORT</b>.</li></ol>
+<h2 id="staying-in-sync">Staying in sync<a class="anchor" href="#staying-in-sync" aria-label="Link to this section">#</a></h2>
+<p>Once you have Stash clips, <b>⟳ SYNC STASH</b> appears in the library bar. One click:</p>
+<ul><li><b>adds</b> new scenes that match your filter,</li><li><b>updates</b> tags and scripts that changed in Stash,</li><li><b>follows</b> files that moved (they keep their weight and tags), and</li><li><b>flags</b> scenes that were deleted or no longer match. They get a <b>⚠</b> badge, and you're asked to <b>REMOVE FLAGGED</b> or <b>KEEP</b> them. Kept clips are skipped until a later sync finds them again.</li></ul>
+<p>Tags you added in the randomizer are kept; Stash's tags are added alongside them.</p>
+<h2 id="good-to-know">Good to know<a class="anchor" href="#good-to-know" aria-label="Link to this section">#</a></h2>
+<ul><li><b>Multi-axis and vibration scripts</b> come in too, as long as they sit next to the video in the shared folder.</li><li>A scene this PC can't reach is <b>skipped and counted</b>, not half-imported. Fix the folder mapping and sync again.</li><li>The library keeps working while Stash is offline. Only importing and syncing need it.</li><li>Your API key is stored in your settings only. It's never written into the library file or logs.</li></ul></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/randomizer/01-randomizer.html"><small>← Previous</small>1. The Randomizer</a><span></span></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

@@ -227,7 +227,7 @@ func _end() -> void:
 	if reached_finish:
 		UISound.win_sting(FINISH_STING_PITCH, _game.catches == 0)
 		MiniGameFx.burst(_stage, _stage.marker_point(), 1.0, _style)
-		MiniGameFx.show_banner(self, headline, FINISHED_HOLD_SECS)
+		MiniGameFx.show_banner(self, headline, FINISHED_HOLD_SECS, _style)
 	else:
 		UISound.bust_sting()
 	_end_on_the_device(reached_finish)

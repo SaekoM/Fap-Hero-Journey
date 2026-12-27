@@ -23,6 +23,34 @@ const POOL_SIZE: int = 6  # concurrent one-shots before the pool round-robins
 const PITCH_SCALE: float = 1.0  # 1.0 plays samples at natural pitch; <1 pitches every blip down
 const PITCH_VARIATION: float = 0.08  # ±fraction of random pitch jitter per play, so repeats don't sound identical
 
+# The opening's music (BootIntro), in A minor. It is made of three sounds, each rendered once in the
+# background at launch: a low boom, a plucked bass note that is played higher for each step of a climb, and
+# a chord. Every one carries an overtone an octave up, so the low notes are heard on small speakers too.
+const OPENING_KEY_NOTE: float = 110.0  # A2
+const OPENING_OVERTONE: Dictionary = {"overtone": 2.0, "overtone_level": 0.3}
+# The boom: a note that falls an octave as it dies away. [notes, seconds, loudness, wave, shaping]
+const OPENING_BOOM: Array = [
+	[110.0, 98.0, 82.4, 73.4, 65.4, 61.7, 58.3, 55.0, 55.0, 55.0],
+	1.0,
+	0.8,
+	"sine",
+	{"decay": 4.0, "overtone": 2.0, "overtone_level": 0.3},
+]
+const OPENING_NOTE: Array = [
+	[OPENING_KEY_NOTE],
+	0.55,
+	0.5,
+	"triangle",
+	{"decay": 5.0, "overtone": 2.0, "overtone_level": 0.3}
+]
+# The climb, as semitones above the key note: up the minor pentatonic scale for two octaves and a bit.
+const OPENING_CLIMB: Array[int] = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24, 27]
+# The chord the climb lands on, as semitones from the key note: A minor from a low A up, with the ninth on top.
+const OPENING_CHORD: Array[int] = [-12, 0, 7, 12, 15, 19, 26]
+const OPENING_CHORD_SECS: float = 1.8
+const OPENING_CHORD_LOUDNESS: float = 0.85
+const OPENING_CHORD_SHAPING: Dictionary = {"decay": 3.2, "overtone": 2.0, "overtone_level": 0.25}
+
 # Real UI click sample. Loaded if present; otherwise the synth tick is used.
 const CLICK_OGG_PATH: String = "res://assets/sfx/click.ogg"
 # Storyboard dialogue-advance sample. Falls back to the click sound if missing.
@@ -35,6 +63,9 @@ const GAME_COMPLETE_WAV_PATH: String = "res://assets/sfx/game complete.wav"
 const LATCH_OPEN_WAV_PATH: String = "res://assets/sfx/latch_open.wav"
 
 var _streams: Dictionary = {}  # kind -> AudioStreamWAV
+# The worker task that renders the opening's music. Kept so the app can wait for it on its way out: a task
+# left running would go on calling into this node after it is freed.
+var _opening_music_task: int = -1
 # The mini-games' sounds in the other voices: set id -> {kind -> AudioStreamWAV}. A set is rendered the first time a
 # game asks for it, off the main thread, and kept.
 var _set_streams: Dictionary = {}
@@ -296,6 +327,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 	_build_streams()
+	_opening_music_task = WorkerThreadPool.add_task(_render_opening_music)
 	for i in POOL_SIZE:
 		var p: AudioStreamPlayer = AudioStreamPlayer.new()
 		p.bus = "Master"
@@ -346,6 +378,61 @@ func game_complete() -> void:
 
 func hover() -> void:
 	_play("hover")
+
+
+# The opening's music (BootIntro). The boom as the gem drops onto the script.
+func opening_drop() -> void:
+	_play_unjittered("opening_boom", PITCH_SCALE)
+
+
+# A bass note as the gem passes an action: `ride_part` is how far through the script it is, 0..1, and the
+# notes climb the scale as it goes.
+func opening_note(ride_part: float) -> void:
+	var last_step: int = OPENING_CLIMB.size() - 1
+	var step: int = clampi(floori(ride_part * OPENING_CLIMB.size()), 0, last_step)
+	_play_unjittered("opening_note", PITCH_SCALE * _semitones_up(OPENING_CLIMB[step]))
+
+
+# The chord, over the boom, as the gem lands on START.
+func opening_arrive() -> void:
+	_play_unjittered("opening_chord", PITCH_SCALE)
+	_play_unjittered("opening_boom", PITCH_SCALE)
+
+
+# How much faster a sound is played to sound `semitones` higher (slower, for a negative number).
+func _semitones_up(semitones: int) -> float:
+	return pow(2.0, semitones / 12.0)
+
+
+# Runs on a worker thread: the opening's music is several seconds of sound, too much to make while the app
+# starts. The boom and the note come first, because the opening needs them first.
+# An app closed in its first half second is still rendering the opening's music: it waits for that to end.
+func _exit_tree() -> void:
+	if _opening_music_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_opening_music_task)
+		_opening_music_task = -1
+
+
+func _render_opening_music() -> void:
+	_keep_opening_sound.call_deferred("opening_boom", _blip_from(OPENING_BOOM))
+	_keep_opening_sound.call_deferred("opening_note", _blip_from(OPENING_NOTE))
+	var chord_notes: Array[float] = []
+	for semitones: int in OPENING_CHORD:
+		chord_notes.append(OPENING_KEY_NOTE * _semitones_up(semitones))
+	_keep_opening_sound.call_deferred(
+		"opening_chord",
+		_make_chord(
+			chord_notes,
+			OPENING_CHORD_SECS,
+			OPENING_CHORD_LOUDNESS,
+			"triangle",
+			OPENING_CHORD_SHAPING
+		)
+	)
+
+
+func _keep_opening_sound(kind: String, stream: AudioStreamWAV) -> void:
+	_streams[kind] = stream
 
 
 func confirm() -> void:
@@ -730,6 +817,28 @@ func _build_streams() -> void:
 		_streams[kind] = _blip_from(GAME_BLIPS[kind])
 	var latch_sample: AudioStream = _load_stream(LATCH_OPEN_WAV_PATH)
 	_streams["latch_open"] = latch_sample if latch_sample != null else _streams["dial_open"]
+
+
+# Several notes sounding together, as one sound: each is made as a sound of its own, and they are added up.
+# `amp` is the loudness of them all together.
+func _make_chord(
+	notes: Array[float], duration: float, amp: float, wave: String, shaping: Dictionary = {}
+) -> AudioStreamWAV:
+	var voices: Array[PackedByteArray] = []
+	for note: float in notes:
+		voices.append(_make_blip([note], duration, amp / notes.size(), wave, shaping).data)
+	var mixed: PackedByteArray = voices[0].duplicate()
+	for at_byte: int in range(0, mixed.size(), 2):
+		var sample: int = 0
+		for voice: PackedByteArray in voices:
+			sample += voice.decode_s16(at_byte)
+		mixed.encode_s16(at_byte, clampi(sample, -32768, 32767))
+	var chord: AudioStreamWAV = AudioStreamWAV.new()
+	chord.format = AudioStreamWAV.FORMAT_16_BITS
+	chord.mix_rate = MIX_RATE
+	chord.stereo = false
+	chord.data = mixed
+	return chord
 
 
 # Renders `notes` (played in equal time slices) into a mono 16-bit AudioStreamWAV.

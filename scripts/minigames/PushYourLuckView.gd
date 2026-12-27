@@ -444,7 +444,7 @@ func _clear_bag() -> void:
 	second_burst.tween_callback(
 		func() -> void: MiniGameFx.burst(_stack, _stack.top_point(), 1.0, _style)
 	)
-	MiniGameFx.show_banner(self, _word("cleared"), TOP_HOLD_SECS)
+	MiniGameFx.show_banner(self, _word("cleared"), TOP_HOLD_SECS, _style)
 	await get_tree().create_timer(TOP_HOLD_SECS).timeout
 	if is_inside_tree():
 		var cleared: String = "%s  —  %d" % [_word("cleared"), _game.pot]

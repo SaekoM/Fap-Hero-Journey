@@ -15,6 +15,11 @@ extends RefCounted
 #   on a place ("Style"), {} means the journey's style; a place's style is a look only, and carries no files.
 # A mini-game has no style of its own: it takes the style of the place its node is in, or the journey's.
 #
+# Any stored style may also carry `layout`: whether the shop and the end screen are a whole page or a framed
+# panel in the middle of the screen (LAYOUTS). It is not one of the seven parts, because a preset does not fix
+# it: each preset only says which it starts with (PRESET_LAYOUTS). A style stored before layouts has none, and
+# keeps the framed panel it was made with.
+#
 # A style never carries meaning. Good, bad and warning colours stay the player's colour mode's, so a style can't undo
 # a colour-blind palette, and HIGH CONTRAST replaces a style's surfaces and edges as well.
 
@@ -260,6 +265,40 @@ const PALETTE_NAMES: Dictionary = {
 	PRESET_OCEAN: "Ocean",
 	PRESET_WINTER: "Winter",
 	PALETTE_OWN: "Your own colours",
+}
+
+# How the shop and the end screen are laid out. The app's own look is always a whole page.
+const LAYOUT_KEY: String = "layout"
+const LAYOUT_PAGE: String = "page"
+const LAYOUT_FRAMED: String = "framed"
+const LAYOUTS: Array[String] = [LAYOUT_PAGE, LAYOUT_FRAMED]
+const LAYOUT_NAMES: Dictionary = {
+	LAYOUT_PAGE: "Whole page",
+	LAYOUT_FRAMED: "Framed panel",
+}
+# What a style stored before layouts has: the panel every styled screen had then.
+const LAYOUT_BEFORE_LAYOUTS: String = LAYOUT_FRAMED
+# The layout each preset starts with: a framed panel where the frame and the material are most of the look, a
+# whole page where the look is light and colour. My pick, awaiting the owner's (2026-12-24).
+const PRESET_LAYOUTS: Dictionary = {
+	PRESET_APP: LAYOUT_PAGE,
+	PRESET_STONE: LAYOUT_FRAMED,
+	PRESET_BRASS: LAYOUT_FRAMED,
+	PRESET_NEON: LAYOUT_PAGE,
+	PRESET_PAPER: LAYOUT_PAGE,
+	PRESET_GLASS: LAYOUT_PAGE,
+	PRESET_GOTHIC: LAYOUT_FRAMED,
+	PRESET_HORROR: LAYOUT_FRAMED,
+	PRESET_GIRLY: LAYOUT_PAGE,
+	PRESET_CYBERPUNK: LAYOUT_PAGE,
+	PRESET_NOIR: LAYOUT_FRAMED,
+	PRESET_VAPORWAVE: LAYOUT_PAGE,
+	PRESET_TAVERN: LAYOUT_FRAMED,
+	PRESET_CONSOLE: LAYOUT_PAGE,
+	PRESET_PASTEL: LAYOUT_PAGE,
+	PRESET_ROYAL: LAYOUT_FRAMED,
+	PRESET_OCEAN: LAYOUT_PAGE,
+	PRESET_WINTER: LAYOUT_PAGE,
 }
 
 # The four colours an author picks for a palette of their own. Every other role is worked out from them
@@ -761,6 +800,7 @@ var particles: String = PARTICLES_SPARKS
 var sounds: String = SOUNDS_APP
 var transition: String = TRANSITION_FADE
 var buttons: String = BUTTONS_TINT
+var layout: String = LAYOUT_PAGE
 
 # Decorative colours by role. None of them says good or bad: those come from the colour mode.
 var surface: Color  # the game's panel
@@ -797,7 +837,9 @@ static func normalize(raw: Variant) -> Dictionary:
 		return {}
 	var preset: String = str((raw as Dictionary).get("preset", ""))
 	if preset in PRESETS:
-		return with_files_of({"preset": preset}, raw as Dictionary)
+		return with_files_of(
+			_with_layout_of({"preset": preset}, raw as Dictionary), raw as Dictionary
+		)
 	if preset != PRESET_CUSTOM:
 		return {}
 	var style: Dictionary = {"preset": PRESET_CUSTOM}
@@ -806,7 +848,48 @@ static func normalize(raw: Variant) -> Dictionary:
 		style[part] = choice if choice in PART_CHOICES[part] else PRESET_PARTS[PRESET_APP][part]
 	if style[PART_PALETTE] == PALETTE_OWN:
 		style[COLOURS_KEY] = normalize_own_colours((raw as Dictionary).get(COLOURS_KEY, {}))
-	return with_files_of(style, raw as Dictionary)
+	return with_files_of(_with_layout_of(style, raw as Dictionary), raw as Dictionary)
+
+
+# ── The layout ───────────────────────────────────────────────────────────────
+
+
+# `style` carrying the layout `source` names. One that names none carries none, so a style stored before layouts
+# stays exactly as it was stored.
+static func _with_layout_of(style: Dictionary, source: Dictionary) -> Dictionary:
+	var named: String = str(source.get(LAYOUT_KEY, ""))
+	if named in LAYOUTS:
+		style[LAYOUT_KEY] = named
+	return style
+
+
+# The stored `style` with `layout` as its layout. A style that brings no look has none to carry.
+static func with_layout(style: Dictionary, new_layout: String) -> Dictionary:
+	var normal: Dictionary = normalize(style)
+	if not is_a_look(normal) or not new_layout in LAYOUTS:
+		normal.erase(LAYOUT_KEY)
+		return normal
+	normal[LAYOUT_KEY] = new_layout
+	return normal
+
+
+# How the stored `style` lays out the shop and the end screen: a whole page without a look, what it names with
+# one, and the framed panel where it was stored before layouts.
+static func layout_of(style: Variant) -> String:
+	var normal: Dictionary = normalize(style)
+	if not is_a_look(normal):
+		return LAYOUT_PAGE
+	return str(normal.get(LAYOUT_KEY, LAYOUT_BEFORE_LAYOUTS))
+
+
+# The layout `preset` starts with; "" for a custom style, which starts with whatever was showing.
+static func preset_layout(preset: String) -> String:
+	return str(PRESET_LAYOUTS.get(preset, ""))
+
+
+# Whether a screen that has both layouts is a whole page in this style.
+func fills_the_page() -> bool:
+	return is_apps_own or layout == LAYOUT_PAGE
 
 
 # ── The author's own files ───────────────────────────────────────────────────
@@ -1003,6 +1086,7 @@ static func resolve(
 	style.sounds = parts[PART_SOUNDS]
 	style.transition = parts[PART_TRANSITION]
 	style.buttons = parts[PART_BUTTONS]
+	style.layout = layout_of(chosen)
 	var colours: Dictionary = palette_colours(style.palette)
 	if style.palette == PALETTE_OWN:
 		colours = own_palette_colours(parts.get(COLOURS_KEY, {}))

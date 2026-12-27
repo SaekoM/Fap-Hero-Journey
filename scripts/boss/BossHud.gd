@@ -20,6 +20,7 @@ const DEFAULT_Y: float = 0.02
 const HEIGHT: int = 80  # name + bar + stance line + phase line
 const WIDTH_FRACTION: float = 0.44
 const BAR_HEIGHT: int = 14
+const NAME_FONT_SIZE: int = 16
 
 # Width of the gap cut between two stages of the bar. Wide enough to read as a break rather than a
 # scratch on the fill, narrow enough that a boss with several phases does not lose most of its bar to
@@ -32,6 +33,8 @@ const BAR_BACKING: Color = Color(0.10, 0.0, 0.02, 1.0)
 
 # How long a phase banner stays legible before it fades itself out.
 const PHASE_BANNER_HOLD_SECS: float = 1.6
+const PHASE_FONT_SIZE: int = 12
+const VERDICT_FONT_SIZE: int = 26  # VICTORY and DEFEATED end the fight, so they are not sized like a phase name
 # The longer hold for the banners that matter most: a replayed attempt, and VICTORY / DEFEATED.
 const KEY_BANNER_HOLD_SECS: float = 3.0
 
@@ -126,7 +129,8 @@ func setup(
 	title.text = boss_name
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.style_label(title, tint, 15, true)
+	UITheme.style_label(title, tint, NAME_FONT_SIZE, true)
+	HudStyle.make_heading(title, tint, journey_look)
 	title.add_theme_color_override("font_outline_color", UITheme.BG)
 	title.add_theme_constant_override("outline_size", 5)
 	add_child(title)
@@ -193,7 +197,8 @@ func setup(
 	_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_phase_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_label.modulate.a = 0.0
-	UITheme.style_label(_phase_label, UITheme.WHITE_SOFT, 12, true)
+	UITheme.style_label(_phase_label, UITheme.WHITE_SOFT, PHASE_FONT_SIZE, true)
+	HudStyle.make_heading(_phase_label, UITheme.WHITE_SOFT, journey_look)
 	_phase_label.add_theme_color_override("font_outline_color", UITheme.BG)
 	_phase_label.add_theme_constant_override("outline_size", 5)
 	add_child(_phase_label)
@@ -424,8 +429,18 @@ func _stance_color() -> Color:
 ## A caller with more at stake than a phase change (an attempt starting over, the fight's verdict) passes
 ## a longer hold, since that is the line the player most needs to have read.
 func show_phase(label: String, hold_secs: float = PHASE_BANNER_HOLD_SECS) -> void:
+	_show_line_under_bar(label, hold_secs, PHASE_FONT_SIZE)
+
+
+## The fight's own ending, in the phase line's place but large enough that it cannot be missed.
+func show_verdict(label: String, hold_secs: float = KEY_BANNER_HOLD_SECS) -> void:
+	_show_line_under_bar(label, hold_secs, VERDICT_FONT_SIZE)
+
+
+func _show_line_under_bar(label: String, hold_secs: float, font_size: int) -> void:
 	if label == "" or not is_instance_valid(_phase_label):
 		return
+	_phase_label.add_theme_font_size_override("font_size", font_size)
 	_phase_label.text = label
 	kill_phase_tween()
 	_phase_tween = create_tween()

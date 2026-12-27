@@ -168,8 +168,8 @@ func test_story_text_in_the_previews_takes_the_typeface_when_the_author_chose_th
 func test_the_end_screen_preview_shows_the_typeface_on_its_score() -> void:
 	var preview: Control = _preview(EndScreenSample, WITH_A_TYPEFACE)
 	assert_bool(_is_in_the_typeface(preview, "JOURNEY COMPLETE")).is_true()
-	assert_bool(_is_in_the_typeface(preview, "4,250")).is_true()
-	assert_bool(_is_in_the_typeface(preview, "★ NEW HIGH SCORE")).is_true()
+	assert_bool(_is_in_the_typeface(preview, "4250 PTS")).is_true()
+	assert_bool(_is_in_the_typeface(preview, "★  NEW HIGH SCORE  ★")).is_true()
 
 
 func test_a_preview_with_no_typeface_stays_in_the_apps_font() -> void:

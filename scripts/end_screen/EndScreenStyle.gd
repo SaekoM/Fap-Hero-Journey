@@ -3,20 +3,80 @@ extends RefCounted
 
 # How the end screen takes the journey's style (JourneyStyle). MINIGAMES_DESIGN.md → "Journey style", step 7.
 #
-# Under a style its ground is the style's deep surface, its panel takes the style's surface and frame, its words
-# the style's text and accent, its route the styled map (MapStyle), and its confetti the style's colours and the
-# shape of its particles. In the app's own look each rule gives back `plain`, what the end screen has always had,
-# so that look is exactly as it was. The words take their colours from JourneyStyle as the screen builds them.
+# Under a style its words are the style's text and accent, its route the styled map (MapStyle), and its confetti
+# the style's colours and the shape of its particles. The words take their colours from JourneyStyle as the
+# screen builds them.
+#
+# The end screen has two layouts (JourneyStyle.fills_the_page). A whole page has no box round it: the score is
+# the one large thing, the totals are tiles, and the rounds and the route each sit in a panel; the app's own
+# look is always one. Under a style the page is the style's surface, and the panel of rounds carries its frame.
+# A framed panel holds everything inside the style's frame, on a ground of the style's deep surface.
 
 const DIVIDER_ALPHA: float = 0.6
 const ROUTE_EDGE_ALPHA: float = 0.8
 # Confetti falls in four colours, a quarter of it in each.
 const CONFETTI_OFFSETS: Array[float] = [0.0, 0.25, 0.5, 0.75]
+const PAGE_PAD_X: int = 64
+const PAGE_PAD_Y: int = 44
+const TILE_PAD_X: int = 16
+const TILE_PAD_Y: int = 10
+const LIST_PAD: int = 14
+# Enough to clear the lines a frame draws inside its panel's edge.
+const FRAMED_LIST_PAD: int = 18
 
 
-# The screen behind the panel.
+# Whether the end screen is a whole page or a framed panel.
+static func fills_the_page(look: JourneyStyle) -> bool:
+	return look.fills_the_page()
+
+
+# The page itself: nothing drawn, only its margins.
+static func page_box() -> StyleBoxEmpty:
+	var box: StyleBoxEmpty = StyleBoxEmpty.new()
+	box.content_margin_left = PAGE_PAD_X
+	box.content_margin_right = PAGE_PAD_X
+	box.content_margin_top = PAGE_PAD_Y
+	box.content_margin_bottom = PAGE_PAD_Y
+	return box
+
+
+# One of the run's totals (rounds, actions, time) on the page: a small card of the style, with its frame's
+# corners.
+static func tile_box(look: JourneyStyle) -> StyleBoxFlat:
+	var box: StyleBoxFlat = UITheme.panel_box()
+	if not look.is_apps_own:
+		box = StylePanel.button_box(look.edge, Color(look.surface_card, 1.0), look)
+		box.set_border_width_all(1)
+	box.content_margin_left = TILE_PAD_X
+	box.content_margin_right = TILE_PAD_X
+	box.content_margin_top = TILE_PAD_Y
+	box.content_margin_bottom = TILE_PAD_Y
+	return box
+
+
+# The panel the page's list of rounds sits in: a plain one, or a card of the style in its frame, with room for
+# what the frame draws inside its edge (StylePanel.dress it).
+static func list_box(look: JourneyStyle) -> StyleBoxFlat:
+	var box: StyleBoxFlat = UITheme.panel_box()
+	box.set_content_margin_all(LIST_PAD)
+	if not look.is_apps_own:
+		box = StylePanel.stylebox(look)
+		box.bg_color = Color(look.surface_card, 1.0)
+		box.set_content_margin_all(FRAMED_LIST_PAD)
+	return box
+
+
+# The pane the page's route is drawn in.
+static func page_route_box(look: JourneyStyle) -> StyleBoxFlat:
+	return UITheme.panel_box() if look.is_apps_own else route_pane_box(look)
+
+
+# The screen behind everything. A framed panel stands on the style's deep surface; a page is the style's surface
+# itself, so its words are as readable there as on a panel.
 static func ground(look: JourneyStyle) -> Color:
-	return UITheme.BG if look.is_apps_own else Color(look.surface_deep, 1.0)
+	if look.is_apps_own:
+		return UITheme.BG
+	return Color(look.surface if look.fills_the_page() else look.surface_deep, 1.0)
 
 
 # The panel, with the room `plain` (the app's own box for it) has.

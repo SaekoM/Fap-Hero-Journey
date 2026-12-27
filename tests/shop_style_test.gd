@@ -308,16 +308,26 @@ func test_the_close_button_is_the_styles_at_the_size_it_always_had() -> void:
 	assert_bool(under_pointer.content_margin_top >= 0.0).is_true()
 
 
-func test_the_apps_own_close_button_is_untouched() -> void:
-	var styled: Button = auto_free(Button.new())
-	var plain: Button = auto_free(Button.new())
-	InventoryStyle.style_close_button(styled, JourneyStyle.app_style())
-	UITheme.style_close_button(plain)
-	var styled_box: StyleBoxFlat = styled.get_theme_stylebox("normal") as StyleBoxFlat
-	var plain_box: StyleBoxFlat = plain.get_theme_stylebox("normal") as StyleBoxFlat
-	assert_bool(styled_box.border_color.is_equal_approx(plain_box.border_color)).is_true()
-	assert_bool(styled_box.bg_color.is_equal_approx(plain_box.bg_color)).is_true()
-	assert_float(styled_box.content_margin_top).is_equal(plain_box.content_margin_top)
+# In the app's own look the drawer's close button is the kit's quiet one, at the size it has always had.
+func test_the_apps_own_close_button_is_the_kits_quiet_one() -> void:
+	var closes: Button = auto_free(Button.new())
+	var quiet: Button = auto_free(Button.new())
+	InventoryStyle.style_close_button(closes, JourneyStyle.app_style())
+	UITheme.style_button_quiet(
+		quiet,
+		InventoryStyle.CLOSE_PAD.x,
+		InventoryStyle.CLOSE_PAD.y,
+		InventoryStyle.CLOSE_FONT_SIZE
+	)
+	(
+		assert_bool(
+			closes.get_theme_color("font_color").is_equal_approx(
+				quiet.get_theme_color("font_color")
+			)
+		)
+		. is_true()
+	)
+	assert_int(closes.get_theme_font_size("font_size")).is_equal(InventoryStyle.CLOSE_FONT_SIZE)
 
 
 # ── The checkpoint ───────────────────────────────────────────────────────────
@@ -355,11 +365,38 @@ func test_the_sample_knows_a_style_from_none_and_builds_for_each() -> void:
 		assert_bool(sample._content is PanelContainer).is_true()
 
 
-# The picture shows the three things a buy button can say.
-func test_the_sample_shows_buy_owned_and_insufficient() -> void:
+# The picture shows the three things a buy button can say: the price, how much is missing, and owned.
+func test_the_sample_shows_buy_short_and_owned() -> void:
 	var said: Array = []
 	var sample: ShopSample = _sample(GIRLY)
 	for item: Dictionary in ShopSample.ITEMS:
 		var button: Button = auto_free(sample._make_buy_button(item))
 		said.append(button.text)
-	assert_array(said).contains_exactly(["> BUY", "✕ INSUFFICIENT", "✓ OWNED"])
+	assert_array(said).contains_exactly(["BUY  ·  ♦ 40", "♦ 150  ·  30 SHORT", "✓ OWNED"])
+
+
+# ── The two layouts ──────────────────────────────────────────────────────────
+
+
+func test_a_style_says_whether_the_shop_is_a_page() -> void:
+	var framed: JourneyStyle = JourneyStyle.resolve(GOTHIC, {}, UITheme.COLOUR_MODE_OFF)
+	assert_bool(ShopStyle.fills_the_page(framed)).is_false()
+	var page: JourneyStyle = JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_GOTHIC, "layout": JourneyStyle.LAYOUT_PAGE},
+		{},
+		UITheme.COLOUR_MODE_OFF
+	)
+	assert_bool(ShopStyle.fills_the_page(page)).is_true()
+	assert_bool(ShopStyle.fills_the_page(JourneyStyle.app_style())).is_true()
+
+
+func test_a_styled_pages_strips_are_the_styles_surface() -> void:
+	var page: JourneyStyle = JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_GIRLY, "layout": JourneyStyle.LAYOUT_PAGE},
+		{},
+		UITheme.COLOUR_MODE_OFF
+	)
+	for strip: StyleBoxFlat in [ShopStyle.header_box(page), ShopStyle.footer_box(page)]:
+		assert_bool(strip.bg_color.is_equal_approx(Color(page.surface, 1.0))).is_true()
+	assert_int(ShopStyle.header_box(page).border_width_bottom).is_equal(1)
+	assert_int(ShopStyle.footer_box(page).border_width_top).is_equal(1)

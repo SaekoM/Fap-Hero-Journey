@@ -30,14 +30,15 @@ func test_only_a_styled_bar_floats() -> void:
 	)
 
 
-# The app's own bar is the docked one it has always been: a line across its top and no other edge.
-func test_the_apps_own_bar_is_docked_with_a_line_across_its_top() -> void:
+# The app's own bar is docked and has no edge at all: it fades up into the picture, which a style's bar never does.
+func test_the_apps_own_bar_is_docked_and_fades_into_the_picture() -> void:
 	var apps_own: JourneyStyle = _style_of({})
 	var box: StyleBoxFlat = StoryboardStyle.bar_box(apps_own)
 	assert_bool(box.bg_color.is_equal_approx(UITheme.BAR_BG)).is_true()
-	assert_bool(box.border_color.is_equal_approx(UITheme.CYAN)).is_true()
-	assert_int(box.border_width_top).is_equal(StoryboardStyle.APPS_BAR_TOP_LINE)
+	assert_int(box.border_width_top).is_equal(0)
 	assert_int(box.border_width_left).is_equal(0)
+	assert_int(StoryboardStyle.bar_fade_height(apps_own)).is_greater(0)
+	assert_int(StoryboardStyle.bar_fade_height(_style_of(GOTHIC))).is_equal(0)
 	assert_bool(StoryboardStyle.speaker_colour(apps_own).is_equal_approx(UITheme.CYAN)).is_true()
 
 
@@ -79,7 +80,8 @@ func test_a_corner_button_is_a_small_panel_that_can_be_read() -> void:
 # ── The screen ───────────────────────────────────────────────────────────────
 
 
-# A journey with no style has the storyboard it always had: docked edge to edge, cyan line and speaker.
+# A journey with no style has the app's own storyboard: docked edge to edge with no line along its top (it
+# fades into the picture instead), and a cyan speaker.
 func test_without_a_style_the_bar_is_docked_as_it_always_was() -> void:
 	var screen: StoryboardScreen = _storyboard({})
 	assert_float(screen._vn_bar.offset_left).is_equal(0.0)
@@ -87,7 +89,7 @@ func test_without_a_style_the_bar_is_docked_as_it_always_was() -> void:
 	assert_float(screen._vn_bar.offset_top).is_equal(-float(StoryboardScreen.VN_BAR_HEIGHT))
 	var box: StyleBoxFlat = screen._vn_bar.get_theme_stylebox("panel") as StyleBoxFlat
 	assert_bool(box.bg_color.is_equal_approx(UITheme.BAR_BG)).is_true()
-	assert_bool(box.border_color.is_equal_approx(UITheme.CYAN)).is_true()
+	assert_int(box.border_width_top).is_equal(0)
 	(
 		assert_bool(screen._speaker.get_theme_color("font_color").is_equal_approx(UITheme.CYAN))
 		. is_true()

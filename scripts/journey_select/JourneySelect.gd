@@ -7,8 +7,13 @@ extends Control
 # funscript files found in user://journeys/<folder>/<round-name>/.
 # ---------------------------------------------------------------------------
 
-const TOP_BAR_HEIGHT: int = 64
-const GRID_TOP_MARGIN: int = 16
+const TOP_BAR_HEIGHT: int = UITheme.HEADER_HEIGHT
+# The row under the header: difficulty and tag filters on the left, the sort on the right.
+const FILTER_BAR_HEIGHT: int = 52
+const FILTER_BAR_GAP: int = 6
+const GRID_TOP_MARGIN: int = 8
+const GRID_TOP: int = TOP_BAR_HEIGHT + FILTER_BAR_HEIGHT + GRID_TOP_MARGIN
+const FILTER_ALL_DIFFICULTIES: String = "ALL"
 const GRID_PADDING: int = 40
 const GRID_SEPARATION: int = 24
 const CARD_MIN_WIDTH: int = 280
@@ -19,9 +24,30 @@ const HOVER_MARGIN: int = 12
 const EMPTY_LIBRARY_TEXT_GAP: int = 32
 # _run_install's "this install replaces nothing": the journey is new to the catalogue.
 const NOT_A_REPLACE: int = -1
-const MODAL_MIN_WIDTH: int = 980
-const MODAL_MIN_HEIGHT: int = 600
-const MODAL_COVER_W: int = 280
+const CoverBackdrop: GDScript = preload("res://scripts/main/CoverBackdrop.gd")
+# The journey's page fills the window: its cover in a card on the left, its words and rounds on the right.
+const PAGE_SIDE_MARGIN: int = 64
+const PAGE_TOP_MARGIN: int = 12
+const PAGE_BOTTOM_MARGIN: int = 36
+const PAGE_ROW_GAP: int = 8
+const PAGE_COLUMN_GAP: int = 56
+const PAGE_TITLE_SIZE: int = 44
+const PAGE_BACKDROP_SHADE: float = 0.45  # how much of the app's black is laid over the blurred cover
+const PAGE_FADE_IN_SECS: float = 0.16
+const PAGE_FADE_OUT_SECS: float = 0.12
+const COVER_CARD_WIDTH_PART: float = 0.34  # of the window
+const COVER_CARD_HEIGHT_PART: float = 0.72
+const COVER_CARD_BORDER: int = 2
+const COVER_CARD_GLOW: int = 18
+const PAGE_TAB_ROUNDS: int = 0
+const PAGE_TAB_SCORES: int = 1
+const PAGE_TAB_NAMES: Array[String] = ["ROUNDS", "HIGH SCORES"]
+const PAGE_TAB_IN_USE_MARK: String = "◆ "
+const PAGE_STATS_GAP: int = 28
+# A journey with no cover shows the app's mark, faint, in a square card, so the page keeps its two columns.
+const NO_COVER_MARK_PATH: String = "res://assets/brand/gem_mark.png"
+const NO_COVER_MARK_ALPHA: float = 0.35
+const NO_COVER_CARD_PART: float = 0.7  # of the room a cover's card may take
 # A part with no cover of its own shows the first part's, muted, so it reads as borrowed.
 const BORROWED_COVER_TINT: Color = Color(0.55, 0.55, 0.62, 1.0)
 const BORDER_WIDTH: int = 3
@@ -114,6 +140,9 @@ var _lock_password: String = ""
 # Folders already reported as having damaged locked data (_tell_of_broken_seals). Static, so it is once
 # per run of the app and not once per visit to this screen.
 static var _broken_seals_told: Array = []
+# Set by the main menu's CONTINUE / PLAY AGAIN button: the folder of the journey whose page opens as
+# soon as the catalogue does. Used once, then cleared.
+static var journey_to_open: String = ""
 # The files of a multi-file import that are still to come, in the order they will be imported.
 var _import_queue: Array[String] = []
 # The catalogue's series (JourneySeries): one card each. Rebuilt with every _sort_and_populate.
@@ -143,8 +172,15 @@ var _scoreboard_panel: PanelContainer = null
 var _page_look: JourneyStyle = JourneyStyle.app_style()
 var _page_dividers: Array[HSeparator] = []
 var _scoreboard_content: VBoxContainer = null
-const SCOREBOARD_PANEL_W: int = 300
-const SCOREBOARD_PANEL_GAP: int = 16
+const SCOREBOARD_PAD_X: int = 18
+const SCOREBOARD_PAD_Y: int = 16
+var _page_backdrop: TextureRect = null
+var _page_glow: TextureRect = null
+var _page_back_btn: Button = null
+var _cover_card: PanelContainer = null
+var _page_tabs: Array[Button] = []
+var _page_tab_shown: int = PAGE_TAB_ROUNDS
+var _cover_is_placeholder: bool = false
 
 var _journeys: Array = []
 var _sort_field: String = "name"
@@ -174,7 +210,9 @@ var _tag_filter_idx: int = 0  # 0 = all, 1+ = TagRegistry.all()[idx-1]
 
 # Dynamically-created filter widgets (added to _top_bar in _apply_layout)
 var _search_field: LineEdit = null
-var _diff_filter: OptionButton = null
+# The difficulty filter: ALL, then one button per difficulty, in _diff_filter_idx order.
+var _diff_buttons: Array[Button] = []
+var _filter_bar: HBoxContainer = null
 var _tag_filter: OptionButton = null
 var _count_label: Label = null
 
@@ -187,8 +225,7 @@ func _ready() -> void:
 	_scan_journeys()
 	_sort_and_populate()
 	_modal.visible = false
-	# Keep the floating scoreboard glued to the modal's right edge across resizes.
-	get_viewport().size_changed.connect(_position_scoreboard_panel)
+	_open_the_asked_journey.call_deferred()
 
 
 # ---------------------------------------------------------------------------
@@ -207,9 +244,9 @@ func _apply_layout() -> void:
 	_bg.offset_right = 0
 	_bg.offset_bottom = 0
 
-	var animated_bg: Control = $AnimatedBackground
-	animated_bg.anchor_right = 1.0
-	animated_bg.anchor_bottom = 1.0
+	var glow: TextureRect = UITheme.make_backdrop_glow()
+	add_child(glow)
+	move_child(glow, _bg.get_index() + 1)
 
 	_top_bar.anchor_right = 1.0
 	_top_bar.anchor_bottom = 0.0
@@ -221,11 +258,7 @@ func _apply_layout() -> void:
 	# Header background strip — a dark, slightly translucent panel with an accent
 	# underline that grounds the bar and separates it from the grid below.
 	var bar_bg: Panel = Panel.new()
-	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
-	bar_style.bg_color = UITheme.BAR_BG
-	bar_style.border_width_bottom = 2
-	bar_style.border_color = UITheme.PURPLE_MID
-	bar_bg.add_theme_stylebox_override("panel", bar_style)
+	bar_bg.add_theme_stylebox_override("panel", UITheme.header_box())
 	bar_bg.anchor_right = 1.0
 	bar_bg.anchor_bottom = 0.0
 	bar_bg.offset_bottom = TOP_BAR_HEIGHT
@@ -250,27 +283,11 @@ func _apply_layout() -> void:
 	_top_bar.add_child(_search_field)
 	_top_bar.move_child(_search_field, 3)
 
-	# Difficulty filter dropdown
-	_diff_filter = OptionButton.new()
-	_diff_filter.custom_minimum_size = Vector2(172, 0)
-	_diff_filter.add_item("ALL DIFFICULTIES")
-	for d: String in JourneyData.DIFFICULTIES:
-		_diff_filter.add_item(d.to_upper())
-	_top_bar.add_child(_diff_filter)
-	_top_bar.move_child(_diff_filter, 4)
-
-	# Tag filter dropdown
-	_tag_filter = OptionButton.new()
-	_tag_filter.custom_minimum_size = Vector2(150, 0)
-	_tag_filter.add_item("ALL TAGS")
-	for tag_def: Dictionary in TagRegistry.all():
-		_tag_filter.add_item((tag_def["label"] as String).to_upper())
-	_top_bar.add_child(_tag_filter)
-	_top_bar.move_child(_tag_filter, 5)
+	_build_filter_bar()
 
 	_scroll.anchor_right = 1.0
 	_scroll.anchor_bottom = 1.0
-	_scroll.offset_top = TOP_BAR_HEIGHT + GRID_TOP_MARGIN
+	_scroll.offset_top = GRID_TOP
 	_scroll.offset_left = GRID_PADDING
 	_scroll.offset_right = -GRID_PADDING
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -293,7 +310,7 @@ func _apply_layout() -> void:
 
 	_empty_lbl.anchor_right = 1.0
 	_empty_lbl.anchor_bottom = 1.0
-	_empty_lbl.offset_top = TOP_BAR_HEIGHT + GRID_TOP_MARGIN
+	_empty_lbl.offset_top = GRID_TOP
 
 	_scroll.resized.connect(_update_grid_columns)
 	get_viewport().size_changed.connect(_update_grid_columns)
@@ -305,24 +322,13 @@ func _apply_layout() -> void:
 	_backdrop.anchor_right = 1.0
 	_backdrop.anchor_bottom = 1.0
 
-	_modal_panel.anchor_left = 0.5
-	_modal_panel.anchor_right = 0.5
-	_modal_panel.anchor_top = 0.5
-	_modal_panel.anchor_bottom = 0.5
-	_modal_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_modal_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_apply_modal_size()
-	get_viewport().size_changed.connect(_apply_modal_size)  # keep filling the window as it resizes
-	# Keep the floating scoreboard glued to the modal panel's actual rect. The
-	# panel re-lays-out (and re-centres) for a frame or two after the modal opens
-	# with fresh content, so positioning it once off a single-frame size read was
-	# racy — it would intermittently latch a stale/huge size and stretch off
-	# screen until reopened. Tracking item_rect_changed self-corrects every pass.
-	_modal_panel.item_rect_changed.connect(_position_scoreboard_panel)
+	_build_page_backdrop()
+	_modal_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_page_frame()
+	get_viewport().size_changed.connect(_fit_cover_card)  # the cover keeps its share of the window
 
-	_modal_layout.add_theme_constant_override("separation", 20)
+	_modal_layout.add_theme_constant_override("separation", PAGE_COLUMN_GAP)
 
-	_cover_img.size_flags_vertical = Control.SIZE_EXPAND_FILL  # width is set proportionally in _apply_modal_size
 	_part_tabs = SeriesTabs.new()
 	_part_tabs.visible = false
 	_part_tabs.selected_changed.connect(_on_series_part_picked)
@@ -347,6 +353,194 @@ func _apply_layout() -> void:
 	_round_scroll.remove_child(_round_list)
 	round_list_mc.add_child(_round_list)
 	_round_scroll.add_child(round_list_mc)
+	_order_page_details()
+
+
+# The row under the header: a button per difficulty and the tag list on the left, the sort (moved here
+# from the header) on the right.
+func _build_filter_bar() -> void:
+	_filter_bar = HBoxContainer.new()
+	_filter_bar.anchor_right = 1.0
+	_filter_bar.offset_left = GRID_PADDING + HOVER_MARGIN
+	_filter_bar.offset_right = -(GRID_PADDING + HOVER_MARGIN)
+	_filter_bar.offset_top = TOP_BAR_HEIGHT
+	_filter_bar.offset_bottom = TOP_BAR_HEIGHT + FILTER_BAR_HEIGHT
+	_filter_bar.add_theme_constant_override("separation", FILTER_BAR_GAP)
+	add_child(_filter_bar)
+	move_child(_filter_bar, _top_bar.get_index() + 1)
+
+	var difficulty_names: Array = [FILTER_ALL_DIFFICULTIES]
+	difficulty_names.append_array(JourneyData.DIFFICULTIES)
+	for index: int in difficulty_names.size():
+		var button: Button = Button.new()
+		button.text = str(difficulty_names[index])
+		button.pressed.connect(_on_difficulty_picked.bind(index))
+		_filter_bar.add_child(button)
+		_diff_buttons.append(button)
+
+	_tag_filter = OptionButton.new()
+	_tag_filter.custom_minimum_size = Vector2(150, 0)
+	_tag_filter.add_item("ALL TAGS")
+	for tag_def: Dictionary in TagRegistry.all():
+		_tag_filter.add_item((tag_def["label"] as String).to_upper())
+	_filter_bar.add_child(_tag_filter)
+
+	var gap: Control = Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_filter_bar.add_child(gap)
+	var sort_row: Control = _sort_lbl.get_parent()
+	sort_row.get_parent().remove_child(sort_row)
+	_filter_bar.add_child(sort_row)
+	_centre_in_their_row(_filter_bar)
+
+
+# Keeps a bar's controls at their own height, centred, instead of stretched to the bar's.
+func _centre_in_their_row(bar: Control) -> void:
+	for child: Node in bar.get_children():
+		if child is Control:
+			(child as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
+func _on_difficulty_picked(index: int) -> void:
+	_diff_filter_idx = index
+	_show_difficulty_in_use()
+	_sort_and_populate()
+
+
+func _show_difficulty_in_use() -> void:
+	for index: int in _diff_buttons.size():
+		UITheme.style_button_choice(_diff_buttons[index], index == _diff_filter_idx)
+
+
+# What is behind the journey's page: the cover blurred, or the app's glow for a journey without one. Under a
+# journey's own style the page's panel covers both. Unlike the main menu's, this backdrop keeps still: the
+# page is for reading.
+func _build_page_backdrop() -> void:
+	_page_glow = UITheme.make_backdrop_glow()
+	_page_backdrop = CoverBackdrop.make_picture()
+	var shade: ColorRect = ColorRect.new()
+	shade.color = Color(UITheme.BG, PAGE_BACKDROP_SHADE)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page_backdrop.add_child(shade)
+	for picture: TextureRect in [_page_glow, _page_backdrop]:
+		_modal.add_child(picture)
+		_modal.move_child(picture, _backdrop.get_index() + 1)
+
+
+# The page's own column: BACK on a row of its own, and under it the cover in a card of its own with the
+# details to its right.
+func _build_page_frame() -> void:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", PAGE_ROW_GAP)
+	_modal_panel.remove_child(_modal_layout)
+	_modal_panel.add_child(column)
+
+	_page_back_btn = Button.new()
+	_page_back_btn.text = "< BACK"
+	_page_back_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_page_back_btn.pressed.connect(_close_modal)
+	column.add_child(_page_back_btn)
+	_modal_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(_modal_layout)
+
+	_cover_card = PanelContainer.new()
+	_cover_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_cover_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_modal_layout.remove_child(_cover_img)
+	_cover_card.add_child(_cover_img)
+	_modal_layout.add_child(_cover_card)
+	_modal_layout.move_child(_cover_card, 0)
+
+
+# The order the page reads in: how hard, the name, who made it, what it is, how long, the buttons, and then
+# the rounds or the high scores under their two tabs.
+func _order_page_details() -> void:
+	_modal_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details_col.move_child(_modal_diff, 0)
+	var stats_row: Control = _stat_length.get_parent()
+	_details_col.move_child(stats_row, _modal_desc.get_index() + 1)
+	var action_row: Control = _play_btn.get_parent()
+	_details_col.move_child(action_row, stats_row.get_index() + 1)
+	# The totals sit together at the left, and each button is as wide as its words.
+	stats_row.add_theme_constant_override("separation", PAGE_STATS_GAP)
+	for packed: Control in [
+		_stat_rounds, _stat_actions, _stat_length, _play_btn, _edit_btn, _delete_btn
+	]:
+		packed.size_flags_horizontal = Control.SIZE_FILL
+	# The two tabs name what is under them, and the buttons no longer end the page.
+	for unused: Control in [
+		_rounds_hdr, _details_col.get_node("StatsDivider"), _details_col.get_node("ActionDivider")
+	]:
+		unused.visible = false
+	_build_page_tabs()
+
+
+# ROUNDS and HIGH SCORES share the lower part of the page; these two buttons pick which is shown.
+func _build_page_tabs() -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", FILTER_BAR_GAP)
+	for index: int in PAGE_TAB_NAMES.size():
+		var tab: Button = Button.new()
+		tab.text = PAGE_TAB_NAMES[index]
+		tab.pressed.connect(_show_page_tab.bind(index))
+		row.add_child(tab)
+		_page_tabs.append(tab)
+	_details_col.add_child(row)
+	_details_col.move_child(row, _round_scroll.get_index())
+
+
+func _show_page_tab(index: int) -> void:
+	_page_tab_shown = index
+	_round_scroll.visible = index == PAGE_TAB_ROUNDS
+	if _scoreboard_panel != null:
+		_scoreboard_panel.visible = index == PAGE_TAB_SCORES
+	_dress_page_tabs()
+
+
+# The tab in use is filled in the app's own look. Under a style it takes the style's accent and a mark, so
+# it is not told apart by colour alone.
+func _dress_page_tabs() -> void:
+	for index: int in _page_tabs.size():
+		var is_shown: bool = index == _page_tab_shown
+		var tab: Button = _page_tabs[index]
+		tab.remove_theme_font_override("font")
+		tab.text = PAGE_TAB_NAMES[index]
+		if _page_look.is_apps_own:
+			UITheme.style_button_choice(tab, is_shown)
+			continue
+		if is_shown:
+			tab.text = PAGE_TAB_IN_USE_MARK + tr(PAGE_TAB_NAMES[index])
+		StylePanel.style_button(
+			tab, _page_look.accent if is_shown else _page_look.second, _page_look
+		)
+
+
+# Sizes the cover's card to the cover's own shape, inside its share of the window. The mark that stands in
+# for a missing cover gets a smaller, square card.
+func _fit_cover_card() -> void:
+	var cover: Texture2D = _cover_img.texture
+	_cover_card.visible = cover != null
+	if cover == null:
+		return
+	var window: Vector2 = get_viewport_rect().size
+	var room: Vector2 = Vector2(window.x * COVER_CARD_WIDTH_PART, window.y * COVER_CARD_HEIGHT_PART)
+	if _cover_is_placeholder:
+		var side: float = floorf(minf(room.x, room.y) * NO_COVER_CARD_PART)
+		_cover_img.custom_minimum_size = Vector2(side, side)
+		return
+	var cover_size: Vector2 = cover.get_size()
+	var fit: float = minf(room.x / cover_size.x, room.y / cover_size.y)
+	_cover_img.custom_minimum_size = (cover_size * fit).floor()
+
+
+# The blurred cover is the backdrop of the app's own look, and the app's glow stands in for a journey with
+# no cover. HIGH CONTRAST keeps the page on plain black.
+func _show_page_backdrop() -> void:
+	var is_plain: bool = UITheme.colour_mode == UITheme.COLOUR_MODE_HIGH_CONTRAST
+	var has_picture: bool = _page_backdrop.texture != null
+	_page_backdrop.visible = has_picture and not is_plain
+	_page_glow.visible = not has_picture and not is_plain
 
 
 func _update_grid_columns() -> void:
@@ -369,7 +563,8 @@ func _apply_theme() -> void:
 
 	# TopBar background via a Panel behind the HBoxContainer would need an extra
 	# node; instead we apply a dark strip by styling the scroll container top offset.
-	_style_label(_title_lbl, UITheme.PURPLE_BRIGHT, 18, true)
+	UITheme.style_heading(_title_lbl, 20)
+	_title_lbl.uppercase = true
 	# Title no longer expands — the search field takes the flexible slot instead.
 	_title_lbl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -380,10 +575,9 @@ func _apply_theme() -> void:
 	_empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	_style_button(_back_btn, UITheme.MAGENTA)
-	_style_button(_sort_name, UITheme.PURPLE_BRIGHT)
-	_style_button(_sort_duration, UITheme.PURPLE_MID)
-	_style_button(_sort_actions, UITheme.PURPLE_MID)
+	UITheme.style_button_quiet(_back_btn)
+	_set_active_sort()
+	_show_difficulty_in_use()
 	_style_button(_play_btn, UITheme.PURPLE_BRIGHT)
 	_style_button(_edit_btn, UITheme.PURPLE_MID)
 	_edit_btn_base_text = _edit_btn.text
@@ -391,7 +585,6 @@ func _apply_theme() -> void:
 	_explain_actions()
 
 	UITheme.style_line_edit(_search_field)
-	UITheme.style_option_button(_diff_filter)
 	UITheme.style_option_button(_tag_filter)
 	_style_label(_count_label, UITheme.PURPLE_TEXT, 12, true)
 
@@ -402,16 +595,12 @@ func _apply_theme() -> void:
 	stats_row.get_parent().add_child(_stat_finish)
 	stats_row.get_parent().move_child(_stat_finish, stats_row.get_index() + 1)
 
-	for sep_path in [
-		"DetailModal/ModalPanel/ModalLayout/DetailsColumn/StatsDivider",
-		"DetailModal/ModalPanel/ModalLayout/DetailsColumn/RoundsDivider",
-		"DetailModal/ModalPanel/ModalLayout/DetailsColumn/ActionDivider",
-	]:
-		var sep: HSeparator = get_node_or_null(sep_path)
-		if sep:
-			_page_dividers.append(sep)
+	for rule_name: String in ["StatsDivider", "RoundsDivider", "ActionDivider"]:
+		var rule: HSeparator = _details_col.get_node_or_null(rule_name)
+		if rule:
+			_page_dividers.append(rule)
 
-	_backdrop.color = Color(0.0, 0.0, 0.0, 0.85)
+	_backdrop.color = UITheme.BG  # the page covers the list whole
 	# Connected once; what it draws follows the look of whichever journey the page shows.
 	_modal_panel.draw.connect(_draw_over_page_panel.bind(_modal_panel))
 	_dress_page()
@@ -450,16 +639,18 @@ func _dress_page() -> void:
 	_modal_panel.queue_redraw()
 	_dress_scoreboard_panel()
 
-	_letter_page_label(
-		_modal_title, UITheme.PURPLE_BRIGHT, look.accent_words(UITheme.PURPLE_BRIGHT), 22
-	)
+	# The name is shown as its author wrote it, large, in the app's heading typeface or the style's.
+	_style_label(_modal_title, UITheme.WHITE_SOFT, PAGE_TITLE_SIZE, false)
+	StylePanel.reletter(_modal_title, look.accent_words(UITheme.PURPLE_BRIGHT), look)
 	JourneyDetailStyle.give_heading_font(_modal_title, look)
-	_style_label(_modal_author, UITheme.PURPLE_TEXT, 13, false)
+	if look.is_apps_own:
+		_modal_title.add_theme_font_override("font", UITheme.heading_font())
+	_style_label(_modal_author, UITheme.PURPLE_TEXT, 14, false)
 	StylePanel.reletter(_modal_author, look.text_dim, look)
-	_style_label(_modal_desc, UITheme.WHITE_SOFT, 12, false)
+	_style_label(_modal_desc, UITheme.WHITE_SOFT, 15, false)
 	StylePanel.reletter(_modal_desc, look.text, look)
 	for stat: Label in [_stat_rounds, _stat_actions, _stat_length]:
-		_letter_page_label(stat, UITheme.WHITE_SOFT, look.text, 13)
+		_letter_page_label(stat, UITheme.WHITE_SOFT, look.text, 14)
 	_letter_page_label(
 		_stat_finish, UITheme.AFTERCARE_EDGE, look.meaning_words(UITheme.AFTERCARE_EDGE), 11
 	)
@@ -477,8 +668,33 @@ func _dress_page() -> void:
 	# DELETE's red is what it means, under any style.
 	_style_page_button(_delete_btn, UITheme.DANGER, UITheme.DANGER)
 	if _export_btn != null:
-		_style_page_button(_export_btn, UITheme.CYAN, look.second)
+		_style_page_button(_export_btn, UITheme.PURPLE_MID, look.second)
 	_style_run_buttons()
+	_dress_page_chrome()
+
+
+# BACK, the two tabs and the cover's card.
+func _dress_page_chrome() -> void:
+	_page_back_btn.remove_theme_font_override("font")
+	if _page_look.is_apps_own:
+		UITheme.style_button_quiet(_page_back_btn)
+	else:
+		StylePanel.style_button(_page_back_btn, _page_look.second, _page_look)
+	_dress_page_tabs()
+	_cover_card.add_theme_stylebox_override(
+		"panel", JourneyDetailStyle.panel_box(_page_look, _plain_cover_box())
+	)
+	_show_page_backdrop()
+
+
+# The cover's card in the app's own look: the main menu's, a bright edge with a soft glow.
+func _plain_cover_box() -> StyleBoxFlat:
+	var box: StyleBoxFlat = UITheme.panel_box(UITheme.PURPLE_BRIGHT)
+	box.set_border_width_all(COVER_CARD_BORDER)
+	box.set_content_margin_all(COVER_CARD_BORDER)
+	box.shadow_color = Color(UITheme.MAGENTA, 0.35)
+	box.shadow_size = COVER_CARD_GLOW
+	return box
 
 
 # The stored style the page shows: the open journey's.
@@ -499,12 +715,22 @@ func _style_page_button(button: Button, apps_own: Color, styled: Color) -> void:
 # PLAY, and the buttons that resume a run. With a run to resume, RESUME is the main button and PLAY, which would
 # start over, is the lesser one.
 func _style_run_buttons() -> void:
-	var look: JourneyStyle = _page_look
 	if _resume_btn != null:
-		_style_page_button(_resume_btn, UITheme.AMBER, look.accent)
-		_style_page_button(_play_btn, UITheme.PURPLE_MID, look.second)
+		_style_page_main_button(_resume_btn)
+		_style_page_button(_play_btn, UITheme.PURPLE_MID, _page_look.second)
 	else:
-		_style_page_button(_play_btn, UITheme.PURPLE_BRIGHT, look.accent)
+		_style_page_main_button(_play_btn)
+
+
+# The page's one main button: solid amber in the app's own look, the style's accent under a style.
+func _style_page_main_button(button: Button) -> void:
+	if not _page_look.is_apps_own:
+		_style_page_button(button, UITheme.AMBER, _page_look.accent)
+		return
+	button.remove_theme_font_override("font")
+	UITheme.style_button_primary(
+		button, JourneyDetailStyle.APPS_BUTTON_PAD_X, JourneyDetailStyle.APPS_BUTTON_PAD_Y
+	)
 
 
 # The difficulty keeps the colour that says how hard the journey is, made readable on a style's surface.
@@ -531,26 +757,16 @@ func _dress_scoreboard_panel() -> void:
 	_scoreboard_panel.queue_redraw()
 
 
-# The detail page's panel in the app's own look.
+# The page's panel in the app's own look: no box at all, only the room around the page, so the backdrop
+# shows through. A style gives it its surface.
 func _plain_modal_box() -> StyleBoxFlat:
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = UITheme.PANEL_BG
-	s.border_color = UITheme.PURPLE_BRIGHT
-	s.border_width_left = BORDER_WIDTH
-	s.border_width_right = BORDER_WIDTH
-	s.border_width_top = BORDER_WIDTH
-	s.border_width_bottom = BORDER_WIDTH
-	s.corner_radius_top_left = 4
-	s.corner_radius_top_right = 4
-	s.corner_radius_bottom_left = 4
-	s.corner_radius_bottom_right = 4
-	s.shadow_color = Color(UITheme.MAGENTA.r, UITheme.MAGENTA.g, UITheme.MAGENTA.b, 0.5)
-	s.shadow_size = 16
-	s.content_margin_left = 20
-	s.content_margin_right = 28
-	s.content_margin_top = 28
-	s.content_margin_bottom = 28
-	return s
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = Color.TRANSPARENT
+	box.content_margin_left = PAGE_SIDE_MARGIN
+	box.content_margin_right = PAGE_SIDE_MARGIN
+	box.content_margin_top = PAGE_TOP_MARGIN
+	box.content_margin_bottom = PAGE_BOTTOM_MARGIN
+	return box
 
 
 # Thin delegates to UITheme — the canonical styling lives there. Args preserve this screen's padding.
@@ -564,15 +780,9 @@ func _style_button(btn: Button, accent: Color) -> void:
 
 func _set_active_sort() -> void:
 	var arrow: String = " ▲" if _sort_asc else " ▼"
-	_style_button(
-		_sort_name, UITheme.PURPLE_BRIGHT if _sort_field == "name" else UITheme.PURPLE_MID
-	)
-	_style_button(
-		_sort_duration, UITheme.PURPLE_BRIGHT if _sort_field == "duration" else UITheme.PURPLE_MID
-	)
-	_style_button(
-		_sort_actions, UITheme.PURPLE_BRIGHT if _sort_field == "actions" else UITheme.PURPLE_MID
-	)
+	UITheme.style_button_choice(_sort_name, _sort_field == "name")
+	UITheme.style_button_choice(_sort_duration, _sort_field == "duration")
+	UITheme.style_button_choice(_sort_actions, _sort_field == "actions")
 	_sort_name.text = (tr("NAME") + arrow) if _sort_field == "name" else tr("NAME")
 	_sort_duration.text = (tr("DURATION") + arrow) if _sort_field == "duration" else tr("DURATION")
 	_sort_actions.text = (tr("ACTIONS") + arrow) if _sort_field == "actions" else tr("ACTIONS")
@@ -584,7 +794,7 @@ func _set_active_sort() -> void:
 
 
 # Esc closes what is on top, one layer at a time: never the journey's page from under a dialog or the
-# release screen.
+# release screen. With nothing on top of the list, it goes back to the main menu, as < BACK does.
 func _input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel"):
 		return
@@ -598,6 +808,9 @@ func _input(event: InputEvent) -> void:
 	elif _modal.visible:
 		_close_modal()
 		get_viewport().set_input_as_handled()
+	else:
+		get_viewport().set_input_as_handled()
+		_on_back_pressed()
 
 
 func _connect_signals() -> void:
@@ -615,11 +828,6 @@ func _connect_signals() -> void:
 	_search_field.text_changed.connect(
 		func(text: String) -> void:
 			_search_text = text.strip_edges()
-			_sort_and_populate()
-	)
-	_diff_filter.item_selected.connect(
-		func(idx: int) -> void:
-			_diff_filter_idx = idx
 			_sort_and_populate()
 	)
 	_tag_filter.item_selected.connect(
@@ -1408,7 +1616,7 @@ func _isolate_delete_button() -> void:
 func _build_export_button() -> void:
 	_export_btn = Button.new()
 	_export_btn.text = "⬆  EXPORT"
-	_style_button(_export_btn, UITheme.CYAN)
+	_style_button(_export_btn, UITheme.PURPLE_MID)
 	_export_btn.pressed.connect(_on_export_pressed)
 	_play_btn.get_parent().add_child(_export_btn)
 
@@ -1984,10 +2192,10 @@ func _show_message(title: String, body: String) -> void:
 func _build_import_button() -> void:
 	_import_btn = Button.new()
 	_import_btn.text = "⬇  IMPORT"
-	_style_button(_import_btn, UITheme.CYAN)
+	_style_button(_import_btn, UITheme.PURPLE_BRIGHT)
 	_import_btn.pressed.connect(_on_import_pressed)
 	_top_bar.add_child(_import_btn)
-	_top_bar.move_child(_import_btn, _back_btn.get_index() + 1)
+	_centre_in_their_row(_top_bar)
 
 
 func _on_import_pressed() -> void:
@@ -3055,7 +3263,7 @@ func _show_empty_state(nothing_shown: bool, filtering: bool) -> void:
 	if filtering:
 		_empty_lbl.text = "No journeys match your filter."
 		_empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_empty_lbl.offset_top = TOP_BAR_HEIGHT + GRID_TOP_MARGIN
+		_empty_lbl.offset_top = GRID_TOP
 		return
 	_empty_lbl.text = (
 		"No journeys yet.\n\n"
@@ -3064,11 +3272,7 @@ func _show_empty_state(nothing_shown: bool, filtering: bool) -> void:
 	)
 	_empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_empty_lbl.offset_top = (
-		TOP_BAR_HEIGHT
-		+ GRID_TOP_MARGIN
-		+ HOVER_MARGIN
-		+ JourneyCardScript.CARD_MIN_HEIGHT
-		+ EMPTY_LIBRARY_TEXT_GAP
+		GRID_TOP + HOVER_MARGIN + JourneyCardScript.CARD_MIN_HEIGHT + EMPTY_LIBRARY_TEXT_GAP
 	)
 
 
@@ -3091,6 +3295,20 @@ func _confirm_open_forum() -> void:
 
 func _open_forum() -> void:
 	OS.shell_open(AppLinks.FORUM_URL)
+
+
+# Opens the page of the journey the main menu asked for (journey_to_open), if it is in the catalogue.
+func _open_the_asked_journey() -> void:
+	var asked_folder: String = journey_to_open
+	journey_to_open = ""
+	if asked_folder == "":
+		return
+	for series: Dictionary in _series:
+		var parts: Array = series.get("parts", [])
+		for index: int in parts.size():
+			if str((parts[index] as Dictionary).get("folder", "")) == asked_folder:
+				_on_series_selected(series, index)
+				return
 
 
 # Opens a series' page on its part `open_at`.
@@ -3183,67 +3401,28 @@ func _on_series_part_picked(index: int) -> void:
 	_populate_modal(_current_journey)
 
 
-# Fades the backdrop in and scales the panel up from 95% with a slight overshoot.
+# Fades the journey's page in over the list, on its ROUNDS tab.
 func _open_modal() -> void:
+	_show_page_tab(PAGE_TAB_ROUNDS)
 	_modal.visible = true
-	_backdrop.modulate.a = 0.0
-	_modal_panel.modulate.a = 0.0
-	if _scoreboard_panel != null:
-		_scoreboard_panel.modulate.a = 0.0
-	# Wait one frame so the panel has its final size before computing the pivot.
-	await get_tree().process_frame
-	_modal_panel.pivot_offset = _modal_panel.size / 2.0
-	_modal_panel.scale = Vector2(0.95, 0.95)
-	_position_scoreboard_panel()
-	var t: Tween = create_tween().set_parallel(true)
-	t.tween_property(_backdrop, "modulate:a", 1.0, 0.16)
-	t.tween_property(_modal_panel, "modulate:a", 1.0, 0.16)
-	t.tween_property(_modal_panel, "scale", Vector2.ONE, 0.18).set_ease(Tween.EASE_OUT).set_trans(
-		Tween.TRANS_BACK
-	)
-	if _scoreboard_panel != null:
-		t.tween_property(_scoreboard_panel, "modulate:a", 1.0, 0.16)
+	_modal.modulate.a = 0.0
+	create_tween().tween_property(_modal, "modulate:a", 1.0, PAGE_FADE_IN_SECS)
 
 
-# Fades + shrinks the modal out, then hides it and resets the transform.
+# Fades the page out, then hides it.
 func _close_modal() -> void:
 	if not _modal.visible:
 		return
-	var t: Tween = create_tween().set_parallel(true)
-	t.tween_property(_backdrop, "modulate:a", 0.0, 0.12)
-	t.tween_property(_modal_panel, "modulate:a", 0.0, 0.12)
-	t.tween_property(_modal_panel, "scale", Vector2(0.96, 0.96), 0.12)
-	if _scoreboard_panel != null:
-		t.tween_property(_scoreboard_panel, "modulate:a", 0.0, 0.12)
-	await t.finished
+	var fade: Tween = create_tween()
+	fade.tween_property(_modal, "modulate:a", 0.0, PAGE_FADE_OUT_SECS)
+	await fade.finished
 	_modal.visible = false
-	_modal_panel.scale = Vector2.ONE
-	_modal_panel.modulate.a = 1.0
-	_backdrop.modulate.a = 1.0
+	_modal.modulate.a = 1.0
 
 
 # ---------------------------------------------------------------------------
 # Detail modal
 # ---------------------------------------------------------------------------
-
-
-# Sizes the detail modal to fill most of the window (capped), floored at its old minimum — so larger
-# journeys scroll far less. Reserves room on the RIGHT for the high-score panel and shifts the modal left
-# so the modal + scoreboard sit centred as a group (the scoreboard is glued to the modal's right edge).
-# Recomputed on window resize.
-func _apply_modal_size() -> void:
-	var vp: Vector2 = get_viewport_rect().size
-	var reserve: float = SCOREBOARD_PANEL_W + SCOREBOARD_PANEL_GAP
-	var w: int = maxi(MODAL_MIN_WIDTH, mini(1600, int(vp.x * 0.92) - int(reserve)))
-	var h: int = maxi(MODAL_MIN_HEIGHT, mini(1040, int(vp.y * 0.92)))
-	_modal_panel.custom_minimum_size = Vector2(w, h)
-	# The cover grows with the modal (a share of its width), floored at the old size and capped so the
-	# details column still has room.
-	_cover_img.custom_minimum_size = Vector2(clampi(int(w * 0.34), MODAL_COVER_W, 560), 0)
-	# Move the modal's centre-anchor left by half the reserved width so the pair is balanced on screen.
-	var shift: float = 0.5 - (reserve * 0.5) / maxf(1.0, vp.x)
-	_modal_panel.anchor_left = shift
-	_modal_panel.anchor_right = shift
 
 
 func _populate_modal(journey: Dictionary) -> void:
@@ -3271,7 +3450,7 @@ func _populate_modal(journey: Dictionary) -> void:
 				UITheme.make_tag_chip(TagRegistry.label_of(id), TagRegistry.color_of(id))
 			)
 		_details_col.add_child(tag_row)
-		_details_col.move_child(tag_row, _modal_diff.get_index() + 1)
+		_details_col.move_child(tag_row, _part_tabs.get_index() + 1)
 
 	_set_modal_desc(str(journey.get("description", "")))
 
@@ -3305,14 +3484,15 @@ const SCORE_MONTHS: Array = [
 ]
 
 
-# Lazily builds the floating scoreboard panel (a styled card with a header and a
-# scrollable content column) as a sibling of the modal panel under DetailModal.
+# Builds the HIGH SCORES panel when it is first needed: a card at the foot of the page's details, shown
+# under its tab.
 func _ensure_scoreboard_panel() -> void:
 	if _scoreboard_panel != null:
 		return
 	_scoreboard_panel = PanelContainer.new()
 	_scoreboard_panel.name = "ScoreboardPanel"
-	_scoreboard_panel.custom_minimum_size = Vector2(SCOREBOARD_PANEL_W, 0)
+	_scoreboard_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scoreboard_panel.visible = _page_tab_shown == PAGE_TAB_SCORES
 	_scoreboard_panel.draw.connect(_draw_over_page_panel.bind(_scoreboard_panel))
 	_dress_scoreboard_panel()
 
@@ -3321,30 +3501,20 @@ func _ensure_scoreboard_panel() -> void:
 	_scoreboard_content.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_scoreboard_panel.add_child(_scoreboard_content)
 
-	_modal.add_child(_scoreboard_panel)
+	_details_col.add_child(_scoreboard_panel)
 
 
 # The scoreboard's panel in the app's own look.
 func _plain_scoreboard_box() -> StyleBoxFlat:
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = UITheme.PANEL_BG
-	s.border_color = UITheme.PURPLE_BRIGHT
-	s.border_width_left = BORDER_WIDTH
-	s.border_width_right = BORDER_WIDTH
-	s.border_width_top = BORDER_WIDTH
-	s.border_width_bottom = BORDER_WIDTH
-	s.corner_radius_top_left = 4
-	s.corner_radius_top_right = 4
-	s.corner_radius_bottom_left = 4
-	s.corner_radius_bottom_right = 4
-	s.content_margin_left = 18
-	s.content_margin_right = 18
-	s.content_margin_top = 20
-	s.content_margin_bottom = 20
-	return s
+	var box: StyleBoxFlat = UITheme.panel_box()
+	box.content_margin_left = SCOREBOARD_PAD_X
+	box.content_margin_right = SCOREBOARD_PAD_X
+	box.content_margin_top = SCOREBOARD_PAD_Y
+	box.content_margin_bottom = SCOREBOARD_PAD_Y
+	return box
 
 
-# Rebuilds the floating HIGH SCORES panel from the journey's recorded runs
+# Rebuilds the HIGH SCORES panel from the journey's recorded runs
 # (ranked by score). Called each modal open and after the player clears the board.
 func _populate_scoreboard(journey: Dictionary) -> void:
 	_ensure_scoreboard_panel()
@@ -3354,17 +3524,10 @@ func _populate_scoreboard(journey: Dictionary) -> void:
 	var folder: String = journey.get("folder_name", "")
 	var runs: Array = ScoreboardService.read_runs(folder)
 
-	# Header: title + a Clear button (only when there's something to clear).
+	# The tab above names the panel. With runs to clear, a row of its own holds CLEAR at the right.
 	var hdr: HBoxContainer = HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 8)
-	var title: Label = Label.new()
-	title.text = "HIGH SCORES"
-	title.uppercase = true
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override("font_color", _page_look.text)
-	title.add_theme_font_size_override("font_size", 13)
-	StyleFiles.give_heading_font(title, _page_look)
-	hdr.add_child(title)
+	hdr.alignment = BoxContainer.ALIGNMENT_END
+	hdr.visible = not runs.is_empty()
 	if not runs.is_empty():
 		var clear_btn: Button = Button.new()
 		clear_btn.text = "CLEAR"
@@ -3377,6 +3540,7 @@ func _populate_scoreboard(journey: Dictionary) -> void:
 	_scoreboard_content.add_child(hdr)
 
 	var hdr_line: HSeparator = HSeparator.new()
+	hdr_line.visible = not runs.is_empty()
 	_scoreboard_content.add_child(hdr_line)
 
 	if runs.is_empty():
@@ -3384,24 +3548,11 @@ func _populate_scoreboard(journey: Dictionary) -> void:
 		empty.text = "No runs yet — play it!"
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty.add_theme_color_override("font_color", _page_look.quiet_words(UITheme.PURPLE_TEXT))
-		empty.add_theme_font_size_override("font_size", 11)
+		empty.add_theme_font_size_override("font_size", 14)
 		_scoreboard_content.add_child(empty)
 	else:
 		for i in runs.size():
 			_scoreboard_content.add_child(_make_score_row(i + 1, runs[i]))
-
-
-# Places the scoreboard panel against the modal panel's right edge, matching its
-# height. Driven by the modal panel's item_rect_changed (so it tracks every
-# layout/centre pass), plus viewport resize and the initial open.
-func _position_scoreboard_panel() -> void:
-	if _scoreboard_panel == null or not _modal.visible:
-		return
-	_scoreboard_panel.custom_minimum_size = Vector2(SCOREBOARD_PANEL_W, _modal_panel.size.y)
-	_scoreboard_panel.size = Vector2(SCOREBOARD_PANEL_W, _modal_panel.size.y)
-	_scoreboard_panel.position = (
-		_modal_panel.position + Vector2(_modal_panel.size.x + SCOREBOARD_PANEL_GAP, 0.0)
-	)
 
 
 # One ranked run row: rank · score · outcome badge · date.
@@ -3775,10 +3926,20 @@ func _show_cover_of(journey: Dictionary) -> void:
 	_cover_img.modulate = BORROWED_COVER_TINT if borrowed else Color.WHITE
 
 
-# Sets the detail-modal cover image from a cover_path (blank / unreadable → no cover).
+# Sets the page's cover and backdrop from a cover_path (blank / unreadable → the app's mark and glow).
 func _set_modal_cover(cover_path: String) -> void:
 	var img: Image = JourneyData.load_image_smart(cover_path)
-	_cover_img.texture = ImageTexture.create_from_image(img) if img else null
+	_cover_is_placeholder = img == null
+	if img:
+		_cover_img.texture = ImageTexture.create_from_image(img)
+	else:
+		_cover_img.texture = (
+			load(NO_COVER_MARK_PATH) if ResourceLoader.exists(NO_COVER_MARK_PATH) else null
+		)
+	_cover_img.self_modulate.a = NO_COVER_MARK_ALPHA if _cover_is_placeholder else 1.0
+	_page_backdrop.texture = CoverBackdrop.blurred(img) if img else null
+	_fit_cover_card()
+	_show_page_backdrop()
 
 
 # Sets the detail-modal description, hiding the label when empty.
@@ -4003,6 +4164,10 @@ func _on_resume_pressed() -> void:
 	var restarts_before_the_save: int = int(save_data.get("restarts", 0))
 	if restarts_before_the_save > 0:
 		GameState.set_meta("_restarts_so_far", restarts_before_the_save)
+	# And its id, so a fork it reached before the save is not counted as visited a second time.
+	var run_id: String = str(save_data.get("run_id", ""))
+	if run_id != "":
+		GameState.set_meta(ScoreboardService.RUN_ID_SO_FAR_META, run_id)
 	var strokerless_rounds_before_the_save: int = int(save_data.get("strokerless_rounds", 0))
 	if strokerless_rounds_before_the_save > 0:
 		GameState.set_meta(
@@ -4038,6 +4203,7 @@ func _on_resume_pressed() -> void:
 	# the scene change as a fresh start and Reset() each service, wiping
 	# all the state we just restored from the save record.
 	GameState.set_meta("_resuming", true)
+	LastPlayed.remember(_current_journey)
 	UISound.start_journey()
 	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")
 
@@ -4051,6 +4217,7 @@ func _on_play_pressed_unguarded() -> void:
 		_current_journey.get("folder", ""), _current_journey.get("folder_name", "")
 	)
 	GameState.StartJourney(play_journey)
+	LastPlayed.remember(_current_journey)
 	UISound.start_journey()
 	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")
 
@@ -4391,6 +4558,7 @@ func _start_continued_run() -> void:
 	if not SequelStart.start_continued(_current_journey, earlier_graph):
 		_show_message("Can't Start", "This journey's file could not be read.")
 		return
+	LastPlayed.remember(_current_journey)
 	UISound.start_journey()
 	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")
 

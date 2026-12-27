@@ -1549,14 +1549,14 @@ func _on_handle_gui_input(
 
 
 # Drop targets an aftercare link refuses: the round itself, every node the main journey plays (aftercare
-# sits off the journey), and anything that isn't a round or storyboard (the entry types the default
-# aftercare allows too).
+# sits off the journey), and anything an aftercare sequence cannot begin with
+# (JourneyGraph.can_begin_aftercare; the default aftercare follows the same rule).
 func _aftercare_drop_invalid(source: String) -> Dictionary:
 	var invalid: Dictionary = _journey_ids.duplicate()
 	invalid[source] = true
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	for id: String in nodes:
-		if str((nodes[id] as Dictionary).get("type", "")) not in ["round", "storyboard"]:
+		if not JourneyGraph.can_begin_aftercare(nodes[id]):
 			invalid[id] = true
 	return invalid
 

@@ -42,6 +42,8 @@ var _split: HBoxContainer = null  # two-column layout: details left, route right
 var _route_box: VBoxContainer = null
 var _route_view: Control = null  # GraphView in map_mode
 var _route_pane: PanelContainer = null
+var _hero_caption: Label = null
+var _route_caption: Label = null
 # A run continued from an earlier journey: the parts of the series it went through before this one
 # (RunParts records, earliest first), each part's journey as installed now ({} when it no longer is), and
 # the tabs that put one part's map in the route pane (the last tab is this journey).
@@ -61,6 +63,10 @@ var _gave_in: Dictionary = {}
 # (_add_continue_buttons). Revealed and made clickable with the back button.
 var _continue_btns: Array[Button] = []
 const MOST_CONTINUE_BUTTONS: int = 3
+const PAGE_KICKER_FONT_SIZE: int = 14
+const PAGE_NAME_FONT_SIZE: int = 34
+const PAGE_SECTION_FONT_SIZE: int = 13
+const PAGE_TOTAL_FONT_SIZE: int = 16
 # The installed journeys that continue the one just finished from the ending it reached (_sequels_to_offer),
 # read once.
 var _sequels: Array = []
@@ -110,6 +116,7 @@ func _ready() -> void:
 	_maybe_add_save_run_button()
 	_sequels = _sequels_to_offer()
 	_add_continue_buttons()
+	_rank_the_page_buttons()
 	# A sequel that goes straight on never reaches here: GameLoop goes into it from the last node
 	# (GameLoop._go_straight_into). It comes here only when the player has a run saved in it, and is then
 	# offered ▶ CONTINUE TO like any sequel, which asks before replacing that run.
@@ -366,7 +373,8 @@ func _populate_score() -> void:
 func _make_part_heading(part_number: int, title: String) -> Control:
 	var heading: Label = Label.new()
 	heading.text = tr("PART %d") % part_number + "  ·  " + title.to_upper()
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if not _is_a_page():
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_color_override("font_color", _look.accent_words(UITheme.PURPLE_BRIGHT))
 	heading.add_theme_font_size_override("font_size", 15)
 	return heading
@@ -400,7 +408,7 @@ func _add_part_rows(play_log: Array, breakdowns: Array, round_names: PackedStrin
 
 				var hdr: HBoxContainer = HBoxContainer.new()
 				hdr.add_theme_constant_override("separation", 8)
-				hdr.alignment = BoxContainer.ALIGNMENT_CENTER
+				hdr.alignment = _row_alignment()
 				var icon_lbl: Label = Label.new()
 				icon_lbl.text = "⑂"
 				icon_lbl.add_theme_color_override("font_color", _look.accent_words(UITheme.MAGENTA))
@@ -433,7 +441,7 @@ func _add_part_rows(play_log: Array, breakdowns: Array, round_names: PackedStrin
 				row.add_theme_constant_override("separation", 20)
 				# Centre the row's content as a cluster rather than spreading the
 				# name hard-left and the stats hard-right across the panel width.
-				row.alignment = BoxContainer.ALIGNMENT_CENTER
+				row.alignment = _row_alignment()
 
 				var name_lbl: Label = Label.new()
 				# Round name comes from the GDScript-side log (set in GameLoop). Falls back
@@ -456,6 +464,11 @@ func _add_part_rows(play_log: Array, breakdowns: Array, round_names: PackedStrin
 					_look.quiet_words(UITheme.TEXT_HINT) if was_skipped else _look.text
 				)
 				name_lbl.add_theme_font_size_override("font_size", 17)
+				if _is_a_page():
+					# The name takes the room, so the round's numbers line up down the right.
+					name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					name_lbl.clip_text = true
+					name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 				var time_lbl: Label = Label.new()
 				var secs: int = (entry.get("length_ms", 0) as int) / 1000
@@ -522,7 +535,7 @@ func _add_part_rows(play_log: Array, breakdowns: Array, round_names: PackedStrin
 func _make_minigame_row(entry: Dictionary) -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.alignment = _row_alignment()
 	var icon_lbl: Label = Label.new()
 	icon_lbl.text = "◆"
 	icon_lbl.add_theme_color_override("font_color", _look.meaning_words(UITheme.MINIGAME))
@@ -787,6 +800,9 @@ func _add_continue_buttons() -> void:
 		continue_btn.text = tr("▶  CONTINUE TO %s") % str(sequel.get("title", "")).to_upper()
 		continue_btn.tooltip_text = "Start the next journey with what you finished this one with."
 		continue_btn.clip_text = true
+		# Beside RETURN on the page, a clipped button has no width of its own: it takes the room the row has left.
+		if _is_a_page():
+			continue_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		HudStyle.style_card_button(
 			continue_btn, _look.apps_own_or(UITheme.CYAN, _look.accent), _look, 20, 14
 		)
@@ -951,6 +967,7 @@ func _apply_layout() -> void:
 	_hero_box.add_theme_constant_override("separation", 2)
 
 	var hero_caption: Label = Label.new()
+	_hero_caption = hero_caption
 	hero_caption.text = "FINAL SCORE"
 	hero_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hero_caption.add_theme_color_override("font_color", _look.quiet_words(UITheme.PURPLE_TEXT))
@@ -988,6 +1005,7 @@ func _apply_layout() -> void:
 	_route_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_route_box.size_flags_stretch_ratio = 0.85
 	var route_caption: Label = Label.new()
+	_route_caption = route_caption
 	route_caption.text = "YOUR ROUTE"
 	route_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	route_caption.add_theme_color_override("font_color", _look.accent_words(UITheme.PURPLE_BRIGHT))
@@ -1041,6 +1059,129 @@ func _apply_layout() -> void:
 	score_section.add_child(breakdown_scroll)
 	# Re-order: ScoreTitle(0), ScrollContainer(1), TotalScoreRow(2)
 	score_section.move_child(breakdown_scroll, 1)
+	if _is_a_page():
+		_lay_out_as_a_page(score_section, breakdown_scroll)
+
+
+# Whether the end screen is a whole page or a framed panel: the journey's style says which, and the app's own
+# look is always a page.
+func _is_a_page() -> bool:
+	return EndScreenStyle.fills_the_page(_look)
+
+
+# How a row of the round list sits: from the left on the page, as a cluster in the middle of a framed panel.
+func _row_alignment() -> BoxContainer.AlignmentMode:
+	return BoxContainer.ALIGNMENT_BEGIN if _is_a_page() else BoxContainer.ALIGNMENT_CENTER
+
+
+# The end screen as a whole page: the page itself and no box. Everything reads from the left: what happened, the
+# journey's name, the score as the one large thing, the totals as tiles, then the rounds in a plain panel. The
+# buttons sit in a row under them, and the route keeps the right-hand column.
+func _lay_out_as_a_page(score_section: VBoxContainer, breakdown_scroll: ScrollContainer) -> void:
+	# The drifting dots would cross the words of a page with no box to keep them out.
+	var drifting_dots: Control = $AnimatedBackground
+	drifting_dots.visible = false
+	drifting_dots.set_process(false)
+	if _look.is_apps_own:
+		var glow: TextureRect = UITheme.make_backdrop_glow()
+		add_child(glow)
+		move_child(glow, _bg.get_index() + 1)
+
+	_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_panel.custom_minimum_size = Vector2.ZERO
+	_split.add_theme_constant_override("separation", 40)
+	_vbox.add_theme_constant_override("separation", 12)
+	for from_the_left: Label in [
+		_title_lbl, _journey_lbl, _hero_score, _hs_label, _score_title, _route_caption
+	]:
+		from_the_left.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_hero_caption.visible = false
+	_divider.visible = false
+	_score_divider.visible = false
+	_route_tabs.alignment = FlowContainer.ALIGNMENT_BEGIN
+
+	_stats_row.add_theme_constant_override("separation", 12)
+	for total: Label in [_stat_rounds, _stat_actions, _stat_time]:
+		var tile: PanelContainer = PanelContainer.new()
+		tile.add_theme_stylebox_override("panel", EndScreenStyle.tile_box(_look))
+		_stats_row.remove_child(total)
+		total.size_flags_horizontal = Control.SIZE_FILL
+		tile.add_child(total)
+		_stats_row.add_child(tile)
+
+	var list_panel: PanelContainer = PanelContainer.new()
+	StylePanel.dress(list_panel, EndScreenStyle.list_box(_look), _look)
+	list_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	score_section.remove_child(breakdown_scroll)
+	list_panel.add_child(breakdown_scroll)
+	_round_breakdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # rows run the panel's whole width
+	score_section.add_child(list_panel)
+	score_section.move_child(list_panel, 1)
+
+	# The buttons the screen has for this run are added beside RETURN, not stacked across the page.
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.add_theme_constant_override("separation", 12)
+	var back_at: int = _back_btn.get_index()
+	_vbox.remove_child(_back_btn)
+	button_row.add_child(_back_btn)
+	_vbox.add_child(button_row)
+	_vbox.move_child(button_row, back_at)
+
+
+# On the page one button stands out: the way on. With one sequel to continue into, that is it; with none, it is
+# RETURN TO CATALOGUE; with several, they are equals and none of them does. In the app's own look it is the solid
+# button; under a style it is the one in the style's accent, beside the others in its lesser colour.
+func _rank_the_page_buttons() -> void:
+	if not _is_a_page():
+		return
+	var quiet: Color = _look.apps_own_or(UITheme.PURPLE_BRIGHT, _look.second)
+	HudStyle.style_card_button(_back_btn, quiet, _look, 20, 14)
+	for continue_btn: Button in _continue_btns:
+		HudStyle.style_card_button(continue_btn, quiet, _look, 20, 14)
+	var way_on: Button = _back_btn
+	if _continue_btns.size() == 1:
+		way_on = _continue_btns[0]
+	elif _continue_btns.size() > 1:
+		return
+	if _look.is_apps_own:
+		UITheme.style_button_primary(way_on, 24, 14, 15)
+	else:
+		HudStyle.style_card_button(way_on, _look.accent, _look, 20, 14)
+
+
+# The page's lettering: a small amber line for what happened, the journey's name as the heading, the score in
+# the heading font with digits of one width (it counts up), and quiet headings over the two panels.
+func _dress_the_page() -> void:
+	_panel.add_theme_stylebox_override("panel", EndScreenStyle.page_box())
+	_route_pane.add_theme_stylebox_override("panel", EndScreenStyle.page_route_box(_look))
+	for total: Label in [_stat_rounds, _stat_actions, _stat_time]:
+		total.add_theme_font_size_override("font_size", PAGE_TOTAL_FONT_SIZE)
+	if not _look.is_apps_own:
+		_letter_the_styled_page()
+		return
+	UITheme.style_heading(_title_lbl, PAGE_KICKER_FONT_SIZE, UITheme.AMBER)
+	_title_lbl.uppercase = true
+	UITheme.style_heading(_journey_lbl, PAGE_NAME_FONT_SIZE)
+	_journey_lbl.uppercase = true
+	_hero_score.add_theme_font_override("font", BrandFont.figures(BrandFont.WEIGHT_HEAVY))
+	_hs_label.add_theme_font_override("font", UITheme.heading_font())
+	for section_heading: Label in [_score_title, _route_caption]:
+		UITheme.style_heading(section_heading, PAGE_SECTION_FONT_SIZE, UITheme.TEXT_HINT)
+		section_heading.uppercase = true
+	for total: Label in [_stat_rounds, _stat_actions, _stat_time]:
+		total.add_theme_font_override("font", BrandFont.figures())
+
+
+# The same sizes in a style's own letters: what happened in its second colour, the journey's name in its text,
+# and the two section headings quiet. The typeface and the colours of everything else are already the style's.
+func _letter_the_styled_page() -> void:
+	_title_lbl.add_theme_font_size_override("font_size", PAGE_KICKER_FONT_SIZE)
+	_title_lbl.add_theme_color_override("font_color", _look.second_words(UITheme.AMBER))
+	_journey_lbl.add_theme_font_size_override("font_size", PAGE_NAME_FONT_SIZE)
+	_journey_lbl.add_theme_color_override("font_color", _look.text)
+	for section_heading: Label in [_score_title, _route_caption]:
+		section_heading.add_theme_font_size_override("font_size", PAGE_SECTION_FONT_SIZE)
+		section_heading.add_theme_color_override("font_color", _look.text_dim)
 
 
 # ---------------------------------------------------------------------------
@@ -1068,7 +1209,9 @@ func _apply_theme() -> void:
 	s.content_margin_right = 48
 	s.content_margin_top = 48
 	s.content_margin_bottom = 48
-	StylePanel.dress(_panel, EndScreenStyle.panel_box(s, _look), _look)
+	# A page has no box, so nothing of a frame is drawn at the screen's edge (_dress_the_page).
+	if not _is_a_page():
+		StylePanel.dress(_panel, EndScreenStyle.panel_box(s, _look), _look)
 
 	_title_lbl.add_theme_color_override("font_color", _look.accent_words(UITheme.PURPLE_BRIGHT))
 	_title_lbl.add_theme_font_size_override("font_size", 36)
@@ -1108,3 +1251,6 @@ func _apply_theme() -> void:
 	HudStyle.style_card_button(
 		_back_btn, _look.apps_own_or(UITheme.PURPLE_BRIGHT, _look.accent), _look, 20, 14
 	)
+	_score_title.text = "ROUND BREAKDOWN"
+	if _is_a_page():
+		_dress_the_page()

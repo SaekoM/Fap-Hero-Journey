@@ -154,11 +154,13 @@ static func with_room_round_it(card: Control, style: JourneyStyle) -> Control:
 	return room
 
 
-# The drawer's close button: the app's own with no style, and under one a button of the style in its second
-# colour (the lesser button's; the owner's choice, 2026-11-18), at the size and padding it has always had.
+# The drawer's close button: plain, quiet words in the app's own look, and under a style a button of the style
+# in its second colour (the lesser button's; the owner's choice, 2026-11-18), at the size and padding it has
+# always had.
 static func style_close_button(button: Button, style: JourneyStyle) -> void:
 	UITheme.style_close_button(button)
 	if style.is_apps_own:
+		UITheme.style_button_quiet(button, CLOSE_PAD.x, CLOSE_PAD.y, CLOSE_FONT_SIZE)
 		return
 	StylePanel.style_button(button, style.second, style)
 	button.add_theme_font_size_override("font_size", CLOSE_FONT_SIZE)

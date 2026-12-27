@@ -44,13 +44,16 @@ func test_a_styled_panel_keeps_the_room_the_page_has() -> void:
 	assert_bool(Color(rule.bg_color, 1.0).is_equal_approx(Color(gothic.edge, 1.0))).is_true()
 
 
-# The page's buttons are kept from one journey to the next: a typeface the last one gave is not left behind.
+# The page's buttons are kept from one journey to the next: a typeface the last one gave is not left behind,
+# and the button is back in the app's own button font.
 func test_a_button_loses_the_last_journeys_typeface() -> void:
 	var button: Button = auto_free(Button.new())
-	button.add_theme_font_override("font", SystemFont.new())
+	var last_journeys: Font = SystemFont.new()
+	button.add_theme_font_override("font", last_journeys)
 	var apps_own: JourneyStyle = JourneyDetailStyle.look_for({}, true, OFF)
 	JourneyDetailStyle.style_button(button, UITheme.PURPLE_MID, apps_own.second, apps_own)
-	assert_bool(button.has_theme_font_override("font")).is_false()
+	assert_object(button.get_theme_font("font")).is_not_same(last_journeys)
+	assert_object(button.get_theme_font("font")).is_same(UITheme.button_font())
 	var title: Label = auto_free(Label.new())
 	title.add_theme_font_override("font", SystemFont.new())
 	JourneyDetailStyle.give_heading_font(title, apps_own)

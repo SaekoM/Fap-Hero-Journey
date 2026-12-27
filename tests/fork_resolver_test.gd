@@ -361,3 +361,84 @@ func test_parse_journey_forwards_the_silent_flag() -> void:
 	var fork: Dictionary = items[0]
 	assert_str(str(fork["type"])).is_equal("fork")
 	assert_bool(bool(fork["silent"])).is_true()
+
+
+# ── A Random fork the player picks at after enough visits ────────────────────
+
+
+func test_choice_after_visits_is_read_only_from_a_random_fork_with_a_screen() -> void:
+	assert_int(ForkResolver.choice_after_visits({"resolution": "random"})).is_equal(0)
+	(
+		assert_int(
+			ForkResolver.choice_after_visits({"resolution": "random", "choice_after_visits": 2})
+		)
+		. is_equal(2)
+	)
+	# A JSON number comes back as a float.
+	(
+		assert_int(
+			ForkResolver.choice_after_visits({"resolution": "random", "choice_after_visits": 3.0})
+		)
+		. is_equal(3)
+	)
+	# Another resolution, or a silent fork with no screen to pick on, never hands the choice over.
+	(
+		assert_int(
+			ForkResolver.choice_after_visits({"resolution": "choice", "choice_after_visits": 2})
+		)
+		. is_equal(0)
+	)
+	(
+		assert_int(
+			ForkResolver.choice_after_visits(
+				{"resolution": "random", "silent": true, "choice_after_visits": 2}
+			)
+		)
+		. is_equal(0)
+	)
+	(
+		assert_int(
+			ForkResolver.choice_after_visits({"resolution": "random", "choice_after_visits": -4})
+		)
+		. is_equal(0)
+	)
+
+
+func test_the_player_picks_once_enough_earlier_runs_reached_the_fork() -> void:
+	var fork: Dictionary = {"resolution": "random", "choice_after_visits": 2}
+	assert_bool(ForkResolver.player_may_choose(fork, 0)).is_false()
+	assert_bool(ForkResolver.player_may_choose(fork, 1)).is_false()
+	assert_bool(ForkResolver.player_may_choose(fork, 2)).is_true()
+	assert_bool(ForkResolver.player_may_choose(fork, 9)).is_true()
+
+
+func test_a_fork_without_the_setting_always_rolls() -> void:
+	assert_bool(ForkResolver.player_may_choose({"resolution": "random"}, 50)).is_false()
+	(
+		assert_bool(
+			ForkResolver.player_may_choose({"resolution": "choice", "choice_after_visits": 1}, 50)
+		)
+		. is_false()
+	)
+
+
+# Written only where it takes effect, as the silent flag is.
+func test_choice_after_visits_is_saved_only_on_a_random_fork_with_a_screen() -> void:
+	var kept: Dictionary = JourneyData.coerce_node_save_data(
+		"fork", {"resolution": "random", "choice_after_visits": 2}
+	)
+	assert_int(int(kept["choice_after_visits"])).is_equal(2)
+
+	var not_set: Dictionary = JourneyData.coerce_node_save_data("fork", {"resolution": "random"})
+	assert_bool(not_set.has("choice_after_visits")).is_false()
+
+	var not_random: Dictionary = JourneyData.coerce_node_save_data(
+		"fork", {"resolution": "choice", "choice_after_visits": 2}
+	)
+	assert_bool(not_random.has("choice_after_visits")).is_false()
+
+	var silent: Dictionary = JourneyData.coerce_node_save_data(
+		"fork", {"resolution": "random", "silent": true, "choice_after_visits": 2}
+	)
+	assert_bool(silent.has("choice_after_visits")).is_false()
+	assert_bool(bool(silent["silent"])).is_true()

@@ -11,7 +11,14 @@ extends Control
 # All shared colors and style helpers live in `UITheme` (autoload). See
 # Globals/UITheme.gd. Local references use UITheme.<COLOR_NAME> / UITheme.style_*.
 
-const TOP_BAR_HEIGHT: int = 64
+const TOP_BAR_HEIGHT: int = UITheme.HEADER_HEIGHT
+# The top bar's buttons: words only, in three groups (view, tools, file) with a rule between groups.
+const TOOLBAR_PAD_X: int = 10
+const TOOLBAR_PAD_Y: int = 8
+const TOOLBAR_GAP: int = 4
+const TOOLBAR_RULE_HEIGHT: int = 24
+const TOOLBAR_RULE_ROOM: int = 13  # the rule itself and the room either side of it
+const DRAFT_NOTE_SIZE: int = 12
 
 # Journeys root is configurable via Options → Journey Storage Location.
 # Always read via SettingsService.get_journeys_dir() so a path change takes
@@ -343,6 +350,7 @@ var _side_groups_open: Dictionary = {}
 # stays under ~1 s even on multi-GB videos.
 # Space kept between the side panel's content and its scrollbar.
 const SIDE_SCROLLBAR_GUTTER: int = 8
+const SIDE_PINNED_ROW_GAP: int = 8
 const COPY_CHUNK_SIZE: int = 1024 * 1024
 const COPY_FRAME_BUDGET_MS: int = 100
 
@@ -355,6 +363,7 @@ func _ready() -> void:
 	_setup_toolbar_buttons()
 	_setup_changes_button()
 	_setup_draft_controls()  # last, so SAVE DRAFT sits right beside SAVE JOURNEY
+	_group_toolbar()  # after every button is in the bar
 	_connect_signals()
 	_setup_graph_view()
 	if not edit_journey.is_empty():
@@ -743,15 +752,14 @@ func _apply_layout() -> void:
 	animated_bg.anchor_bottom = 1.0
 	_apply_animated_background_setting()
 
+	theme = UITheme.scroll_bar_theme()  # every scroll bar in the builder: the panel's, a text box's, a list's
+
 	_top_bar.anchor_right = 1.0
 	_top_bar.offset_left = 16
 	_top_bar.offset_right = -16
-	_top_bar.offset_top = 12
+	_top_bar.offset_top = 0
 	_top_bar.offset_bottom = TOP_BAR_HEIGHT
-	_top_bar.add_theme_constant_override("separation", 12)
-
-	# Title expands to fill space between Back (left) and Status/Save (right).
-	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_bar.add_theme_constant_override("separation", TOOLBAR_GAP)
 
 	_main_layout.anchor_right = 1.0
 	_main_layout.anchor_bottom = 1.0
@@ -771,6 +779,7 @@ func _apply_layout() -> void:
 
 	_side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_add_side_scrollbar_gutter()
+	_add_side_pinned_rows()
 	_side_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
@@ -786,13 +795,13 @@ func _apply_layout() -> void:
 func _apply_theme() -> void:
 	_bg.color = UITheme.BG
 
-	UITheme.style_label(_title_lbl, UITheme.PURPLE_BRIGHT, 18, true)
-	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_lbl.clip_text = true  # never let a long title overflow into the buttons
+	UITheme.style_heading(_title_lbl, 20)
+	_title_lbl.uppercase = true
+	_title_lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	UITheme.style_button(_back_btn, UITheme.MAGENTA)
-	UITheme.style_button(_save_btn, UITheme.PURPLE_BRIGHT)
-	_save_btn.custom_minimum_size = Vector2(180, 0)
+	UITheme.style_button_quiet(_back_btn)
+	UITheme.style_button_primary(_save_btn)
 
 	_status_lbl.add_theme_font_size_override("font_size", 13)
 	_status_lbl.visible = false
@@ -817,11 +826,9 @@ func _apply_theme() -> void:
 	# Side panel background
 	var sp_style: StyleBoxFlat = StyleBoxFlat.new()
 	sp_style.bg_color = UITheme.PANEL_BG
-	sp_style.border_color = UITheme.PURPLE_MID
-	sp_style.border_width_left = 1
-	sp_style.border_width_right = 1
-	sp_style.border_width_top = 1
-	sp_style.border_width_bottom = 1
+	sp_style.border_color = UITheme.BORDER
+	sp_style.set_border_width_all(1)
+	sp_style.set_corner_radius_all(UITheme.PANEL_RADIUS)
 	sp_style.content_margin_left = 14
 	sp_style.content_margin_right = 14
 	sp_style.content_margin_top = 14
@@ -849,6 +856,27 @@ func _add_side_scrollbar_gutter() -> void:
 	_side_scroll.remove_child(_side_vbox)
 	_side_scroll.add_child(gutter)
 	gutter.add_child(_side_vbox)
+
+
+# The parts of the side panel that stay put while the rest scrolls: a node's kind, name and actions above, where it
+# leads below. Both are empty and hidden for every panel but a node's. Built in code, as the gutter is, so the
+# column the side panel renders into keeps its path.
+var _side_header: VBoxContainer = null
+var _side_footer: VBoxContainer = null
+
+
+func _add_side_pinned_rows() -> void:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", SIDE_PINNED_ROW_GAP)
+	_side_panel.remove_child(_side_scroll)
+	_side_panel.add_child(column)
+	_side_header = VBoxContainer.new()
+	_side_header.visible = false
+	column.add_child(_side_header)
+	column.add_child(_side_scroll)
+	_side_footer = VBoxContainer.new()
+	_side_footer.visible = false
+	column.add_child(_side_footer)
 
 
 func _setup_toolbar_buttons() -> void:
@@ -909,6 +937,7 @@ func _setup_toolbar_buttons() -> void:
 		)
 	)
 	UITheme.style_button(audit_btn, UITheme.PURPLE_MID)
+	_audit_btn = audit_btn
 	audit_btn.pressed.connect(_on_audit_pressed)
 	_top_bar.add_child(audit_btn)
 	_top_bar.move_child(audit_btn, _save_btn.get_index())
@@ -1312,6 +1341,7 @@ var _audit_result: Dictionary = {}
 # Where the audited run begins: "" for START, or one of a sequel's STARTS FROM nodes, picked in the audit
 # report. The report, the heatmap and ⚖ ON ARRIVAL all describe a run from there.
 var _audit_start: String = ""
+var _audit_btn: Button = null  # the first of the tools group, where the bar gets its first rule
 var _traffic_btn: Button = null  # 🔥 heatmap toggle; forced off when the cache invalidates
 var _state_btn: Button = null  # ± STATE overlay toggle; never on together with traffic
 var _state_pick: OptionButton = null  # which counter or flag the overlay shows ("" = all)
@@ -2349,9 +2379,8 @@ func _show_node_context_menu(node_id: String) -> void:
 	)
 	vbox.add_child(start_b)
 
-	# Default aftercare entry — only a round or storyboard can be one.
-	var node_type: String = str((_graph_model["nodes"][node_id] as Dictionary).get("type", ""))
-	if node_type == "round" or node_type == "storyboard":
+	# Default aftercare entry: a round, a storyboard or a silent fork.
+	if JourneyGraph.can_begin_aftercare(_graph_model["nodes"][node_id]):
 		var already_finish: bool = _journey_finish_node == node_id
 		var finish_b: Button = _ctx_menu_button(
 			"✓ DEFAULT AFTERCARE  (clear)" if already_finish else "🏁 SET AS DEFAULT AFTERCARE",
@@ -3572,10 +3601,70 @@ func _confirm_discarding_changes() -> void:
 # and by autosave, opened in place of the saved journey, and removed once a real save succeeds.
 
 
+# Lays the top bar out as the header every screen has. On the left: BACK, the screen's name, and when the
+# draft was last kept. On the right: the buttons in three groups (view, tools, file) with a rule between
+# groups. Only SAVE JOURNEY is solid. The rest are words, and the two that stay switched on (TRAFFIC,
+# ± STATE) are outlined for as long as they are on.
+func _group_toolbar() -> void:
+	var strip: PanelContainer = PanelContainer.new()
+	strip.add_theme_stylebox_override("panel", UITheme.header_box())
+	strip.anchor_right = 1.0
+	strip.offset_bottom = TOP_BAR_HEIGHT
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(strip)
+	move_child(strip, _top_bar.get_index())
+
+	for in_the_bar: Node in _top_bar.get_children():
+		if not in_the_bar is Control:
+			continue
+		(in_the_bar as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var button: Button = in_the_bar as Button
+		if button == null or button is OptionButton or button in [_back_btn, _save_btn]:
+			continue
+		UITheme.style_button_quiet(button, TOOLBAR_PAD_X, TOOLBAR_PAD_Y)
+		if button.toggle_mode:
+			_outline_while_on(button)
+
+	_top_bar.move_child(_draft_note, _title_lbl.get_index() + 1)
+	var room: Control = Control.new()
+	room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_bar.add_child(room)
+	_top_bar.move_child(room, _draft_note.get_index() + 1)
+	for first_of_group: Button in [_audit_btn, _changes_btn]:
+		var rule: Control = _toolbar_rule()
+		_top_bar.add_child(rule)
+		_top_bar.move_child(rule, first_of_group.get_index())
+
+
+# A button that stays down shows it with an outline and a fill, taken from the button's own pressed look,
+# so it is right even when the code switches it off without a signal.
+func _outline_while_on(button: Button) -> void:
+	var on_box: StyleBoxFlat = UITheme.make_btn_style(
+		UITheme.PURPLE_BRIGHT, UITheme.PURPLE_DARK, TOOLBAR_PAD_X, TOOLBAR_PAD_Y
+	)
+	for state: String in ["pressed", "hover_pressed"]:
+		button.add_theme_stylebox_override(state, on_box)
+	button.add_theme_color_override("font_hover_pressed_color", UITheme.WHITE_SOFT)
+
+
+# The thin upright line between two groups of the top bar, with its room either side.
+func _toolbar_rule() -> Control:
+	var room: CenterContainer = CenterContainer.new()
+	room.custom_minimum_size = Vector2(TOOLBAR_RULE_ROOM, TOOLBAR_RULE_HEIGHT)
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line: ColorRect = ColorRect.new()
+	line.color = UITheme.BORDER
+	line.custom_minimum_size = Vector2(1, TOOLBAR_RULE_HEIGHT)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	room.add_child(line)
+	return room
+
+
 # SAVE DRAFT and its note, in the top bar before SAVE JOURNEY.
 func _setup_draft_controls() -> void:
 	_draft_note = Label.new()
-	UITheme.style_label(_draft_note, UITheme.DARK_TEXT, 10, false)
+	UITheme.style_label(_draft_note, UITheme.TEXT_HINT, DRAFT_NOTE_SIZE, false)
 	_draft_note.visible = false
 	_top_bar.add_child(_draft_note)
 	_top_bar.move_child(_draft_note, _save_btn.get_index())
@@ -5129,9 +5218,8 @@ func _finish_aftercare_link(round_id: String, target_id: String) -> void:
 	var round_node: Dictionary = nodes.get(round_id, {})
 	if str(round_node.get("type", "")) != "round" or target_id == round_id:
 		return
-	var target_type: String = str((nodes.get(target_id, {}) as Dictionary).get("type", ""))
-	if target_type not in ["round", "storyboard"]:
-		_show_status("Aftercare starts with a round or a storyboard.", true)
+	if not JourneyGraph.can_begin_aftercare(nodes.get(target_id, {})):
+		_show_status("Aftercare starts with a round, a storyboard or a silent fork.", true)
 		return
 	if _journey_node_ids().has(target_id):
 		_show_status(
@@ -5199,7 +5287,8 @@ func _begin_connect_aftercare(round_id: String) -> void:
 		_connecting_edge_idx = GraphView.AFTERCARE_EDGE_IDX
 		_graph.set_connect_mode(true)
 		_show_status(
-			"Aftercare: click the round or storyboard it starts with (or press Cancel).", false
+			"Aftercare: click the round, storyboard or silent fork it starts with (or press Cancel).",
+			false
 		)
 	_side_renderer.show_graph_node_editor(round_id)
 
@@ -5693,6 +5782,9 @@ func _start_test_play(journey: Dictionary, seek_node: String, as_a_run: bool = f
 	# catalogue model for legacy journeys, which _load_graph migrates on reload.
 	GameState.set_meta("_test_mode", true)
 	GameState.set_meta("_test_return_journey", journey)
+	GameState.set_meta(
+		ForkResolver.TEST_FORKS_TO_PICK_AT_META, BuilderSidePanel.forks_picked_at_in_tests.keys()
+	)
 	if as_a_run:
 		var seeded_run: Dictionary = JourneySequel.finished_run_from_seeds(
 			_test_seed_score,

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media &amp; Transcoding · Fap Hero Journey</title>
+<meta name="description" content="What files the builder accepts, what happens to them when you save, and how to keep journeys smooth on players&#x27; machines.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Reference › <b>Media &amp; Transcoding</b></span></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Reference</button>
+  <aside id="tracknav"><h2>REFERENCE</h2><ol><li><a href="../../guides/reference/builder-tour.html">Builder Screen Tour &amp; Shortcuts</a></li><li><a href="../../guides/reference/journey-settings.html">Journey Settings</a></li><li><a href="../../guides/reference/node-round.html">Round Node</a></li><li><a href="../../guides/reference/node-storyboard.html">Storyboard Node</a></li><li><a href="../../guides/reference/node-fork.html">Fork Node</a></li><li><a href="../../guides/reference/node-shop.html">Shop Node</a></li><li><a href="../../guides/reference/node-checkpoint.html">Checkpoint Node</a></li><li><a href="../../guides/reference/node-loop.html">Loop Start / Loop End</a></li><li><a href="../../guides/reference/preview-and-cut.html">Preview &amp; Cut</a></li><li><a href="../../guides/reference/boss-encounter.html">Boss Fight</a></li><li><a href="../../guides/reference/flags-and-counters.html">Flags &amp; Counters</a></li><li><a href="../../guides/reference/effect-catalog.html">The Effect Catalog</a></li><li><a href="../../guides/reference/items.html">Items</a></li><li><a href="../../guides/reference/minigames.html">Mini-Games</a></li><li class="now"><a href="#" aria-current="page">Media &amp; Transcoding</a><ul><li><a href="#accepted-files">Accepted files</a></li><li><a href="#video-what-plays-as-is-and-what-gets-converted">Video: what plays as-is, and what gets converted</a></li><li><a href="#animated-images">Animated images</a></li><li><a href="#saving">Saving</a></li><li><a href="#funscript-naming-auto-pairing">Funscript naming (auto-pairing)</a></li></ul></li><li><a href="../../guides/reference/troubleshooting.html">Troubleshooting</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li></ul></aside>
+  <main><article><h1>Media &amp; Transcoding</h1><p>What files the builder accepts, what happens to them when you save, and how to keep journeys smooth on players' machines.</p>
+<h2 id="accepted-files">Accepted files<a class="anchor" href="#accepted-files" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Kind</th><th>Formats</th></tr></thead><tbody><tr><td><b>Video</b></td><td>MP4, M4V, MKV, AVI, MOV, WMV, WebM</td></tr><tr><td><b>Funscripts</b></td><td><code>.funscript</code>, <code>.json</code></td></tr><tr><td><b>Still images</b></td><td>PNG, JPG, WebP, GIF</td></tr><tr><td><b>Animated images</b></td><td>GIF, APNG, and short MP4 / M4V / WebM / MKV / MOV clips used as images</td></tr><tr><td><b>Audio</b> (music, voice lines, accents, boss audio)</td><td>OGG, MP3, WAV</td></tr></tbody></table></div>
+<h2 id="video-what-plays-as-is-and-what-gets-converted">Video: what plays as-is, and what gets converted<a class="anchor" href="#video-what-plays-as-is-and-what-gets-converted" aria-label="Link to this section">#</a></h2>
+<p>When you save, every video is checked. <b>Videos that already play are copied untouched</b>; anything else is converted for you:</p>
+<div class="table"><table><thead><tr><th>The video is…</th><th>What happens</th></tr></thead><tbody><tr><td><b>H.264, HEVC (H.265), AV1, VP8 or VP9</b>, 8-bit or 10-bit 4:2:0, in MP4 / M4V / MOV / MKV / WebM / AVI / FLV</td><td><b>Kept as it is</b>: no conversion, no quality loss.</td></tr><tr><td>A codec the player can't decode</td><td><b>Transcoded</b></td></tr><tr><td>A playable codec with an unusual pixel format (4:2:2, 4:4:4)</td><td><b>Re-encoded</b></td></tr><tr><td>A playable stream in a container the player can't open (<code>.ts</code>, <code>.ogv</code>, <code>.wmv</code>)</td><td><b>Remuxed</b> (repackaged, without re-encoding)</td></tr><tr><td><b>Cut</b> in Preview &amp; Cut</td><td><b>Re-encoded</b> in the same codec family: H.264 stays H.264, HEVC stays HEVC, and AV1 / VP8 / VP9 become AV1.</td></tr></tbody></table></div>
+<p>All of this needs <b>ffmpeg</b> (<b>OPTIONS → GENERAL → TRANSCODING</b>):</p>
+<ul><li><b>AUTO-TRANSCODE VIDEOS</b>: on (recommended) does the above. <b>Off</b> copies videos as they are and doesn't need ffmpeg, so only turn it off if you prepare compatible videos yourself.</li><li><b>FFMPEG FOLDER</b>: leave it empty to use the bundled copy. Set it only if the bundled ffmpeg won't run (under Wine, for example). <b>TEST</b> checks it.</li><li><b>⭳ GET FFMPEG</b>: opens the download page. Unzip what you download into the folder <b>📁 INSTALL FOLDER</b> opens. Players only need ffmpeg for the randomizer; playing a downloaded journey doesn't need it.</li></ul>
+<h3 id="choosing-source-video-for-smooth-playback">Choosing source video for smooth playback<a class="anchor" href="#choosing-source-video-for-smooth-playback" aria-label="Link to this section">#</a></h3>
+<p>With <b>HARDWARE VIDEO DECODING</b> on (<b>OPTIONS → GENERAL</b>, the default), H.264, HEVC and VP9 are decoded on the graphics card. With it off, or for other formats, FHJ decodes on the <b>CPU</b>, so a video that plays fine in a media player like VLC can stutter in FHJ on a weaker PC.</p>
+<ul><li><b>Recommended: 1080p H.264 MP4.</b> It's the lightest to decode and plays almost everywhere.</li><li>4K, high frame rates and very high bitrates cost much more CPU. Use them only if your audience has strong machines.</li><li>AV1 and HEVC make <b>smaller files</b>, but cost more to decode than H.264.</li></ul>
+<h2 id="animated-images">Animated images<a class="anchor" href="#animated-images" aria-label="Link to this section">#</a></h2>
+<p>Used for storyboard backgrounds, portraits, boss images, fork cards and settings. When you save they're <b>converted to a silent looping video</b>:</p>
+<div class="table"><table><thead><tr><th>Where it's used</th><th>Size cap</th></tr></thead><tbody><tr><td>Storyboard / setting background</td><td>1920 × 1080</td></tr><tr><td>Cast portrait</td><td>720 × 1080</td></tr><tr><td>Fork card</td><td>440 × 720</td></tr><tr><td>Boss image</td><td>760 × 480</td></tr><tr><td>Cover</td><td>2048 × 2048, <b>always still</b> (the first frame)</td></tr></tbody></table></div>
+<ul><li>Images are never upscaled; smaller sources keep their size.</li><li><b>Longer than 60 seconds → cut to 60 s</b>, and the save tells you which files were cut.</li><li>Short loops are repeated to about 40 s, so they loop smoothly.</li><li>A one-frame GIF becomes a PNG.</li><li><b>Animated WebP isn't supported.</b> Convert it to GIF or MP4 first.</li><li>An animation's audio is removed. Put sound on the audio fields instead.</li></ul>
+<h2 id="saving">Saving<a class="anchor" href="#saving" aria-label="Link to this section">#</a></h2>
+<ul><li>The save builds the new journey <b>in a temporary folder</b> and swaps it in only when everything has succeeded. <b>Cancelling, or a failure, never damages the existing journey.</b></li><li><b>Each file is stored once.</b> A clip used by five rounds is saved, and converted, a single time.</li><li>Re-saving skips videos that are already converted.</li><li>The builder reads <b>your original files</b> at save time. Don't move or delete them until you've saved.</li><li>Inside the journey folder, <code>content/</code> holds the videos, scripts and converted animations, and <code>media/</code> holds images and the cover.</li></ul>
+<h2 id="funscript-naming-auto-pairing">Funscript naming (auto-pairing)<a class="anchor" href="#funscript-naming-auto-pairing" aria-label="Link to this section">#</a></h2>
+<p>With <code>Clip.mp4</code>:</p>
+<div class="table"><table><thead><tr><th>File</th><th>Becomes</th></tr></thead><tbody><tr><td><code>Clip.funscript</code></td><td>main stroke (L0)</td></tr><tr><td><code>Clip.surge</code> / <code>Clip_L1</code></td><td>surge (L1)</td></tr><tr><td><code>Clip.sway</code> / <code>Clip_L2</code></td><td>sway (L2)</td></tr><tr><td><code>Clip.twist</code> / <code>Clip_R0</code></td><td>twist (R0)</td></tr><tr><td><code>Clip.roll</code> / <code>Clip_R1</code></td><td>roll (R1)</td></tr><tr><td><code>Clip.pitch</code> / <code>Clip_R2</code></td><td>pitch (R2)</td></tr><tr><td><code>Clip.vib1</code> / <code>Clip.vibe1</code></td><td>vibrator 1</td></tr><tr><td><code>Clip.vib2</code> / <code>Clip.vibe2</code></td><td>vibrator 2</td></tr></tbody></table></div>
+<p>(Each of these is a <code>.funscript</code> file, e.g. <code>Clip.twist.funscript</code>. A dot or an underscore before the suffix both work.)</p></article></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

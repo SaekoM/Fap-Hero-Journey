@@ -42,15 +42,7 @@ func _build() -> void:
 	_panel.offset_right = 0
 	_panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0)
 
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = UITheme.PANEL_BG_DEEP
-	ps.border_color = UITheme.PURPLE_BRIGHT
-	ps.border_width_left = 3
-	ps.content_margin_left = 18
-	ps.content_margin_right = 18
-	ps.content_margin_top = 18
-	ps.content_margin_bottom = 18
-	_panel.add_theme_stylebox_override("panel", ps)
+	_panel.add_theme_stylebox_override("panel", UITheme.drawer_box())
 	add_child(_panel)
 
 	var vb: VBoxContainer = VBoxContainer.new()
@@ -65,8 +57,7 @@ func _build() -> void:
 	var title: Label = Label.new()
 	title.text = "QUICK SETTINGS"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
-	title.add_theme_font_size_override("font_size", 20)
+	UITheme.style_heading(title, 20)
 	header.add_child(title)
 
 	var close_btn: Button = Button.new()
@@ -142,8 +133,7 @@ func _build() -> void:
 func _section_label(text: String) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
-	lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
-	lbl.add_theme_font_size_override("font_size", 13)
+	UITheme.style_heading(lbl, 13)
 	return lbl
 
 
@@ -151,7 +141,7 @@ func _hint_label(text: String) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
 	lbl.add_theme_font_size_override("font_size", 11)
 	return lbl
 
@@ -291,4 +281,4 @@ func _slide_in() -> void:
 
 # Thin delegate to UITheme — the canonical styling lives there.
 func _style_close_button(btn: Button) -> void:
-	UITheme.style_close_button(btn)
+	UITheme.style_button_quiet(btn, 8, 4, 16)

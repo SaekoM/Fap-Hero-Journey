@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6. Remembering Choices: Flags and Counters · Fap Hero Journey</title>
+<meta name="description" content="Goal: the journey remembers what the player did, and the ending depends on it.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Remembering Choices</b></span><a class="chip" href="../../guides/reference/flags-and-counters.html">Look it up: Flags &amp; Counters reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li class="now"><a href="#" aria-current="page"><span class="n">6</span>Remembering Choices</a><ul><li><a href="#step-1--declare-them-journey-info">Step 1 — Declare them (JOURNEY INFO)</a></li><li><a href="#step-2--change-them">Step 2 — Change them</a></li><li><a href="#step-3--check-them-a-conditional-ending">Step 3 — Check them: a conditional ending</a></li><li><a href="#step-4--see-it-on-the-map">Step 4 — See it on the map</a></li><li><a href="#step-5--test-the-tiers">Step 5 — Test the tiers</a></li><li><a href="#common-mistakes">Common mistakes</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>6. Remembering Choices: Flags and Counters</h1><p><b>Goal:</b> the journey remembers what the player did, and the <b>ending</b> depends on it.</p>
+<p><b>Starting from:</b> <a href="../../guides/authoring/05-twists.html">chapter 5</a>.</p>
+<p>Up to now, every choice was forgotten as soon as the paths rejoined. <b>Flags</b> and <b>counters</b> are the journey's memory:</p>
+<div class="table"><table><thead><tr><th></th><th>Holds</th><th>Example</th></tr></thead><tbody><tr><td><b>Flag</b> ⚑</td><td>yes / no</td><td><code>spared_the_guard</code>, <code>found_key</code>, <code>beat_boss</code></td></tr><tr><td><b>Counter</b> 🔢</td><td>a number</td><td><code>grit</code>, <code>ammo</code>, <code>arousal</code>, <code>partners_satisfied</code></td></tr></tbody></table></div>
+<p>You <b>change</b> them in one place and <b>check</b> them somewhere later, usually in a <b>conditional fork</b> that picks the ending.</p>
+<hr>
+<h2 id="step-1--declare-them-journey-info">Step 1 — Declare them (JOURNEY INFO)<a class="anchor" href="#step-1--declare-them-journey-info" aria-label="Link to this section">#</a></h2>
+<p>Deselect everything. In <b>// JOURNEY INFO //</b>, open the <b>STATE</b> tab:</p>
+<p><b>⚑ FLAGS → ＋ ADD FLAG</b></p>
+<ul><li><b>Name</b>: what the journey uses, e.g. <code>took_it_easy</code>. It's exact and case-sensitive.</li><li><b>LABEL (OPTIONAL)</b>: a readable name shown in the pickers.</li><li><b>NOTE (OPTIONAL)</b>: a reminder for you, e.g. <i>"set by the pace fork, read by the ending"</i>.</li></ul>
+<p><b>🔢 COUNTERS → ＋ ADD COUNTER</b></p>
+<ul><li><b>Name</b>: e.g. <code>grit</code>.</li><li><b>LABEL (OPTIONAL)</b>: what the player sees, e.g. <i>Grit</i>.</li><li><b>LIMITS</b>: a quick preset or your own floor and ceiling. The counter can never leave this range, however it's changed.<ul><li><b>PERCENT</b>: 0 to 100.</li><li><b>RESOURCE</b>: never below 0, no ceiling (ammo, keys, charges).</li><li><b>FREE</b>: no limits.</li></ul></li><li><b>STARTS AT</b>: its value at the start of every run.</li><li><b>Show this counter to the player</b>: a pop-up in the corner when it changes, and a line in the inventory. Hidden counters still work; the player just can't see them.</li></ul>
+<figure><a href="../../assets/shots/authoring-06-flags-and-counters__the-counter-editor-with-a-percent-preset-and-show-this-counter-ticked.jpg"><img src="../../assets/shots/authoring-06-flags-and-counters__the-counter-editor-with-a-percent-preset-and-show-this-counter-ticked.jpg" alt="The counter editor with a PERCENT preset and &quot;Show this counter&quot; ticked" loading="lazy"></a><figcaption>The counter editor with a PERCENT preset and &quot;Show this counter&quot; ticked</figcaption></figure>
+<blockquote><p><b>Why declare?</b> Declared names show up in every picker, so you never mistype <code>grit</code> as <code>Grit</code>. Undeclared names still work, but a typo silently becomes a second, separate flag. Each declared row shows how often it's <b>used</b>. If the journey uses names you haven't declared, a button appears under the list, reading for example <i>⌕ Add the 3 counters this journey uses</i> (and the same for flags). It declares them all in one click; hover it to see the names.</p></blockquote>
+<h2 id="step-2--change-them">Step 2 — Change them<a class="anchor" href="#step-2--change-them" aria-label="Link to this section">#</a></h2>
+<p>Every round, storyboard and shop has <b>REWARDS + FLAGS / COUNTERS</b>, and <b>every fork choice</b> has the same fields:</p>
+<ul><li><b>SETS FLAGS</b>: set a flag (⚑) or clear one (⚐). A flag stays set for the rest of the run unless something clears it.</li><li><b>SETS COUNTERS</b>: add or subtract, e.g. <code>grit +1</code>, <code>ammo −3</code>. The counter's limits cap the result.</li><li><b>REMOVES ITEMS</b>: take items away.</li></ul>
+<p><b>For our journey:</b></p>
+<div class="table"><table><thead><tr><th>Where</th><th>Change</th></tr></thead><tbody><tr><td>Pace fork → <b>Gentle</b> choice</td><td>SETS FLAGS: ⚑ <code>took_it_easy</code></td></tr><tr><td>Pace fork → <b>Intense</b> choice</td><td>SETS COUNTERS: <code>grit +2</code></td></tr><tr><td><b>Round 2B</b> (the effect round)</td><td>SETS COUNTERS: <code>grit +1</code></td></tr><tr><td><b>Secret Round</b></td><td>SETS COUNTERS: <code>grit +1</code></td></tr></tbody></table></div>
+<h3 id="when-changes-happen-this-matters">When changes happen (this matters!)<a class="anchor" href="#when-changes-happen-this-matters" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Change</th><th>Happens</th></tr></thead><tbody><tr><td><b>Flags</b> on a node</td><td>as soon as the player <b>arrives</b></td></tr><tr><td><b>Counters</b> on a node</td><td>when the node is <b>finished</b>: a round played to the end, a storyboard or shop closed</td></tr><tr><td><b>Anything</b> on a fork choice</td><td>the moment the choice is <b>taken</b></td></tr></tbody></table></div>
+<p>So a <b>skipped round doesn't pay out its counters</b>, just like it doesn't pay coins.</p>
+<h2 id="step-3--check-them-a-conditional-ending">Step 3 — Check them: a conditional ending<a class="anchor" href="#step-3--check-them-a-conditional-ending" aria-label="Link to this section">#</a></h2>
+<p>After <b>Round 3</b>, add a fork with three endings:</p>
+<ol><li><b>＋ FORK</b>, wired from Round 3. Then <b>+ ADD CHOICE</b> for a third choice.</li><li><b>RESOLUTION → Conditional</b>.</li><li><b>CONDITION → Counter Value</b>, and <b>DEFAULT COUNTER → <code>grit</code></b>.</li><li><b>RESOLVED BY → Game (auto-spin)</b>. The game picks; the player watches.</li><li><b>WHEN SEVERAL ARE MET → The highest threshold</b>. This is the way to build tiers.</li><li>Set up the choices:</li></ol>
+<div class="table"><table><thead><tr><th>Choice</th><th>ACTIVATES AT ≥</th><th>LEADS TO</th></tr></thead><tbody><tr><td>Legend ending</td><td>4</td><td>an ending storyboard</td></tr><tr><td>Survivor ending</td><td>2</td><td>another ending storyboard</td></tr><tr><td>Gentle ending</td><td>0</td><td>a third ending storyboard</td></tr></tbody></table></div>
+<ol start="7"><li><b>DEFAULT CHOICE (FALLBACK / ALWAYS AVAILABLE) → Gentle ending</b>. This is used when nothing else matches.</li></ol>
+<figure><a href="../../assets/shots/authoring-06-flags-and-counters__the-conditional-fork-panel-set-up-for-grit-tiers.jpg"><img src="../../assets/shots/authoring-06-flags-and-counters__the-conditional-fork-panel-set-up-for-grit-tiers.jpg" alt="The conditional fork panel set up for grit tiers" loading="lazy"></a><figcaption>The conditional fork panel set up for grit tiers</figcaption></figure>
+<h3 id="the-conditional-options">The conditional options<a class="anchor" href="#the-conditional-options" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Option</th><th>Choices</th></tr></thead><tbody><tr><td><b>CONDITION</b></td><td><b>Last Round Score</b> · <b>Coin Balance</b> · <b>Item Owned</b> · <b>Flag Set</b> · <b>Counter Value</b></td></tr><tr><td>Per choice</td><td><b>ACTIVATES AT ≥</b> (score, coins, counter) · <b>REQUIRED ITEM</b> (not used up, unlike sacrifice) · <b>REQUIRED FLAG</b></td></tr><tr><td><b>COUNTER (blank = fork default)</b></td><td>Each choice can check a <i>different</i> counter: one gate on <code>grit ≥ 2</code>, another on <code>ammo ≥ 3</code>.</td></tr><tr><td><b>RESOLVED BY</b></td><td><b>Game (auto-spin)</b>: picks for the player. <b>Player (picks unlocked)</b>: the player chooses from the unlocked choices; locked ones show <b>✕ LOCKED</b> and what they need.</td></tr><tr><td><b>WHEN SEVERAL ARE MET</b></td><td><b>One at random</b>, or the best match: <b>The highest threshold</b> (score, coins, counter) or <b>The one highest in the list</b> (item, flag). Shown only when the game resolves the fork.</td></tr><tr><td><b>DEFAULT CHOICE</b></td><td>Always available, and taken when nothing else qualifies. <b>Any requirement on it is ignored.</b></td></tr></tbody></table></div>
+<blockquote><p><b>Flag version:</b> set <b>CONDITION → Flag Set</b>, and give a choice <b>REQUIRED FLAG → <code>took_it_easy</code></b>. That choice is only open to players who went the gentle way.</p></blockquote>
+<h2 id="step-4--see-it-on-the-map">Step 4 — See it on the map<a class="anchor" href="#step-4--see-it-on-the-map" aria-label="Link to this section">#</a></h2>
+<p>Click <b>± STATE</b> in the top bar. Every change and check now shows as a chip on the map: <b>+2 grit</b>, <b>⚑ took_it_easy</b>, <b>🔒 grit ≥ 4</b>. Pick <b>grit</b> from the list beside the button to fade out everything else and list each place it's used. Click a row to jump there.</p>
+<figure><a href="../../assets/shots/authoring-06-flags-and-counters__the-map-with--state-on-grit-picked.jpg"><img src="../../assets/shots/authoring-06-flags-and-counters__the-map-with--state-on-grit-picked.jpg" alt="The map with ± STATE on, grit picked" loading="lazy"></a><figcaption>The map with ± STATE on, grit picked</figcaption></figure>
+<h2 id="step-5--test-the-tiers">Step 5 — Test the tiers<a class="anchor" href="#step-5--test-the-tiers" aria-label="Link to this section">#</a></h2>
+<p>Select the ending fork → <b>▸ TEST FROM HERE</b>:</p>
+<ul><li><b>SEED COUNTERS</b>: set <code>grit</code> to 0, then 2, then 4, and check that each ending fires.</li><li><b>SEED FLAGS</b>: pre-set <code>took_it_easy</code>.</li></ul>
+<hr>
+<h2 id="common-mistakes">Common mistakes<a class="anchor" href="#common-mistakes" aria-label="Link to this section">#</a></h2>
+<ul><li><b>The default choice has a requirement.</b> It's ignored, and ± STATE marks it <i>(default — ignored)</i>.</li><li><b>The counter is checked before it changes.</b> Remember that counters land when a node <i>finishes</i>.</li><li><b>A threshold nobody can reach.</b> The <b>⚖ AUDIT</b> flags gates that can never open (<a href="../../guides/authoring/11-polish-and-balance.html">chapter 11</a>).</li><li><b>Requirements on a Player Choice fork.</b> They do nothing there. Use <b>Conditional</b> with <b>RESOLVED BY → Player</b>.</li></ul>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<p>Your journey now has three endings that depend on how the player played. Next: making a stretch repeat.</p>
+<p>➡ <a href="../../guides/authoring/07-loops.html">7. Loops</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/05-twists.html"><small>← Previous</small>5. Twists: Effect Rounds, Warmups and Encounters</a><a class="next" href="../../guides/authoring/07-loops.html"><small>Next →</small>7. Loops</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

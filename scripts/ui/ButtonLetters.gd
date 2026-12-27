@@ -21,20 +21,41 @@ static func baseline_shift(
 
 # The same for `button`'s text as it is drawn now, in whole pixels.
 static func shift_of(button: Button) -> int:
-	var font: Font = button.get_theme_font("font")
-	var font_size: int = button.get_theme_font_size("font_size")
-	if font == null or button.text == "":
+	return shift_of_text(
+		button.text, button.get_theme_font("font"), button.get_theme_font_size("font_size")
+	)
+
+
+# The same for `text` drawn in `font` at `font_size`. The letters' own font is the first `font` draws with:
+# asked for its ascent, a font answers with the tallest of itself and its fallbacks, which is the very
+# difference this measures.
+static func shift_of_text(text: String, font: Font, font_size: int) -> int:
+	if font == null or text == "":
 		return 0
 	var line: TextLine = TextLine.new()
-	line.add_string(button.text, font, font_size)
+	line.add_string(text, font, font_size)
+	var server: TextServer = TextServerManager.get_primary_interface()
+	var letters_font: RID = font.get_rids()[0]
 	return roundi(
 		baseline_shift(
 			line.get_line_ascent(),
 			line.get_line_descent(),
-			font.get_ascent(font_size),
-			font.get_descent(font_size)
+			server.font_get_ascent(letters_font, font_size),
+			server.font_get_descent(letters_font, font_size)
 		)
 	)
+
+
+# Puts `label`'s letters where they would sit with no symbol beside them, for a label centred in a row of
+# others: room is added above or below the text, twice the shift, so the centred label's text moves by it.
+static func centre_label(label: Label) -> void:
+	var shift: int = shift_of_text(
+		label.text, label.get_theme_font("font"), label.get_theme_font_size("font_size")
+	)
+	var room: StyleBoxEmpty = StyleBoxEmpty.new()
+	room.content_margin_bottom = maxi(shift, 0) * 2.0
+	room.content_margin_top = maxi(-shift, 0) * 2.0
+	label.add_theme_stylebox_override("normal", room)
 
 
 # Centres `button`'s letters. `pad_top` and `pad_bottom` are the margins its boxes have above and below the text

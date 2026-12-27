@@ -543,6 +543,8 @@ public partial class GameState : Node
             // fork screen. Carried here because this dict is rebuilt field by field, so anything not
             // named is dropped.
             ["silent"] = data.ContainsKey("silent") && data["silent"].AsBool(),
+            // A Random fork the player picks at after this many earlier visits (ForkResolver.choice_after_visits).
+            ["choice_after_visits"] = data.ContainsKey("choice_after_visits") ? data["choice_after_visits"].AsInt32() : 0,
             ["cond_metric"] = data.ContainsKey("cond_metric") ? data["cond_metric"].AsString() : "score",
             ["cond_counter"] = data.ContainsKey("cond_counter") ? data["cond_counter"].AsString() : "",
             ["cond_decider"] = data.ContainsKey("cond_decider") ? data["cond_decider"].AsString() : "game",

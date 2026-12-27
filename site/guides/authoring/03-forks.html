@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3. Forks: Letting the Player Choose · Fap Hero Journey</title>
+<meta name="description" content="Goal: after Round 1, the player picks a Gentle or Intense path. Each path has its own round, and both meet up again at the checkpoint.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Forks</b></span><a class="chip" href="../../guides/reference/node-fork.html">Look it up: Fork Node reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li class="now"><a href="#" aria-current="page"><span class="n">3</span>Forks</a><ul><li><a href="#how-forks-work">How forks work</a></li><li><a href="#step-1--add-the-fork">Step 1 — Add the fork</a></li><li><a href="#step-2--set-up-the-choices">Step 2 — Set up the choices</a></li><li><a href="#step-3--join-the-paths-back-up">Step 3 — Join the paths back up</a></li><li><a href="#step-4--test-both-paths">Step 4 — Test both paths</a></li><li><a href="#the-four-ways-a-fork-can-decide">The four ways a fork can decide</a></li><li><a href="#endings">Endings</a></li><li><a href="#fork-options-in-journey-info">Fork options in JOURNEY INFO</a></li><li><a href="#things-to-know">Things to know</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>3. Forks: Letting the Player Choose</h1><p><b>Goal:</b> after Round 1, the player picks a <b>Gentle</b> or <b>Intense</b> path. Each path has its own round, and both meet up again at the checkpoint.</p>
+<p><b>Starting from:</b> <a href="../../guides/authoring/02-storyboards-and-checkpoints.html">chapter 2</a>: <i>Intro → Round 1 → Round 2 → 💾 Checkpoint → Round 3</i>.</p>
+<p><b>You'll need:</b> one more video and funscript, for the second path.</p>
+<pre><code>                 ┌─ Gentle ─→ Round 2 ──┐
+Intro → Round 1 → FORK                    ├→ 💾 Checkpoint → Round 3
+                 └─ Intense → Round 2B ─┘</code></pre>
+<hr>
+<h2 id="how-forks-work">How forks work<a class="anchor" href="#how-forks-work" aria-label="Link to this section">#</a></h2>
+<ul><li>A fork is a node with <b>several ways out</b>, one per <b>choice</b> (at least 2).</li><li>Each choice has <b>its own handle</b> along the fork's bottom edge.</li><li>Paths <b>join back up</b> when they point at the same later node. That's how you get branches without having to build everything twice.</li><li>A path that <b>never rejoins</b> is its own ending. That's how you make multiple endings.</li></ul>
+<h2 id="step-1--add-the-fork">Step 1 — Add the fork<a class="anchor" href="#step-1--add-the-fork" aria-label="Link to this section">#</a></h2>
+<ol><li>Select <b>Round 1</b> and press <b>Ctrl + 4</b> (or right-click → <b>＋ FORK</b>).</li><li>Drag <b>Round 1</b>'s handle onto the fork. This replaces its old arrow to Round 2.</li><li>Add the new round for the Intense path: drop its video on the canvas, or <b>＋ ROUND</b>. Call it <i>Round 2B</i>.</li></ol>
+<h2 id="step-2--set-up-the-choices">Step 2 — Set up the choices<a class="anchor" href="#step-2--set-up-the-choices" aria-label="Link to this section">#</a></h2>
+<p>A new fork comes with two choices, <b>Path A</b> and <b>Path B</b>. Select the fork:</p>
+<div class="table"><table><thead><tr><th>Field</th><th>Set it to</th></tr></thead><tbody><tr><td><b>TITLE</b></td><td><i>Choose your pace</i> (shown on the fork screen)</td></tr><tr><td><b>DESCRIPTION</b></td><td><i>How do you want to continue?</i></td></tr><tr><td><b>RESOLUTION</b></td><td><b>Player Choice</b></td></tr></tbody></table></div>
+<p>Then, for each <b>CHOICE</b>:</p>
+<div class="table"><table><thead><tr><th></th><th>Choice 1</th><th>Choice 2</th></tr></thead><tbody><tr><td><b>NAME</b></td><td>Gentle</td><td>Intense</td></tr><tr><td><b>DESCRIPTION</b></td><td>Slow and steady.</td><td>No mercy.</td></tr><tr><td><b>CARD IMAGE</b></td><td>an image for the card (optional, but it looks great)</td><td>…</td></tr><tr><td><b>LEADS TO</b></td><td>Round 2</td><td>Round 2B</td></tr></tbody></table></div>
+<p>Each choice folds to one line showing its number, name, gate (weight, cost or requirement) and where it leads. Click a line to open that choice's fields; the others fold away. <b>Clicking a choice's handle</b> on the fork in the canvas opens the fork with that choice ready to edit.</p>
+<p><b>To connect a choice</b>, do either of these:</p>
+<ul><li>drag that choice's handle on the fork onto its round, or</li><li>click <b>🔗 CONNECT TO…</b> in the choice's panel, then click the round.</li></ul>
+<p><b>+ ADD CHOICE</b> adds another option. There's no limit, but how players see them depends on how many there are:</p>
+<ul><li><b>Up to 6:</b> cards side by side, as in the screenshot below.</li><li><b>More than 6:</b> a scrolling list on the left, and a large preview of the selected choice's card on the right. Players click a choice (or move to it with the arrow keys) to preview it, then click it again, press <b>Enter</b> or click <b>&gt; CHOOSE</b> on the preview to take it.</li></ul>
+<p>Card images are shown at the card's own tall shape in both, so the same picture works either way. If you've arranged the fork's choices on its picture, players see your arrangement whatever the number.</p>
+<blockquote><p>Past 10 choices on a fork the player picks from, the audit adds a note: players tend to skim a long list rather than weigh each option. It's a nudge, not a rule.</p>
+<p>A fork with more than 4 choices needs FHJ 0.9.3 or newer to play, and the journey is marked that way when you save.</p></blockquote>
+<figure><a href="../../assets/shots/authoring-03-forks__the-fork-panel-with-two-filled-in-choices.jpg"><img src="../../assets/shots/authoring-03-forks__the-fork-panel-with-two-filled-in-choices.jpg" alt="The fork panel with two filled-in choices" loading="lazy"></a><figcaption>The fork panel with two filled-in choices</figcaption></figure>
+<figure><a href="../../assets/shots/authoring-03-forks__the-players-fork-screen-with-two-cards.jpg"><img src="../../assets/shots/authoring-03-forks__the-players-fork-screen-with-two-cards.jpg" alt="The player&#x27;s fork screen with two cards" loading="lazy"></a><figcaption>The player&#x27;s fork screen with two cards</figcaption></figure>
+<h2 id="step-3--join-the-paths-back-up">Step 3 — Join the paths back up<a class="anchor" href="#step-3--join-the-paths-back-up" aria-label="Link to this section">#</a></h2>
+<p>Drag <b>Round 2B</b>'s handle onto the <b>Checkpoint</b>. Round 2 already points there, so both paths now meet up again.</p>
+<h2 id="step-4--test-both-paths">Step 4 — Test both paths<a class="anchor" href="#step-4--test-both-paths" aria-label="Link to this section">#</a></h2>
+<p>Select the fork → <b>▶ PLAY FROM HERE</b>. Pick Gentle, and use <b>→</b> to skip through the rounds. Then test again and pick Intense.</p>
+<hr>
+<h2 id="the-four-ways-a-fork-can-decide">The four ways a fork can decide<a class="anchor" href="#the-four-ways-a-fork-can-decide" aria-label="Link to this section">#</a></h2>
+<p><b>RESOLUTION</b> decides how the path is picked. This chapter uses the first two; the others come later.</p>
+<div class="table"><table><thead><tr><th>Resolution</th><th>Who decides</th><th>Covered in</th></tr></thead><tbody><tr><td><b>Player Choice</b></td><td>The player picks a card.</td><td>here</td></tr><tr><td><b>Random</b></td><td>The game picks. The fork screen plays a roulette that slows onto the winning card (<i>FATE DECIDES…</i>). <b>WEIGHT (RELATIVE ODDS)</b> on each choice sets the odds: weights 3 and 1 mean a 75% / 25% split.</td><td>here</td></tr><tr><td><b>Sacrifice</b></td><td>The player picks, but a choice can cost <b>coins</b> and/or <b>use up an item</b>.</td><td><a href="../../guides/authoring/04-coins-shops-items.html">chapter 4</a></td></tr><tr><td><b>Conditional</b></td><td>Choices unlock based on score, coins, items owned, flags or counters.</td><td><a href="../../guides/authoring/06-flags-and-counters.html">chapter 6</a></td></tr></tbody></table></div>
+<p><b>Try it:</b> switch the fork to <b>Random</b>, give <i>Intense</i> a weight of 3, and test a few times.</p>
+<p><b>SILENT (NO FORK SCREEN)</b>: the game picks a path with no screen at all. It's offered on Random and Sacrifice forks, and on Conditional forks the game decides. A Player Choice fork needs its screen. It's great for hidden randomness, like <i>which version of this scene plays</i>.</p>
+<p><b>PLAYER CHOOSES AFTER … VISITS</b> (Random forks): the fork rolls on a player's first runs, then becomes their choice. Set how many runs must have reached it first. A returning player gets the cards to pick from, with <b>ROLL FOR ME</b> if they still want the roll. Good for a journey people replay to see every path. Test plays count no visits: turn <b>LET ME CHOOSE IN TESTS</b> on to see the choice. Details: <a href="../../guides/reference/node-fork.html">fork reference</a>.</p>
+<hr>
+<h2 id="endings">Endings<a class="anchor" href="#endings" aria-label="Link to this section">#</a></h2>
+<ul><li><b>Any choice with nothing connected ends the run</b> when it's picked. The panel says <i>(not set — ends the run on this choice)</i>. To do this on purpose, use <b>✂ CLEAR (END ON THIS CHOICE)</b>, for example for a "walk away" option.</li><li>A branch that <b>never rejoins</b> ends wherever its last node is. Those nodes show <b>END OF RUN</b> on the canvas. A fork <b>choice you leave unconnected</b> also ends the run when it is taken: the fork glows amber and names the choice (<i>CHOICE 2 ENDS THE RUN</i>), and the audit lists it, so one left by accident is easy to spot.</li></ul>
+<h2 id="fork-options-in-journey-info">Fork options in JOURNEY INFO<a class="anchor" href="#fork-options-in-journey-info" aria-label="Link to this section">#</a></h2>
+<p>With nothing selected:</p>
+<ul><li><b>SHOW ROUND COUNTS</b>: shows <b>"N ROUNDS"</b> on each fork card, the number of rounds down that path before it rejoins. Turn it off to keep the choices a mystery.</li></ul>
+<h2 id="things-to-know">Things to know<a class="anchor" href="#things-to-know" aria-label="Link to this section">#</a></h2>
+<ul><li>A fork <b>can't point two choices at the same node</b>. Every choice needs its own destination.</li><li>Paths can't loop back to an earlier node (the arrow turns red). For deliberate repeats, use a <b>Loop</b> (<a href="../../guides/authoring/07-loops.html">chapter 7</a>).</li><li>Choices can also <b>set flags and counters</b> or <b>take items</b> when they're picked, so the journey can remember the decision. That's the topic of <a href="../../guides/authoring/06-flags-and-counters.html">chapter 6</a>.</li><li><b>Copy a whole branch</b> with Ctrl + C / Ctrl + V. Nested forks come along too.</li></ul>
+<hr>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<pre><code>Intro → Round 1 → FORK ─ Gentle → Round 2 ─┐
+                       └ Intense → Round 2B ┴→ 💾 Checkpoint → Round 3</code></pre>
+<p>Save it and play both paths. Next: giving those coins somewhere to go.</p>
+<p>➡ <a href="../../guides/authoring/04-coins-shops-items.html">4. Coins, shops and items</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/02-storyboards-and-checkpoints.html"><small>← Previous</small>2. Storyboards and Checkpoints</a><a class="next" href="../../guides/authoring/04-coins-shops-items.html"><small>Next →</small>4. Coins, Shops and Items</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

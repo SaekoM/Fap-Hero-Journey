@@ -565,12 +565,282 @@ func make_btn_style(border: Color, fill: Color, h_pad: int = 16, v_pad: int = 10
 	return s
 
 
+# ── The kit: the app's own look ──────────────────────────────────────────────
+# One set of parts for every screen that is the app's and not a journey's: a header bar, buttons in
+# four ranks, flat panels, and Exo 2 for headings and buttons. A screen inside a journey draws through
+# the journey's style instead (JourneyStyle), where the main button is the style's accent and headings
+# take the style's typeface. Colours that mean something are never the kit's: they stay the colour
+# mode's (STATUS_*, PAIR_*, SCALE_*).
+#
+# Button ranks: `style_button_primary` is the one thing a screen is for (solid amber, one a screen);
+# `style_button` is everything else that acts (outline); `style_button_quiet` leaves or steps aside
+# (words only); `style_button` with ERROR destroys.
+
+const HEADER_HEIGHT: int = 56
+const PANEL_RADIUS: int = 10
+const DRAWER_PAD: int = 20
+const OVERLAY_CARD_FILL: Color = Color(0.04, 0.0, 0.06, 0.9)
+const OVERLAY_CARD_PAD_X: int = 18
+const OVERLAY_CARD_PAD_Y: int = 14
+const MODAL_BORDER_WIDTH: int = 1
+const MODAL_TITLE_FONT_SIZE: int = 16
+const BUTTON_LETTER_SPACING: int = 1
+const HEADING_LETTER_SPACING: int = 2
+const PRIMARY_HOVER_LIGHTER: float = 0.18
+const PRIMARY_DISABLED_ALPHA: float = 0.35
+const PRIMARY_DISABLED_INK_ALPHA: float = 0.6
+const PRIMARY_PRESSED_DARKER: float = 0.15
+const QUIET_HOVER_FILL_ALPHA: float = 0.55
+const SWITCH_SIZE: Vector2 = Vector2(46, 24)
+const SWITCH_KNOB_INSET: float = 4.0
+const SWITCH_IS_ON_META: StringName = &"switch_is_on"
+# The backdrop glow, as stops out from its centre: [how far, colour, how strong].
+const SCROLL_BAR_HALF_WIDTH: int = 4
+const SCROLL_TRACK_ALPHA: float = 0.12
+const SCROLL_GRABBER_ALPHA: float = 0.75
+const GLOW_CENTRE: Vector2 = Vector2(0.5, 1.08)  # just under the window's bottom edge
+const GLOW_REACH: Vector2 = Vector2(0.5, -0.15)  # the glow's top, in the same 0..1 window space
+const GLOW_STOPS: Array[Array] = [
+	[0.0, MAGENTA, 0.55], [0.4, PURPLE_MID, 0.42], [1.0, PURPLE_DARK, 0.0]
+]
+
+
+func button_font() -> Font:
+	return BrandFont.of(BrandFont.WEIGHT_SEMIBOLD, BUTTON_LETTER_SPACING)
+
+
+func heading_font() -> Font:
+	return BrandFont.of(BrandFont.WEIGHT_BOLD, HEADING_LETTER_SPACING)
+
+
+# A screen's title or a large name, in the heading font.
+func style_heading(label: Label, size: int, color: Color = WHITE_SOFT) -> void:
+	style_label(label, color, size)
+	label.add_theme_font_override("font", heading_font())
+
+
+# The screen's main button: solid amber with dark words. One a screen.
+func style_button_primary(
+	btn: Button, h_pad: int = 18, v_pad: int = 12, font_size: int = 14
+) -> void:
+	var ink: Color = text_on(AMBER)
+	for color_name: String in [
+		"font_color", "font_hover_color", "font_pressed_color", "font_focus_color"
+	]:
+		btn.add_theme_color_override(color_name, ink)
+	btn.add_theme_font_size_override("font_size", font_size)
+	# Bold, not heavy: from weight 800 up Exo 2 swaps in a squat R that reads as a small letter at this size.
+	btn.add_theme_font_override("font", BrandFont.of(BrandFont.WEIGHT_BOLD, BUTTON_LETTER_SPACING))
+	btn.text = btn.text.to_upper()
+	var fills: Dictionary = {
+		"normal": AMBER,
+		"hover": AMBER.lightened(PRIMARY_HOVER_LIGHTER),
+		"pressed": AMBER.darkened(PRIMARY_PRESSED_DARKER),
+	}
+	for state: String in fills:
+		btn.add_theme_stylebox_override(
+			state, make_btn_style(fills[state], fills[state], h_pad, v_pad)
+		)
+	# Switched off, it stays amber but faint, so it still reads as the main button and plainly cannot be
+	# pressed.
+	var faint: Color = Color(AMBER, PRIMARY_DISABLED_ALPHA)
+	btn.add_theme_stylebox_override("disabled", make_btn_style(faint, faint, h_pad, v_pad))
+	btn.add_theme_color_override("font_disabled_color", Color(ink, PRIMARY_DISABLED_INK_ALPHA))
+	btn.add_theme_stylebox_override("focus", focus_ring_style())
+
+
+# A button that leaves or steps aside (BACK, a sort that is not in use): words only, until the pointer
+# or the keyboard finds it.
+func style_button_quiet(btn: Button, h_pad: int = 12, v_pad: int = 10, font_size: int = 14) -> void:
+	btn.add_theme_color_override("font_color", PURPLE_TEXT)
+	btn.add_theme_color_override("font_hover_color", WHITE_SOFT)
+	btn.add_theme_color_override("font_pressed_color", WHITE_SOFT)
+	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_font_override("font", button_font())
+	btn.text = btn.text.to_upper()
+	var clear: Color = Color(PURPLE_DARK, 0.0)
+	var found: Color = Color(PURPLE_DARK, QUIET_HOVER_FILL_ALPHA)
+	btn.add_theme_stylebox_override("normal", make_btn_style(clear, clear, h_pad, v_pad))
+	btn.add_theme_stylebox_override("hover", make_btn_style(clear, found, h_pad, v_pad))
+	btn.add_theme_stylebox_override("pressed", make_btn_style(clear, PURPLE_DARK, h_pad, v_pad))
+	btn.add_theme_stylebox_override("focus", focus_ring_style())
+
+
+# One of a row of choices where one is in use (a sort, a filter, a tab): the one in use is outlined
+# and filled, the others are quiet, so which one is in use shows by shape and not by colour alone.
+func style_button_choice(btn: Button, is_in_use: bool, h_pad: int = 12, v_pad: int = 8) -> void:
+	if not is_in_use:
+		style_button_quiet(btn, h_pad, v_pad, 13)
+		return
+	style_button(btn, PURPLE_BRIGHT, h_pad, v_pad, 13)
+	btn.add_theme_color_override("font_color", WHITE_SOFT)
+	btn.add_theme_stylebox_override("normal", make_btn_style(BORDER, PURPLE_DARK, h_pad, v_pad))
+
+
+# A switch for something that is on or off: a pill with a knob at its right end and a filled track when on, at its
+# left end and an empty track when off. Where the knob sits says which, so the state never rests on colour alone.
+# `btn` is a toggle button; call this again whenever it changes.
+func style_switch(btn: Button, is_on: bool) -> void:
+	btn.text = ""
+	btn.custom_minimum_size = SWITCH_SIZE
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fill: Color = PURPLE_MID if is_on else PURPLE_DARK
+	var edges: Dictionary = {
+		"normal": PURPLE_BRIGHT if is_on else BORDER,
+		"hover": PURPLE_BRIGHT,
+		"pressed": PURPLE_BRIGHT,
+	}
+	for state: String in edges:
+		var track: StyleBoxFlat = StyleBoxFlat.new()
+		track.bg_color = fill
+		track.border_color = edges[state]
+		track.set_border_width_all(1)
+		track.set_corner_radius_all(roundi(SWITCH_SIZE.y / 2.0))
+		btn.add_theme_stylebox_override(state, track)
+	btn.add_theme_stylebox_override("focus", focus_ring_style())
+	if not btn.has_meta(SWITCH_IS_ON_META):
+		btn.draw.connect(_draw_switch_knob.bind(btn))
+	btn.set_meta(SWITCH_IS_ON_META, is_on)
+	btn.queue_redraw()
+
+
+# The knob of a switch, drawn over its track.
+func _draw_switch_knob(btn: Button) -> void:
+	var is_on: bool = bool(btn.get_meta(SWITCH_IS_ON_META, false))
+	var half_height: float = btn.size.y / 2.0
+	var centre: Vector2 = Vector2(btn.size.x - half_height if is_on else half_height, half_height)
+	btn.draw_circle(centre, half_height - SWITCH_KNOB_INSET, WHITE_SOFT if is_on else PURPLE_TEXT)
+
+
+# The same switch for a CheckButton, which carries its own label: its tick pictures become the pill and knob.
+# For a row that is already a CheckButton; a new row takes a plain toggle button and style_switch.
+func style_check_switch(check: CheckButton) -> void:
+	check.add_theme_icon_override("checked", _switch_picture(true, false))
+	check.add_theme_icon_override("unchecked", _switch_picture(false, false))
+	check.add_theme_icon_override("checked_disabled", _switch_picture(true, true))
+	check.add_theme_icon_override("unchecked_disabled", _switch_picture(false, true))
+	check.add_theme_color_override("font_color", WHITE_SOFT)
+	check.add_theme_color_override("font_pressed_color", WHITE_SOFT)
+	check.add_theme_color_override("font_hover_color", PURPLE_BRIGHT)
+	check.add_theme_color_override("font_hover_pressed_color", PURPLE_BRIGHT)
+	check.add_theme_stylebox_override("focus", focus_ring_style())
+
+
+# The switch as a picture, drawn once per set of colours (they change with the colour mode).
+var _switch_pictures: Dictionary = {}
+
+
+func _switch_picture(is_on: bool, is_dimmed: bool) -> Texture2D:
+	var fill: Color = PURPLE_MID if is_on else PURPLE_DARK
+	var edge: Color = PURPLE_BRIGHT if is_on else BORDER
+	var knob: Color = WHITE_SOFT if is_on else PURPLE_TEXT
+	var key: String = (
+		"%s %s %s %s %s" % [fill.to_html(), edge.to_html(), knob.to_html(), is_on, is_dimmed]
+	)
+	if _switch_pictures.has(key):
+		return _switch_pictures[key]
+	var width: int = int(SWITCH_SIZE.x)
+	var height: int = int(SWITCH_SIZE.y)
+	var half_height: float = height / 2.0
+	var knob_centre: Vector2 = Vector2(width - half_height if is_on else half_height, half_height)
+	var picture: Image = Image.create(width, height, false, Image.FORMAT_RGBA8)
+	for y: int in height:
+		for x: int in width:
+			var point: Vector2 = Vector2(x + 0.5, y + 0.5)
+			# How far the point is outside the pill (negative inside it), then outside the knob.
+			var nearest_x: float = clampf(point.x, half_height, width - half_height)
+			var past_pill: float = (
+				Vector2(point.x - nearest_x, point.y - half_height).length() - half_height
+			)
+			var past_knob: float = (
+				point.distance_to(knob_centre) - (half_height - SWITCH_KNOB_INSET)
+			)
+			var colour: Color = fill.lerp(edge, clampf(past_pill + 1.5, 0.0, 1.0))
+			colour = colour.lerp(knob, clampf(0.5 - past_knob, 0.0, 1.0))
+			colour.a = clampf(0.5 - past_pill, 0.0, 1.0) * (0.45 if is_dimmed else 1.0)
+			picture.set_pixel(x, y, colour)
+	var texture: ImageTexture = ImageTexture.create_from_image(picture)
+	_switch_pictures[key] = texture
+	return texture
+
+
+# A flat panel: the kit's surface. `edge` is its border; a glow is for the one thing in focus only.
+func panel_box(edge: Color = BORDER, fill: Color = PANEL_BG) -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(PANEL_RADIUS)
+	return box
+
+
+# The drawer that slides in from the right during play (the inventory, quick settings): a deep panel with a thin
+# line down the side that faces the video.
+func drawer_box() -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = PANEL_BG_DEEP
+	box.border_color = BORDER
+	box.border_width_left = 1
+	box.set_content_margin_all(DRAWER_PAD)
+	return box
+
+
+# A small card laid over the video (the pause card, a hold-to-confirm card): dark enough to read on any picture,
+# inside a thin `edge`.
+func overlay_card_box(edge: Color = BORDER) -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = OVERLAY_CARD_FILL
+	box.border_color = edge
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(PANEL_RADIUS)
+	box.content_margin_left = OVERLAY_CARD_PAD_X
+	box.content_margin_right = OVERLAY_CARD_PAD_X
+	box.content_margin_top = OVERLAY_CARD_PAD_Y
+	box.content_margin_bottom = OVERLAY_CARD_PAD_Y
+	return box
+
+
+# The strip behind a screen's header bar.
+func header_box() -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = BAR_BG
+	box.border_width_bottom = 1
+	box.border_color = BORDER
+	return box
+
+
+# The soft glow behind an app screen, rising from the bottom of the window. Fills its parent.
+func make_backdrop_glow() -> TextureRect:
+	var gradient: Gradient = Gradient.new()
+	var offsets: PackedFloat32Array = PackedFloat32Array()
+	var colors: PackedColorArray = PackedColorArray()
+	for stop: Array in GLOW_STOPS:
+		var colour: Color = stop[1]
+		offsets.append(stop[0])
+		colors.append(Color(colour.r, colour.g, colour.b, stop[2]))
+	gradient.offsets = offsets
+	gradient.colors = colors
+	var texture: GradientTexture2D = GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = GLOW_CENTRE
+	texture.fill_to = GLOW_REACH
+	var glow: TextureRect = TextureRect.new()
+	glow.texture = texture
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.stretch_mode = TextureRect.STRETCH_SCALE
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return glow
+
+
 # Full button styling: font colors, size, uppercases text, and applies the
 # three-state stylebox (normal/hover/pressed) plus the keyboard focus ring. A dim accent is lifted
-# to readable for the text and to 3:1 for the edge.
+# to readable for the text and to 3:1 for the edge. Lettered in the heading font.
 func style_button(
 	btn: Button, accent: Color, h_pad: int = 16, v_pad: int = 10, font_size: int = 14
 ) -> void:
+	btn.add_theme_font_override("font", button_font())
 	var edge: Color = readable(accent, PANEL_BG, MIN_UI_CONTRAST)
 	btn.add_theme_color_override("font_color", readable(accent, PURPLE_DARK))
 	btn.add_theme_color_override("font_hover_color", WHITE_SOFT)
@@ -603,7 +873,7 @@ func make_audio_test_button(
 	# panel width in the brightest colour on screen it read as the section's primary action.
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	button.custom_minimum_size.x = AUDIO_TEST_BTN_WIDTH
-	style_button_subtle(button, TOXIC_GREEN, 9, 4, 10)
+	style_button_subtle(button, PURPLE_BRIGHT, 9, 4, 10)
 
 	var fail: Callable = func(message: String) -> void:
 		if on_error.is_valid():
@@ -841,6 +1111,33 @@ func style_spin_box(spin: SpinBox) -> void:
 		spin.tree_exiting.connect(func() -> void: spin.apply())
 
 
+# A Theme that holds nothing but the scroll bars' look: a slim rounded grabber in the border's colour on a faint
+# track. Put on a screen's root, every scroll bar under it takes the look, those inside text boxes and lists too.
+func scroll_bar_theme() -> Theme:
+	var look: Theme = Theme.new()
+	var track: StyleBoxFlat = _scroll_bar_box(Color(BORDER, SCROLL_TRACK_ALPHA))
+	var grabbers: Dictionary = {
+		"grabber": Color(BORDER, SCROLL_GRABBER_ALPHA),
+		"grabber_highlight": PURPLE_BRIGHT,
+		"grabber_pressed": PURPLE_BRIGHT,
+	}
+	for bar_kind: String in ["VScrollBar", "HScrollBar"]:
+		look.set_stylebox("scroll", bar_kind, track)
+		look.set_stylebox("scroll_focus", bar_kind, track)
+		for part: String in grabbers:
+			look.set_stylebox(part, bar_kind, _scroll_bar_box(grabbers[part]))
+	return look
+
+
+# One part of a scroll bar: a rounded strip, twice SCROLL_BAR_HALF_WIDTH across.
+func _scroll_bar_box(fill: Color) -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = fill
+	box.set_corner_radius_all(SCROLL_BAR_HALF_WIDTH)
+	box.set_content_margin_all(SCROLL_BAR_HALF_WIDTH)
+	return box
+
+
 # TextEdit styling (multi-line).
 func style_text_edit(text_edit: TextEdit) -> void:
 	text_edit.add_theme_color_override("font_color", WHITE_SOFT)
@@ -1006,15 +1303,12 @@ func build_centered_modal(
 	var panel_style: StyleBoxFlat = StyleBoxFlat.new()
 	panel_style.bg_color = PANEL_BG
 	panel_style.border_color = accent
-	panel_style.border_width_left = 2
-	panel_style.border_width_right = 2
-	panel_style.border_width_top = 2
-	panel_style.border_width_bottom = 2
+	panel_style.set_border_width_all(MODAL_BORDER_WIDTH)
 	panel_style.content_margin_left = 28
 	panel_style.content_margin_right = 28
 	panel_style.content_margin_top = 22
 	panel_style.content_margin_bottom = 22
-	panel_style.set_corner_radius_all(CORNER_RADIUS)
+	panel_style.set_corner_radius_all(PANEL_RADIUS)
 	panel.add_theme_stylebox_override("panel", panel_style)
 	panel.anchor_left = 0.5
 	panel.anchor_right = 0.5
@@ -1034,7 +1328,8 @@ func build_centered_modal(
 
 	var title_lbl: Label = Label.new()
 	title_lbl.text = title
-	style_label(title_lbl, accent, 16, true)
+	style_heading(title_lbl, MODAL_TITLE_FONT_SIZE, accent)
+	title_lbl.uppercase = true
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title_lbl)
 

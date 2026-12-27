@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://borpa6qo26geo"]
 
 [ext_resource type="Script" uid="uid://886lbtll1qkr" path="res://scripts/journey_select/JourneySelect.gd" id="1_jsel"]
-[ext_resource type="Script" uid="uid://dscg7dyswe1h7" path="res://scripts/main/AnimatedBackground.gd" id="2_abg"]
 
 [node name="root" type="Control" unique_id=261649514]
 layout_mode = 3
@@ -15,10 +14,6 @@ script = ExtResource("1_jsel")
 [node name="Background" type="ColorRect" parent="." unique_id=744543218]
 layout_mode = 0
 color = Color(0, 0, 0, 1)
-
-[node name="AnimatedBackground" type="Control" parent="." unique_id=1577566533]
-anchors_preset = 0
-script = ExtResource("2_abg")
 
 [node name="TopBar" type="HBoxContainer" parent="." unique_id=2122763902]
 layout_mode = 0

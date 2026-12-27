@@ -244,7 +244,7 @@ func _end() -> void:
 				hold_secs = FLAWLESS_HOLD_SECS
 				UISound.jackpot_sting()
 				MiniGameFx.burst(_table, _table.size / 2.0, 1.0, _style)
-				MiniGameFx.show_banner(self, _word("flawless"), FLAWLESS_HOLD_SECS)
+				MiniGameFx.show_banner(self, _word("flawless"), FLAWLESS_HOLD_SECS, _style)
 		MemoryPairsGame.END_TIME:
 			_show_ending_moment("failed")
 			headline = "TIME'S UP  —  " + headline

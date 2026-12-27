@@ -6,10 +6,17 @@ extends Control
 # Reads/writes all settings through the SettingsService autoload.
 # ---------------------------------------------------------------------------
 
-const TOP_BAR_HEIGHT: int = 64
-const TAB_BAR_HEIGHT: int = 48
-const PANEL_HALF_W: int = 480
+const SideTabs: GDScript = preload("res://scripts/options/SideTabs.gd")
+const TOP_BAR_HEIGHT: int = UITheme.HEADER_HEIGHT
+# The tabs run down the left side, and the panel takes the rest of the window.
+const PAGE_MARGIN: int = 28
+const SIDE_TABS_WIDTH: int = 220
+const SIDE_TABS_GAP: int = 16
 const PANEL_PAD_V: int = 24
+const PANEL_PAD_X: int = 32
+# The settings keep to a width a row still reads across; a wider panel leaves the rest of its room empty.
+const CONTENT_MAX_WIDTH: int = 1180
+const CONTENT_RIGHT_MARGIN: int = 24
 const BORDER_WIDTH: int = 3
 const ROW_LABEL_W: int = 260
 const ROW_LABEL_SIZE: int = 14
@@ -27,6 +34,13 @@ const OSCILLATE_SOURCE_CHOICES: Array = ["", "stroke_rate", "vibe1", "vibe2"]
 const FFMPEG_PACK_URL: String = "https://github.com/%s/releases/tag/ffmpeg-tools"
 const SLIDER_MIN_W: int = 260
 const VALUE_LABEL_W: int = 64
+const HINT_FONT_SIZE: int = 12
+# A switch's explanation sits on its row when it is this short or shorter; a longer one goes under the row.
+const HINT_BESIDE_MAX_CHARS: int = 130
+const HINT_BESIDE_MIN_W: int = 180
+# A sound's volume, on the same row as the switch for that sound.
+const SOUND_SLIDER_W: int = 260
+const MERGED_ROW_GAP: int = 40
 
 # Tab categories. Each groups a set of sections; only one tab is shown at a time.
 # GENERAL: the app. CONNECTION: how each device connects. DEVICES: what the devices do. TIMING: when
@@ -209,7 +223,7 @@ var _filler_range_slider: RangeSlider = null
 
 # Tab bar + references to the three code-built sections, needed so tab
 # switching can toggle their visibility alongside the scene-built sections.
-var _tab_bar: TabBar = null
+var _tab_bar: VBoxContainer = null  # a SideTabs
 var _range_section: VBoxContainer = null  # STROKE: range, home, ease, max speed
 var _multi_axis_section: VBoxContainer = null  # MULTI-AXIS: your device, axis ranges, Auto Twist
 var _vibration_section: VBoxContainer = null  # VIBRATION: intensity
@@ -311,6 +325,7 @@ func _ready() -> void:
 	_leave_the_wheel_to_the_page()
 	_apply_layout()
 	_apply_theme()
+	_merge_short_rows()
 	_populate_resolution_dropdown()
 	_refresh_serial_ports()
 	_load_settings()
@@ -323,7 +338,7 @@ func _ready() -> void:
 	# Keyboard: Tab walks the controls (the page scrolls to follow), and it starts on the tabs, so
 	# ←/→ pick a page straight away.
 	($ContentPanel/ContentScroll as ScrollContainer).follow_focus = true
-	_tab_bar.grab_focus.call_deferred()
+	_tab_bar.take_focus.call_deferred()
 
 
 # Esc closes Options, the same as BACK — unless something opened on top of it (a dialog, the sync
@@ -354,30 +369,36 @@ func _apply_layout() -> void:
 	_bg.offset_right = 0
 	_bg.offset_bottom = 0
 
-	var animated_bg: Control = $AnimatedBackground
-	animated_bg.anchor_right = 1.0
-	animated_bg.anchor_bottom = 1.0
+	var glow: TextureRect = UITheme.make_backdrop_glow()
+	add_child(glow)
+	move_child(glow, _bg.get_index() + 1)
+	var bar: PanelContainer = PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", UITheme.header_box())
+	bar.anchor_right = 1.0
+	bar.offset_bottom = TOP_BAR_HEIGHT
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bar)
+	move_child(bar, glow.get_index() + 1)
 
 	_top_bar.anchor_right = 1.0
 	_top_bar.anchor_bottom = 0.0
 	_top_bar.offset_left = 16
 	_top_bar.offset_right = -16
 	_top_bar.offset_bottom = TOP_BAR_HEIGHT
-	_top_bar.add_theme_constant_override("separation", 0)
+	_top_bar.add_theme_constant_override("separation", 14)
+	for in_the_bar: Control in [_back_btn, _title_lbl]:
+		in_the_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-	_content_panel.anchor_left = 0.5
-	_content_panel.anchor_right = 0.5
+	_content_panel.anchor_left = 0.0
+	_content_panel.anchor_right = 1.0
 	_content_panel.anchor_top = 0.0
 	_content_panel.anchor_bottom = 1.0
-	_content_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_content_panel.offset_left = -PANEL_HALF_W
-	_content_panel.offset_right = PANEL_HALF_W
-	_content_panel.offset_top = TOP_BAR_HEIGHT + TAB_BAR_HEIGHT + PANEL_PAD_V
+	_content_panel.offset_left = PAGE_MARGIN + SIDE_TABS_WIDTH + SIDE_TABS_GAP
+	_content_panel.offset_right = -PAGE_MARGIN
+	_content_panel.offset_top = TOP_BAR_HEIGHT + PANEL_PAD_V
 	_content_panel.offset_bottom = -PANEL_PAD_V
-
-	($ContentPanel/ContentScroll/MarginWrapper as MarginContainer).add_theme_constant_override(
-		"margin_right", 24
-	)
+	_content_panel.resized.connect(_keep_content_readable)
+	_keep_content_readable()
 
 	# Wider inter-section spacing — the old fixed gap spacer nodes are hidden
 	# below now that each tab shows only a few sections at a time.
@@ -490,35 +511,21 @@ func _apply_layout() -> void:
 	var ui_sound_hint: Label = Label.new()
 	ui_sound_hint.text = "Click feedback blips on menus and buttons."
 	ui_sound_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(ui_sound_hint, UITheme.TEXT_HINT, 11, false)
-	audio_section.add_child(ui_sound_hint)
+	_style_label(ui_sound_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(ui_sound_row, audio_section, ui_sound_hint)
 
-	# ── UI Sound Volume row (code-generated, appended to AudioSection) ────────
-	var ui_vol_row: HBoxContainer = HBoxContainer.new()
-	ui_vol_row.add_theme_constant_override("separation", 16)
-	audio_section.add_child(ui_vol_row)
-
-	var ui_vol_lbl: Label = Label.new()
-	ui_vol_lbl.text = "UI SOUND VOLUME"
-	ui_vol_lbl.custom_minimum_size = Vector2(ROW_LABEL_W, 0)
-	_style_label(ui_vol_lbl, UITheme.WHITE_SOFT, 14, false)
-	ui_vol_row.add_child(ui_vol_lbl)
-
+	# ── UI sound volume, at the end of the UI SOUNDS row ──────────────────────
 	_ui_sound_slider = HSlider.new()
 	_ui_sound_slider.min_value = 0.0
 	_ui_sound_slider.max_value = 1.0
 	_ui_sound_slider.step = 0.01
 	_ui_sound_slider.value = 0.6
-	_ui_sound_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ui_sound_slider.custom_minimum_size = Vector2(SLIDER_MIN_W, 0)
-	_style_slider(_ui_sound_slider)
-	ui_vol_row.add_child(_ui_sound_slider)
 
 	_ui_sound_value_lbl = Label.new()
 	_ui_sound_value_lbl.text = "60%"
 	_ui_sound_value_lbl.custom_minimum_size = Vector2(VALUE_LABEL_W, 0)
 	_style_label(_ui_sound_value_lbl, UITheme.PURPLE_BRIGHT, 14, false)
-	ui_vol_row.add_child(_ui_sound_value_lbl)
+	_add_volume_to_row(ui_sound_row, _ui_sound_slider, _ui_sound_value_lbl, "UI sound volume")
 
 	_ui_sound_slider.value_changed.connect(
 		func(v: float) -> void:
@@ -557,33 +564,22 @@ func _apply_layout() -> void:
 		+ "click is a hint in itself."
 	)
 	game_sound_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(game_sound_hint, UITheme.TEXT_HINT, 11, false)
-	audio_section.add_child(game_sound_hint)
+	_style_label(game_sound_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(game_sound_row, audio_section, game_sound_hint)
 
-	var game_vol_row: HBoxContainer = HBoxContainer.new()
-	game_vol_row.add_theme_constant_override("separation", 16)
-	audio_section.add_child(game_vol_row)
-
-	var game_vol_lbl: Label = Label.new()
-	game_vol_lbl.text = "GAME SOUND VOLUME"
-	game_vol_lbl.custom_minimum_size = Vector2(ROW_LABEL_W, 0)
-	_style_label(game_vol_lbl, UITheme.WHITE_SOFT, 14, false)
-	game_vol_row.add_child(game_vol_lbl)
-
+	# Game sound volume, at the end of the GAME SOUNDS row.
 	_game_sound_slider = HSlider.new()
 	_game_sound_slider.min_value = 0.0
 	_game_sound_slider.max_value = 1.0
 	_game_sound_slider.step = 0.01
 	_game_sound_slider.value = SettingsService.DEFAULT_GAME_SOUND_VOLUME
-	_game_sound_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_game_sound_slider.custom_minimum_size = Vector2(SLIDER_MIN_W, 0)
-	_style_slider(_game_sound_slider)
-	game_vol_row.add_child(_game_sound_slider)
 
 	_game_sound_value_lbl = Label.new()
 	_game_sound_value_lbl.custom_minimum_size = Vector2(VALUE_LABEL_W, 0)
 	_style_label(_game_sound_value_lbl, UITheme.PURPLE_BRIGHT, 14, false)
-	game_vol_row.add_child(_game_sound_value_lbl)
+	_add_volume_to_row(
+		game_sound_row, _game_sound_slider, _game_sound_value_lbl, "Game sound volume"
+	)
 
 	_game_sound_slider.value_changed.connect(
 		func(v: float) -> void:
@@ -743,7 +739,7 @@ func _apply_layout() -> void:
 	var story_hint: Label = Label.new()
 	story_hint.text = "Enlarges fork, boss-intro and storyboard text only — the HUD and buttons keep their size. Applies to the next screen that opens."
 	story_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(story_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(story_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	access_section.add_child(story_hint)
 
 	var tip_row: HBoxContainer = HBoxContainer.new()
@@ -782,13 +778,13 @@ func _apply_layout() -> void:
 	var tip_hint: Label = Label.new()
 	tip_hint.text = "Enlarges every tooltip, including the journey builder's."
 	tip_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(tip_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(tip_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	access_section.add_child(tip_hint)
 
 	var ui_scale_hint: Label = Label.new()
 	ui_scale_hint.text = "Scales the entire interface. Raise it if menus look small on a high-resolution or 4K display."
 	ui_scale_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(ui_scale_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(ui_scale_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	display_section.add_child(ui_scale_hint)
 
 	# ── Beat Bar row (code-generated, appended to DisplaySection) ────────────
@@ -825,8 +821,8 @@ func _apply_layout() -> void:
 	var beat_hint: Label = Label.new()
 	beat_hint.text = "Shows upcoming stroke beats scrolling toward a hit-line during play. Pick the marker shape on the right."
 	beat_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(beat_hint, UITheme.TEXT_HINT, 11, false)
-	_hud_section.add_child(beat_hint)
+	_style_label(beat_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(beat_row, _hud_section, beat_hint)
 
 	# ── Round Timer row ─────────────────────────────────────────────────────
 	var timer_row: HBoxContainer = HBoxContainer.new()
@@ -852,8 +848,8 @@ func _apply_layout() -> void:
 	var timer_hint: Label = Label.new()
 	timer_hint.text = "Shows the time left in the current round on the HUD. Hidden along with the rest of the HUD by effects that conceal it."
 	timer_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(timer_hint, UITheme.TEXT_HINT, 11, false)
-	_hud_section.add_child(timer_hint)
+	_style_label(timer_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(timer_row, _hud_section, timer_hint)
 
 	# ── JOURNEY BUILDER section: kept apart from the rows a player needs ─────────
 	_builder_section = _make_section("JOURNEY BUILDER")
@@ -880,8 +876,8 @@ func _apply_layout() -> void:
 	var bldbg_hint: Label = Label.new()
 	bldbg_hint.text = "Animated orbs behind the journey builder canvas. Turn off for a plain black background (less motion, lighter on the GPU). Applies next time the builder opens."
 	bldbg_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(bldbg_hint, UITheme.TEXT_HINT, 11, false)
-	_builder_section.add_child(bldbg_hint)
+	_style_label(bldbg_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(bldbg_row, _builder_section, bldbg_hint)
 
 	_add_accessibility_toggle(
 		display_section,
@@ -896,6 +892,26 @@ func _apply_layout() -> void:
 	)
 	if OS.get_name() == "Windows":
 		_add_renderer_row(display_section)
+	_add_accessibility_toggle(
+		display_section,
+		"COVER ON THE MAIN MENU",
+		SettingsService.get_menu_cover_shown(),
+		SettingsService.set_menu_cover_shown,
+		(
+			"Shows the cover of the journey you last played behind the main menu. Turn this off to keep the "
+			+ "main menu plain. Applies the next time the main menu opens."
+		)
+	)
+	_add_accessibility_toggle(
+		display_section,
+		"MENU MOTION",
+		SettingsService.get_menu_motion_enabled(),
+		SettingsService.set_menu_motion_enabled,
+		(
+			"The main menu's backdrop moves slowly: it drifts, soft lights wander over it and specks of light "
+			+ "rise. Turn this off for a still menu. Applies the next time the main menu opens."
+		)
+	)
 
 	# ── Update Check row (code-generated, appended to DisplaySection) ─────────
 	_updates_section = _make_section("UPDATES")
@@ -922,8 +938,8 @@ func _apply_layout() -> void:
 	var upd_hint: Label = Label.new()
 	upd_hint.text = "Pings GitHub once per launch for a newer build and shows a banner. Off = no network call."
 	upd_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(upd_hint, UITheme.TEXT_HINT, 11, false)
-	_updates_section.add_child(upd_hint)
+	_style_label(upd_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(upd_row, _updates_section, upd_hint)
 
 	for label_path in [
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/OutputSection/OutputModeRow/OutputModeLabel",
@@ -999,7 +1015,7 @@ func _apply_layout() -> void:
 	var hint: Label = Label.new()
 	hint.text = "Hard-clamps the stroke to this range. Reaches every stroker: serial, Intiface and the Handy."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	range_section.add_child(hint)
 
 	# ── Your device (declared axis profile) ─────────────────────────────────
@@ -1028,7 +1044,7 @@ func _apply_layout() -> void:
 		+ "Twist is offered, so you never get one you can't feel. It doesn't change what is sent."
 	)
 	profile_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(profile_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(profile_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	multi_axis_section.add_child(profile_hint)
 
 	_device_profile_note = Label.new()
@@ -1049,7 +1065,7 @@ func _apply_layout() -> void:
 	var axis_hint: Label = Label.new()
 	axis_hint.text = "Per-axis range for multi-axis devices (OSR2, SR6), serial only. The stroke uses STROKE RANGE under STROKE."
 	axis_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(axis_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(axis_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	multi_axis_section.add_child(axis_hint)
 	_axis_ranges_hint = axis_hint
 
@@ -1113,7 +1129,7 @@ func _apply_layout() -> void:
 		+ "instead. Scaled by the Twist range above, so a narrow window makes even Strong subtle."
 	)
 	twist_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(twist_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(twist_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	multi_axis_section.add_child(twist_hint)
 	_auto_twist_hint = twist_hint
 
@@ -1198,7 +1214,7 @@ func _apply_layout() -> void:
 	var home_hint: Label = Label.new()
 	home_hint.text = "Where the stroke rests when playback pauses or stops, and how long it takes to get there. Other axes always return to centre."
 	home_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(home_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(home_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	range_section.add_child(home_hint)
 
 	# ── Vibration Intensity row ──────────────────────────────────────────────
@@ -1240,7 +1256,7 @@ func _apply_layout() -> void:
 	var vibe_hint: Label = Label.new()
 	vibe_hint.text = "Scales output strength for vibrators connected through Intiface. No effect on strokers."
 	vibe_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(vibe_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(vibe_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	vibration_section.add_child(vibe_hint)
 
 	# ── Max Stroke Speed row ─────────────────────────────────────────────────
@@ -1282,7 +1298,7 @@ func _apply_layout() -> void:
 	var speed_hint: Label = Label.new()
 	speed_hint.text = "Caps how fast strokers move: faster strokes are slowed to this limit. Measured in units per second, where a stroke runs 0–100 units from end to end, so 200 units/s is one full stroke down and back up each second. Off = unlimited."
 	speed_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(speed_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(speed_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	range_section.add_child(speed_hint)
 
 	# ── Storyboard Filler section (built entirely in code) ────────────────────
@@ -1421,7 +1437,7 @@ func _apply_layout() -> void:
 	var filler_hint: Label = Label.new()
 	filler_hint.text = "Keeps the device active during storyboard scenes with a repeating alternating stroke. Stays inside STROKE RANGE. A scene that sets its own range and speed uses those instead, unless you switch that off."
 	filler_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(filler_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(filler_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	filler_section.add_child(filler_hint)
 
 	# ── Journey storage location row (inserted into JourneysSection) ──────────
@@ -1585,7 +1601,7 @@ func _build_accessibility_section(display_section: VBoxContainer) -> VBoxContain
 		+ "once; each screen takes the new colours as it opens."
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 
 	section.add_child(ColourModePreview.new())
@@ -1670,7 +1686,7 @@ func _add_renderer_row(section: VBoxContainer) -> void:
 		+ "."
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 
 
@@ -1726,7 +1742,7 @@ func _build_language_section(display_section: VBoxContainer) -> VBoxContainer:
 		+ "Names, tags and writing inside your journeys always show as you authored them."
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 	return section
 
@@ -1756,27 +1772,17 @@ func _on_language_selected(index: int) -> void:
 # ---------------------------------------------------------------------------
 
 
-# Builds the category tab bar and shows the first tab. The tab bar floats
-# between the top bar and the content panel; switching tabs toggles the
-# visibility of each section rather than reparenting (the rest of this file
-# addresses sections by absolute node path, which reparenting would break).
+# Builds the category tabs, down the left side of the panel, and shows the first one. Switching tabs
+# toggles the visibility of each section rather than reparenting (the rest of this file addresses
+# sections by absolute node path, which reparenting would break).
 func _build_tabs() -> void:
-	_tab_bar = TabBar.new()
+	_tab_bar = SideTabs.new()
+	_tab_bar.offset_left = PAGE_MARGIN
+	_tab_bar.offset_right = PAGE_MARGIN + SIDE_TABS_WIDTH
+	_tab_bar.offset_top = TOP_BAR_HEIGHT + PANEL_PAD_V
+	add_child(_tab_bar)
 	for tab_name: String in TAB_NAMES:
 		_tab_bar.add_tab(tab_name)
-	_tab_bar.clip_tabs = false
-	_tab_bar.tab_alignment = TabBar.ALIGNMENT_CENTER
-	_tab_bar.focus_mode = Control.FOCUS_ALL  # ←/→ switch tabs once it has focus
-	_tab_bar.anchor_left = 0.5
-	_tab_bar.anchor_right = 0.5
-	_tab_bar.anchor_top = 0.0
-	_tab_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_tab_bar.offset_left = -PANEL_HALF_W
-	_tab_bar.offset_right = PANEL_HALF_W
-	_tab_bar.offset_top = TOP_BAR_HEIGHT
-	_tab_bar.offset_bottom = TOP_BAR_HEIGHT + TAB_BAR_HEIGHT
-	_style_tab_bar(_tab_bar)
-	add_child(_tab_bar)
 
 	# A caller sending the player somewhere specific (the first-run device prompt → CONNECTION) names the
 	# tab before adding the screen; anything else, or an unknown name, opens on the first tab as before.
@@ -1786,23 +1792,12 @@ func _build_tabs() -> void:
 	_on_tab_changed(first_tab)
 
 
-# The selected tab is white on a filled purple tab with a bright edge; the others are readable purple
-# on the dark fill (they were 1.8:1), so the open tab stands out by brightness, not hue alone.
-func _style_tab_bar(tabs: TabBar) -> void:
-	tabs.add_theme_color_override("font_selected_color", UITheme.WHITE_SOFT)
-	tabs.add_theme_color_override("font_unselected_color", UITheme.PURPLE_TEXT)
-	tabs.add_theme_color_override("font_hovered_color", UITheme.WHITE_SOFT)
-	tabs.add_theme_font_size_override("font_size", 14)
-	tabs.add_theme_stylebox_override(
-		"tab_selected", _make_btn_style(UITheme.PURPLE_BRIGHT, UITheme.PURPLE_MID)
+# Holds the settings to a width a row still reads across, however wide the panel is.
+func _keep_content_readable() -> void:
+	var spare: float = _content_panel.size.x - 2.0 * PANEL_PAD_X - CONTENT_MAX_WIDTH
+	($ContentPanel/ContentScroll/MarginWrapper as MarginContainer).add_theme_constant_override(
+		"margin_right", maxi(CONTENT_RIGHT_MARGIN, roundi(spare))
 	)
-	tabs.add_theme_stylebox_override(
-		"tab_unselected", _make_btn_style(UITheme.BORDER, UITheme.PURPLE_DARK)
-	)
-	tabs.add_theme_stylebox_override(
-		"tab_hovered", _make_btn_style(UITheme.PURPLE_BRIGHT, UITheme.PURPLE_DARK)
-	)
-	tabs.add_theme_stylebox_override("tab_focus", UITheme.focus_ring_style())
 
 
 # Shows the sections that belong to tab `idx` and hides all others.
@@ -1853,11 +1848,12 @@ func _devices_tab_family(section: Control) -> String:
 func _apply_theme() -> void:
 	_bg.color = UITheme.BG
 
-	_style_label(_title_lbl, UITheme.PURPLE_BRIGHT, 18, true)
+	UITheme.style_heading(_title_lbl, 20)
+	_title_lbl.uppercase = true
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	_style_button(_back_btn, UITheme.MAGENTA)
+	UITheme.style_button_quiet(_back_btn)
 	_style_button(_open_folder_btn, UITheme.PURPLE_MID)
 	_style_connect_button(_connect_btn, false)
 	_scan_btn.text = "SCAN"
@@ -1920,24 +1916,12 @@ func _apply_theme() -> void:
 
 
 func _style_panel() -> void:
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = UITheme.PANEL_BG
-	s.border_color = UITheme.PURPLE_BRIGHT
-	s.border_width_left = BORDER_WIDTH
-	s.border_width_right = BORDER_WIDTH
-	s.border_width_top = BORDER_WIDTH
-	s.border_width_bottom = BORDER_WIDTH
-	s.corner_radius_top_left = 4
-	s.corner_radius_top_right = 4
-	s.corner_radius_bottom_left = 4
-	s.corner_radius_bottom_right = 4
-	s.shadow_color = Color(UITheme.MAGENTA.r, UITheme.MAGENTA.g, UITheme.MAGENTA.b, 0.5)
-	s.shadow_size = 12
-	s.content_margin_left = 32
-	s.content_margin_right = 32
-	s.content_margin_top = 28
-	s.content_margin_bottom = 28
-	_content_panel.add_theme_stylebox_override("panel", s)
+	var box: StyleBoxFlat = UITheme.panel_box()
+	box.content_margin_left = PANEL_PAD_X
+	box.content_margin_right = PANEL_PAD_X
+	box.content_margin_top = 28
+	box.content_margin_bottom = 28
+	_content_panel.add_theme_stylebox_override("panel", box)
 
 
 func _make_separator_style() -> StyleBoxFlat:
@@ -1961,9 +1945,60 @@ func _make_btn_style(border: Color, fill: Color) -> StyleBoxFlat:
 	return UITheme.make_btn_style(border, fill, 18, 10)
 
 
-# ON is white text on a filled purple button with a bright edge; OFF is readable purple on the dark
-# fill. The words say which, so the state never rests on colour alone.
+# An on/off setting is the kit's switch.
 func _style_toggle(btn: Button, pressed: bool) -> void:
+	UITheme.style_switch(btn, pressed)
+
+
+# Where a switch's explanation goes: on the row itself, after the switch, when it is short enough to read there;
+# otherwise under the row, in `section`.
+func _place_switch_hint(row: HBoxContainer, section: Control, hint: Label) -> void:
+	if hint.text.length() > HINT_BESIDE_MAX_CHARS:
+		section.add_child(hint)
+		return
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hint.custom_minimum_size.x = HINT_BESIDE_MIN_W
+	row.add_child(hint)
+
+
+# Puts a sound's volume slider and its figure at the end of that sound's own row.
+func _add_volume_to_row(
+	row: HBoxContainer, slider: HSlider, value_label: Label, tip: String
+) -> void:
+	slider.custom_minimum_size = Vector2(SOUND_SLIDER_W, 0)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.tooltip_text = tip
+	_style_slider(slider)
+	row.add_child(slider)
+	row.add_child(value_label)
+
+
+# Rows that are short enough to share a line do: RESOLUTION follows FULLSCREEN, and the journeys folder's own
+# button ends the STORAGE LOCATION row. Runs once, after the theme, which still finds these by their first places.
+func _merge_short_rows() -> void:
+	var display: Node = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/DisplaySection
+	var fullscreen_row: HBoxContainer = display.get_node("FullscreenRow")
+	var resolution_row: HBoxContainer = display.get_node("ResolutionRow")
+	var gap: Control = Control.new()
+	gap.custom_minimum_size = Vector2(MERGED_ROW_GAP, 0)
+	fullscreen_row.add_child(gap)
+	var resolution_label: Label = resolution_row.get_node("ResLabel")
+	resolution_label.custom_minimum_size = Vector2.ZERO
+	for moved: Node in resolution_row.get_children():
+		moved.reparent(fullscreen_row)
+	resolution_row.visible = false
+
+	var journeys: Node = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/JourneysSection
+	var open_row: HBoxContainer = journeys.get_node("JourneysRow")
+	_open_folder_btn.reparent(_journeys_browse_btn.get_parent())
+	UITheme.style_button_quiet(_open_folder_btn)
+	open_row.visible = false
+
+
+# A MY DEVICES tick keeps a button's look, since it carries a name: white text on a filled purple button with a
+# bright edge when ticked, readable purple on the dark fill when not.
+func _style_tick_button(btn: Button, pressed: bool) -> void:
 	var edge: Color = UITheme.PURPLE_BRIGHT if pressed else UITheme.BORDER
 	var fill: Color = UITheme.PURPLE_MID if pressed else UITheme.PURPLE_DARK
 	btn.add_theme_color_override(
@@ -2628,7 +2663,7 @@ func _build_transcode_section() -> void:
 
 	_ffmpeg_status_label = Label.new()
 	_ffmpeg_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(_ffmpeg_status_label, UITheme.TEXT_HINT, 11, false)
+	_style_label(_ffmpeg_status_label, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(_ffmpeg_status_label)
 
 	# Whether ffmpeg is actually present, stated up front rather than only after pressing TEST.
@@ -2667,7 +2702,7 @@ func _build_transcode_section() -> void:
 	var get_hint: Label = Label.new()
 	get_hint.text = "Needed to build journeys and to play randomizer runs — playing a downloaded journey doesn't need it. Unzip the download into the install folder above: that folder lives in your user data and survives game updates, whereas a copy placed beside the game's .exe is replaced by every new build."
 	get_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(get_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(get_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(get_hint)
 
 	# Auto-transcode master toggle.
@@ -2697,8 +2732,8 @@ func _build_transcode_section() -> void:
 	var hint: Label = Label.new()
 	hint.text = "On (recommended): videos are converted on save so they'll play — a codec the player can't decode is transcoded, H.264 in a format it can't sample cheaply (10-bit, 4:2:2) is re-encoded, and a playable stream in a container it can't open (.ts, .ogv, .wmv) is remuxed. Off: videos are copied as-is and ffmpeg isn't needed — only use this if you prepare compatible videos yourself. Leave FFmpeg Folder empty to use the bundled copy; set it only if the bundled ffmpeg won't run (e.g. under Wine)."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
-	section.add_child(hint)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(auto_row, section, hint)
 
 
 func _refresh_ffmpeg_path_label() -> void:
@@ -3378,7 +3413,7 @@ func _build_routing_section() -> void:
 	var hint: Label = Label.new()
 	hint.text = "The stroker you connect is used by itself; with more than one connected, press USE AS STROKER on the one to use. Map each vibrator below; constrict runs automatically from stroke activity."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 	_build_oscillate_section()
 
@@ -3517,7 +3552,7 @@ func _build_handy_section() -> void:
 		+ "a fraction of a second later."
 	)
 	disclosure.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(disclosure, UITheme.TEXT_HINT, 11, false)
+	_style_label(disclosure, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(disclosure)
 
 
@@ -3605,7 +3640,7 @@ func _build_autoblow_section() -> void:
 		+ "Stroke items, curses and your stroke range reach it, landing a second or two after a change."
 	)
 	disclosure.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(disclosure, UITheme.TEXT_HINT, 11, false)
+	_style_label(disclosure, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(disclosure)
 
 
@@ -3685,7 +3720,7 @@ func _build_restim_section() -> void:
 	var hint: Label = Label.new()
 	hint.text = "Streams the round's funscripts to restim as E-Stim Full T-code over WebSocket. Connecting turns the serial device off. Per-axis levels (Volume, Alpha/Beta, Carrier, Pulse, Vibration) live under E-STIM DEVICE on the Device tab."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 
 	# Seed controls BEFORE connecting handlers so setup doesn't fire saves.
@@ -3742,7 +3777,7 @@ func _build_restim_axes_section() -> void:
 		+ "with an e-stim device connected."
 	)
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(summary, UITheme.TEXT_HINT, 11, false)
+	_style_label(summary, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(summary)
 
 	# Full-width and bordered — the builder's expander look — so the closed section is still obvious.
@@ -3763,7 +3798,7 @@ func _build_restim_axes_section() -> void:
 	var hint: Label = Label.new()
 	hint.text = "Motion axes (Alpha/Beta/Carrier/Pulse-freq/Vib1) follow their funscripts when a round provides them; these sliders set every other axis. Raise Volume — at 0 restim is silent. Changes apply live to a connected session."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	_restim_axes_body.add_child(hint)
 
 	for group: Array in RESTIM_AXIS_GROUPS:
@@ -3803,7 +3838,7 @@ func _build_my_devices_sections() -> void:
 	hint.text = "Tick what you own. The rest is folded away under OTHER DEVICES."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(400, 0)  # an autowrap label with no width grows tall
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	_my_devices_section.add_child(hint)
 
 	_other_devices_section = VBoxContainer.new()
@@ -3869,10 +3904,9 @@ func _families_in_use() -> Array:
 	return MyDevices.in_use(connected, stroke_family, with_saved_key)
 
 
-# A tick is the screen's ON/OFF toggle look with the family's name on it; ✓ marks a ticked one, so it
-# does not rest on colour alone.
+# A tick is a button with the family's name on it; ✓ marks a ticked one, so it does not rest on colour alone.
 func _style_my_device_tick(tick: Button, family: String) -> void:
-	_style_toggle(tick, tick.button_pressed)
+	_style_tick_button(tick, tick.button_pressed)
 	var family_label: String = str(MyDevices.TICK_LABELS.get(family, family.to_upper()))
 	tick.text = ("✓ " + family_label) if tick.button_pressed else family_label
 
@@ -4191,7 +4225,7 @@ func _add_row_hint(parent: VBoxContainer, text: String) -> void:
 	var hint: Label = Label.new()
 	hint.text = text
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	parent.add_child(hint)
 
 
@@ -4275,7 +4309,7 @@ func _refresh_routing_cards() -> void:
 		)
 		var lbl: Label = Label.new()
 		lbl.text = "No devices — connect Intiface and Scan."
-		_style_label(lbl, UITheme.TEXT_HINT, 11, false)
+		_style_label(lbl, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 		none_body.add_child(lbl)
 	else:
 		for entry: Dictionary in catalog:
@@ -4473,7 +4507,7 @@ func _add_oscillate_row(body: VBoxContainer, actuator_id: String, label_text: St
 	var rate_note: Label = Label.new()
 	rate_note.text = _oscillate_rate_note_text(SettingsService.get_oscillate_full_rate())
 	rate_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(rate_note, UITheme.TEXT_HINT, 11, false)
+	_style_label(rate_note, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	body.add_child(rate_note)
 	_oscillate_rate_notes.append(rate_note)
 
@@ -4973,5 +5007,5 @@ func _add_accessibility_toggle(
 	var hint: Label = Label.new()
 	hint.text = explanation
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
-	section.add_child(hint)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(row, section, hint)

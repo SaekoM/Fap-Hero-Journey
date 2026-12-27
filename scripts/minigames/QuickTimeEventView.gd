@@ -60,6 +60,8 @@ const RESULT_FONT_SIZE: int = 64
 const RESULT_HOLD_SECS: float = 0.8
 const RESULT_DETAIL_HOLD_SECS: float = 2.2
 const RESULT_DETAIL_OFFSET: float = 70.0
+const RESULT_EDGE_SIZE: int = 10  # the dark outline that keeps the result readable over a bright video
+const RESULT_DETAIL_EDGE_SIZE: int = 6
 const RESULT_FADE_SECS: float = 0.35
 
 # The end of an event that guarded an attack: DODGED sweeps a streak across the screen and bursts; HIT reddens
@@ -258,6 +260,9 @@ func show_result(text: String, colour: Color, detail: String = "") -> Label:
 	_clock_ms = float(_game.prompts[-1]["close_ms"]) + 1.0
 	queue_redraw()
 	var label: Label = _callout(text, colour, RESULT_FONT_SIZE, size / 2.0)
+	if style == null or style.is_apps_own:
+		label.add_theme_font_override("font", UITheme.heading_font())
+	_give_dark_edge(label, RESULT_EDGE_SIZE)
 	var leave: Tween = create_tween()
 	leave.tween_interval(RESULT_HOLD_SECS if detail == "" else RESULT_DETAIL_HOLD_SECS)
 	leave.tween_property(label, "modulate:a", 0.0, RESULT_FADE_SECS)
@@ -269,6 +274,7 @@ func show_result(text: String, colour: Color, detail: String = "") -> Label:
 			size / 2.0 + Vector2(0.0, RESULT_DETAIL_OFFSET)
 		)
 		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_give_dark_edge(words, RESULT_DETAIL_EDGE_SIZE)
 		leave.parallel().tween_property(words, "modulate:a", 0.0, RESULT_FADE_SECS)
 	leave.parallel().tween_property(self, "dim", 0.0, RESULT_FADE_SECS)
 	leave.tween_callback(released.emit)
@@ -298,6 +304,12 @@ func show_dodge_result(dodged: bool, detail: String = "") -> void:
 		shake.tween_property(self, "_shake_x", offset, SHAKE_STEP_SECS)
 	if _holds_round:
 		UISound.bust_sting()
+
+
+# A round's video can be any brightness, so the words that end an event carry their own dark outline.
+func _give_dark_edge(label: Label, edge_size: int) -> void:
+	label.add_theme_color_override("font_outline_color", UITheme.BG)
+	label.add_theme_constant_override("outline_size", edge_size)
 
 
 # The word lands from large and tilted, like a stamp.

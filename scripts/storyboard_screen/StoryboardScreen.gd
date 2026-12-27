@@ -686,6 +686,7 @@ func _apply_layout() -> void:
 
 	_fade.anchor_right = 1.0
 	_fade.anchor_bottom = 1.0
+	_add_bar_fade()
 
 	var inner: MarginContainer = $VNBar/Inner
 	inner.add_theme_constant_override("margin_left", 48)
@@ -730,6 +731,26 @@ func _apply_layout() -> void:
 	add_child(_skip_btn)
 
 
+# The app's own bar fades up into the picture: a strip directly above it, over the cast and under the hints. A
+# style's bar has a frame of its own and no fade.
+func _add_bar_fade() -> void:
+	var height: int = StoryboardStyle.bar_fade_height(_style)
+	if height <= 0:
+		return
+	var fade: TextureRect = TextureRect.new()
+	fade.texture = StoryboardStyle.bar_fade_texture()
+	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fade.stretch_mode = TextureRect.STRETCH_SCALE
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fade.anchor_right = 1.0
+	fade.anchor_top = 1.0
+	fade.anchor_bottom = 1.0
+	fade.offset_top = -VN_BAR_HEIGHT - height
+	fade.offset_bottom = -VN_BAR_HEIGHT
+	add_child(fade)
+	move_child(fade, _vn_bar.get_index())
+
+
 func _apply_theme() -> void:
 	_apply_text_rules()
 	_apply_look()
@@ -756,9 +777,8 @@ func _apply_look() -> void:
 	_vn_bar.add_theme_stylebox_override("panel", StoryboardStyle.bar_box(_style))
 	if StylePanel.draws_over_its_box(_style):
 		_vn_bar.draw.connect(func() -> void: StylePanel.draw_over_box(_vn_bar, _style))
-	_speaker.add_theme_color_override("font_color", StoryboardStyle.speaker_colour(_style))
 	# The speaker's name is a heading. The line is story text, and takes the typeface only where the author chose.
-	StyleFiles.give_heading_font(_speaker, _style)
+	StoryboardStyle.letter_speaker(_speaker, _style)
 	StyleFiles.give_story_font(_dialogue, _style)
 	_dialogue.add_theme_color_override("font_color", _style.text)
 	StoryboardStyle.style_skip_button(_skip_btn, _style)

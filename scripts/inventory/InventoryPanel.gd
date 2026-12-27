@@ -399,21 +399,17 @@ func _apply_layout() -> void:
 
 
 func _apply_theme() -> void:
-	var panel_style: StyleBoxFlat = StyleBoxFlat.new()
-	panel_style.bg_color = UITheme.PANEL_BG_DEEP
-	panel_style.border_color = UITheme.PURPLE_BRIGHT
-	panel_style.border_width_left = 3
-	panel_style.content_margin_left = 18
-	panel_style.content_margin_right = 18
-	panel_style.content_margin_top = 18
-	panel_style.content_margin_bottom = 18
-	_panel.add_theme_stylebox_override("panel", InventoryStyle.drawer_box(_style, panel_style))
+	_panel.add_theme_stylebox_override(
+		"panel", InventoryStyle.drawer_box(_style, UITheme.drawer_box())
+	)
 	_panel.draw.connect(_draw_drawer_picture)
 
 	_title.add_theme_color_override("font_color", _style.accent_words(UITheme.PURPLE_BRIGHT))
 	StyleFiles.give_heading_font(_title, _style)
 	_title.add_theme_font_size_override("font_size", 20)
 	_title.uppercase = true
+	if _style.is_apps_own:
+		UITheme.style_heading(_title, 20)
 
 	_subtitle.add_theme_color_override("font_color", _quiet_colour())
 	_subtitle.add_theme_font_size_override("font_size", 11)

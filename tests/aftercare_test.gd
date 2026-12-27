@@ -87,6 +87,25 @@ func test_a_copied_round_links_only_to_aftercare_copied_with_it() -> void:
 	)
 
 
+func test_a_round_a_storyboard_or_a_silent_fork_can_begin_aftercare() -> void:
+	assert_bool(JourneyGraph.can_begin_aftercare({"type": "round"})).is_true()
+	assert_bool(JourneyGraph.can_begin_aftercare({"type": "storyboard"})).is_true()
+	var silent_fork: Dictionary = {
+		"type": "fork", "data": {"resolution": "conditional", "silent": true}
+	}
+	assert_bool(JourneyGraph.can_begin_aftercare(silent_fork)).is_true()
+
+
+func test_a_fork_that_shows_its_screen_cannot_begin_aftercare() -> void:
+	var shown_fork: Dictionary = {"type": "fork", "data": {"resolution": "conditional"}}
+	assert_bool(JourneyGraph.can_begin_aftercare(shown_fork)).is_false()
+	# A player's choice needs its screen, so a stray silent flag on one does not count.
+	var choice_fork: Dictionary = {"type": "fork", "data": {"resolution": "choice", "silent": true}}
+	assert_bool(JourneyGraph.can_begin_aftercare(choice_fork)).is_false()
+	assert_bool(JourneyGraph.can_begin_aftercare({"type": "shop"})).is_false()
+	assert_bool(JourneyGraph.can_begin_aftercare({})).is_false()
+
+
 func test_aftercare_of_reads_rounds_only() -> void:
 	var g := _journey()
 	assert_str(JourneyGraph.aftercare_of(g, "boss")).is_equal("care1")

@@ -390,3 +390,28 @@ func test_an_open_fork_choice_ends_the_run_on_the_fork() -> void:
 	GameState.ResolveFork(0)
 	assert_bool(GameState.IsSequenceDone()).is_true()
 	assert_str(GameState.ReachedNode).is_equal("f")
+
+
+# CurrentFork is rebuilt field by field, so a fork setting not named there never reaches the fork screen.
+func test_current_fork_carries_choice_after_visits() -> void:
+	(
+		GameState
+		. StartJourney(
+			{
+				"start": "f",
+				"nodes":
+				{
+					"f":
+					{
+						"type": "fork",
+						"data": {"resolution": "random", "choice_after_visits": 3},
+						"out": [{"to": "e", "name": "left"}]
+					},
+					"e": {"type": "round", "data": {"name": "E"}, "out": [{"to": ""}]},
+				}
+			}
+		)
+	)
+	var fork: Dictionary = GameState.CurrentFork()
+	assert_int(int(fork["choice_after_visits"])).is_equal(3)
+	assert_int(ForkResolver.choice_after_visits(fork)).is_equal(3)

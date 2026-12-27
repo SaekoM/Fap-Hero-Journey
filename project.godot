@@ -15,6 +15,8 @@ config/version="1.0.0"
 run/main_scene="uid://2kqlt5tkvd2b"
 config/project_settings_override="user://override.cfg"
 config/features=PackedStringArray("4.6", "C#", "Forward Plus")
+boot_splash/bg_color=Color(0, 0, 0, 1)
+boot_splash/image="res://assets/brand/boot_splash.png"
 config/icon="uid://ulq88yyawpam"
 
 [audio]

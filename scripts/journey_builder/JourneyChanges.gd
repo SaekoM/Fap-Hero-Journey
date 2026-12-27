@@ -87,6 +87,7 @@ const WORDS_OF_DATA: Dictionary = {
 	"cond_decider": "fork rules",
 	"cond_metric": "fork rules",
 	"cond_pick": "fork rules",
+	"choice_after_visits": "fork rules",
 	"default_path": "fork rules",
 	"timeout_path": "fork rules",
 	"resolution": "fork rules",

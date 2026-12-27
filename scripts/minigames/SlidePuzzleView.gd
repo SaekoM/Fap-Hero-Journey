@@ -219,7 +219,7 @@ func _end() -> void:
 		_board.complete()
 		UISound.win_sting(SOLVED_STING_PITCH, true)
 		MiniGameFx.burst(_board, _board.size / 2.0, 1.0, _style)
-		MiniGameFx.show_banner(self, _word("solved"), SOLVED_HOLD_SECS)
+		MiniGameFx.show_banner(self, _word("solved"), SOLVED_HOLD_SECS, _style)
 		_device.play_axis_moves_then(MiniGameAxes.solved_flourish(), _device.ease_out)
 	else:
 		UISound.bust_sting()

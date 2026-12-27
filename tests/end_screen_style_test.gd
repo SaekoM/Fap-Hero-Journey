@@ -116,3 +116,16 @@ func test_square_particles_leave_confetti_square() -> void:
 	EndScreenStyle.dress_confetti(confetti, sparks)
 	assert_object(confetti.texture).is_null()
 	assert_float(confetti.scale_amount_max).is_equal(11.0)
+
+
+# A style's page is its surface, so its words read there as on a panel; a framed panel stands on the deep one.
+func test_a_styled_page_stands_on_the_styles_surface() -> void:
+	var page: JourneyStyle = JourneyStyle.resolve(
+		{"preset": JourneyStyle.PRESET_GIRLY, "layout": JourneyStyle.LAYOUT_PAGE},
+		{},
+		UITheme.COLOUR_MODE_OFF
+	)
+	assert_bool(EndScreenStyle.fills_the_page(page)).is_true()
+	assert_bool(EndScreenStyle.ground(page).is_equal_approx(Color(page.surface, 1.0))).is_true()
+	var tile: StyleBoxFlat = EndScreenStyle.tile_box(page)
+	assert_bool(tile.bg_color.is_equal_approx(Color(page.surface_card, 1.0))).is_true()

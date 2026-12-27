@@ -10,6 +10,17 @@ extends RefCounted
 #   Conditional → conditional_path(...)             (caller supplies score/coins value + is_owned + r + pick)
 #   Sacrifice   → path_affordable(...)              (caller supplies coins + is_owned)
 #   Player Choice → no logic here; the index is whatever the player clicks.
+#
+# A Random fork can also hand its choice to the player once they have been to it in enough earlier runs:
+# choice_after_visits / player_may_choose.
+
+# A fork's "PLAYER CHOOSES AFTER n VISITS": how many earlier runs must have reached it. Absent or 0: never.
+const CHOICE_AFTER_VISITS_KEY: String = "choice_after_visits"
+const CHOICE_AFTER_VISITS_DEFAULT: int = 1
+const CHOICE_AFTER_VISITS_MOST: int = 99
+# How the builder hands a test play the forks (node ids) its author asked to pick at: a test play has no
+# visits to go by, so such a fork rolls in it unless it is named here.
+const TEST_FORKS_TO_PICK_AT_META: String = "_test_forks_to_pick_at"
 
 
 # Picks the index whose cumulative-weight bracket contains r. `weights` are the
@@ -24,6 +35,22 @@ static func weighted_pick(weights: Array, r: int) -> int:
 		if r < acc:
 			return i
 	return weights.size() - 1
+
+
+# How many earlier runs must have reached this fork before the player picks its path themselves. 0 when the
+# fork never hands the choice over: it is not a Random fork, it is silent (there is no screen to pick on), or
+# its author left the setting off.
+static func choice_after_visits(fork: Dictionary) -> int:
+	if str(fork.get("resolution", "choice")) != "random" or bool(fork.get("silent", false)):
+		return 0
+	return clampi(int(fork.get(CHOICE_AFTER_VISITS_KEY, 0)), 0, CHOICE_AFTER_VISITS_MOST)
+
+
+# Whether the player picks this fork's path: its author's setting, against the player's `earlier_visits`
+# (the runs before this one that reached the fork). A fork met twice in one run still rolls the second time.
+static func player_may_choose(fork: Dictionary, earlier_visits: int) -> bool:
+	var visits_needed: int = choice_after_visits(fork)
+	return visits_needed > 0 and earlier_visits >= visits_needed
 
 
 # How a game-decided conditional fork chooses when several paths are met (a fork's cond_pick).

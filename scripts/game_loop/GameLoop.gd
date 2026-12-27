@@ -21,7 +21,26 @@ const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 # _load_video() body with that extension's API.
 # ---------------------------------------------------------------------------
 
-const HUD_BAR_HEIGHT: int = 68
+const HUD_BAR_HEIGHT: int = 60
+const EFFECT_CHIP_PAD_X: int = 10
+const EFFECT_CHIP_PAD_Y: int = 4
+const EFFECT_CHIP_FONT_SIZE: int = 11
+const EFFECT_CHIP_WASH: float = 0.12
+const OVERRIDE_CHIP_WASH: float = 0.14
+const TOAST_PAD_X: int = 20
+const TOAST_PAD_Y: int = 8
+const PAUSE_CARD_TITLE_FONT_SIZE: int = 14
+const PAUSE_CARD_KEY_FONT_SIZE: int = 11
+const MAP_HEADER_PAD_X: int = 28
+const BOSS_CARD_EDGE_WIDTH: int = 2  # heavier than any other card's, as a boss is
+const DEVICE_CARD_PAD_X: int = 40
+const DEVICE_CARD_PAD_Y: int = 30
+# The round's progress: a thin line across the whole screen, lying on the HUD bar's top edge.
+const PROGRESS_LINE_HEIGHT: int = 4
+const CHIPS_ROW_HEIGHT: int = 30
+const HUD_RULE_HEIGHT: int = 22
+# What parts the round's number from its name in the label's text ("ROUND 1 / 12  —  WARM UP").
+const ROUND_NAME_DASH: String = "—"
 # Minimum real cursor travel (px) for a mouse-motion event to count as "activity"
 # that reveals the HUD / cursor. Windows and some touchpads emit phantom
 # InputEventMouseMotion events with (near-)zero relative movement even when nothing
@@ -112,6 +131,10 @@ const BOSS_EFFECT_PARAMS: Array = [
 # Round timer (opt-in, Options → HUD). Built in code and added to the HUD bar, so it hides
 # with the rest of the HUD when a Fog effect conceals it.
 var _timer_lbl: Label = null
+# The round's name, beside its number (_round_lbl) and quieter than it.
+var _round_name_lbl: Label = null
+# The thin upright line between the bar's counters and its buttons.
+var _hud_rule: ColorRect = null
 @onready var _pause_btn: Button = $HUD/HUDBar/HUDLayout/PauseBtn
 @onready var _inv_btn: Button = $HUD/HUDBar/HUDLayout/InventoryBtn
 @onready var _menu_btn: Button = $HUD/HUDBar/HUDLayout/MenuBtn
@@ -189,6 +212,9 @@ var _round_rolls: Dictionary = {}
 var _rolls_to_replay: Dictionary = {}
 # Rounds restarted in this run, for the scoreboard.
 var _restarts_this_run: int = 0
+# This run's id, the same through any checkpoint save: a fork counts one visit for it however often the run
+# comes to the fork (ScoreboardService.count_fork_visit).
+var _run_id: String = ""
 # Rounds of this run that played, for any part of them, with the stroker dropped (PLAY ON WITHOUT IT, or the
 # pause switched off in Options). The run is marked for it, as it is for restarts.
 var _strokerless_rounds_this_run: int = 0
@@ -532,6 +558,9 @@ var _beat_bar: Control = null
 # return journey is the catalogue-model dict the builder reloads on the way back.
 var _test_mode: bool = false
 var _test_return_journey: Dictionary = {}
+# The Random forks (node ids) the author asked to pick at in this test play. A test play has no visits to
+# go by, so a fork with PLAYER CHOOSES AFTER rolls in it unless it is named here.
+var _test_forks_the_author_picks_at: Array = []
 # Seeds applied before the first node loads in a test play, so Conditional /
 # Sacrifice forks can be exercised from a chosen starting point.
 var _test_seed_score: int = 0
@@ -627,6 +656,11 @@ func _ready() -> void:
 		GameState.remove_meta("_test_seed_flags")
 		GameState.remove_meta("_test_seed_items")
 		GameState.remove_meta("_test_seed_counters")
+		_test_forks_the_author_picks_at = GameState.get_meta(
+			ForkResolver.TEST_FORKS_TO_PICK_AT_META, []
+		)
+		if GameState.has_meta(ForkResolver.TEST_FORKS_TO_PICK_AT_META):
+			GameState.remove_meta(ForkResolver.TEST_FORKS_TO_PICK_AT_META)
 
 	# Author-defined journey items — load into the inventory registry every run (fresh OR resumed),
 	# since they're journey definitions, not run-state. Before Reset so a fresh run's registry is
@@ -652,6 +686,12 @@ func _ready() -> void:
 	_restarts_this_run = int(GameState.get_meta("_restarts_so_far", 0))
 	if GameState.has_meta("_restarts_so_far"):
 		GameState.remove_meta("_restarts_so_far")
+	# A resumed run keeps the id it started with (set by JourneySelect from the save).
+	_run_id = str(GameState.get_meta(ScoreboardService.RUN_ID_SO_FAR_META, ""))
+	if GameState.has_meta(ScoreboardService.RUN_ID_SO_FAR_META):
+		GameState.remove_meta(ScoreboardService.RUN_ID_SO_FAR_META)
+	if _run_id == "":
+		_run_id = ScoreboardService.new_run_id()
 	_strokerless_rounds_this_run = int(
 		GameState.get_meta(ScoreboardService.STROKERLESS_ROUNDS_SO_FAR_META, 0)
 	)
@@ -719,13 +759,14 @@ func _build_round_timer() -> void:
 	# Font size + shrink-center match the scene's stat labels (see _apply_theme): 13, not 16, so the
 	# timer is the same size as the coins/points, and shrink-center so every stat box shares the row's
 	# vertical midpoint with the buttons instead of the emoji glyph inflating its height.
-	_timer_lbl.add_theme_font_size_override("font_size", 13)
+	HudStyle.letter_bar_figure(_timer_lbl, _journey_look())
 	_timer_lbl.uppercase = true
 	_timer_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_timer_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hud_layout.add_child(_timer_lbl)
 	_hud_layout.move_child(_timer_lbl, _score_lbl.get_index() + 1)
 	_update_round_timer()
+	ButtonLetters.centre_label(_timer_lbl)  # after its first text: the clock symbol is what shifts it
 
 
 # Time LEFT in the round, which is what a player actually wants mid-round. Falls back to elapsed
@@ -855,16 +896,7 @@ func _build_pause_card() -> void:
 	_pause_card.offset_left = PAUSE_CARD_MARGIN
 	# Above the HUD bar (and the effect chips that share its strip), so neither is covered while paused.
 	_pause_card.offset_bottom = -(HUD_BAR_HEIGHT + PAUSE_CARD_MARGIN)
-	var plate: StyleBoxFlat = StyleBoxFlat.new()
-	plate.bg_color = Color(0.04, 0.0, 0.06, 0.85)
-	plate.border_color = UITheme.PURPLE_TEXT
-	plate.set_border_width_all(1)
-	plate.set_corner_radius_all(8)
-	plate.content_margin_left = 16
-	plate.content_margin_right = 16
-	plate.content_margin_top = 10
-	plate.content_margin_bottom = 12
-	_pause_card.add_theme_stylebox_override("panel", plate)
+	_pause_card.add_theme_stylebox_override("panel", UITheme.overlay_card_box())
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -873,7 +905,8 @@ func _build_pause_card() -> void:
 
 	_pause_card_title = Label.new()
 	_pause_card_title.text = "PAUSED"
-	UITheme.style_label(_pause_card_title, UITheme.WHITE_SOFT, 14, true)
+	UITheme.style_heading(_pause_card_title, PAUSE_CARD_TITLE_FONT_SIZE)
+	_pause_card_title.uppercase = true
 	column.add_child(_pause_card_title)
 
 	var keys: GridContainer = GridContainer.new()
@@ -894,11 +927,12 @@ func _build_pause_card() -> void:
 	for row: Dictionary in PauseKeys.rows(facts):
 		var key_lbl: Label = Label.new()
 		key_lbl.text = str(row["key"])
-		UITheme.style_label(key_lbl, UITheme.CYAN, 11, true)
+		UITheme.style_label(key_lbl, UITheme.CYAN, PAUSE_CARD_KEY_FONT_SIZE, true)
+		key_lbl.add_theme_font_override("font", UITheme.button_font())
 		keys.add_child(key_lbl)
 		var action_lbl: Label = Label.new()
 		action_lbl.text = str(row["action"])
-		UITheme.style_label(action_lbl, UITheme.PURPLE_TEXT, 11, true)
+		UITheme.style_label(action_lbl, UITheme.PURPLE_TEXT, PAUSE_CARD_KEY_FONT_SIZE, true)
 		keys.add_child(action_lbl)
 
 	add_child(_pause_card)
@@ -1324,8 +1358,13 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	fork_screen.choices_missing_their_sequel = _choices_missing_their_sequel.get(
 		GameState.CurrentNodeId(), []
 	)
+	var fork_id: String = GameState.CurrentNodeId()
+	var player_picks_this_random_fork: bool = _player_picks_at_random_fork(fork_data, fork_id)
+	_count_fork_visit(fork_data, fork_id)
+	fork_screen.player_may_choose = player_picks_this_random_fork
 	fork_screen.path_chosen.connect(_on_fork_path_chosen)
 	fork_screen.map_requested.connect(_open_map_viewer)
+	fork_screen.roll_requested.connect(_on_fork_roll_requested.bind(fork_screen, fork_data))
 	add_child(fork_screen)
 	# Same as a shop: the bar sits over the bottom of the backdrop, and a fork is a full-bleed screen
 	# with its own map button. Suppressed rather than merely hidden, or the idle-fade timer and any
@@ -1341,7 +1380,7 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	# Conditional forks either auto-resolve (the game "spins" to the best match) or let the player pick
 	# among the paths they've unlocked (cond_decider == "player") — the latter stays interactive.
 	var auto_resolved: bool = (
-		resolution == "random"
+		(resolution == "random" and not player_picks_this_random_fork)
 		or (resolution == "conditional" and fork_data.get("cond_decider", "game") != "player")
 	)
 	# Interactive forks let the player consult the journey map mid-decision; the auto-resolving reveals
@@ -1349,10 +1388,42 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	_overlay_map_allowed = not auto_resolved
 	match resolution:
 		"random":
-			fork_screen.reveal(_weighted_random_path(fork_data.get("paths", [])))
+			if auto_resolved:
+				fork_screen.reveal(_weighted_random_path(fork_data.get("paths", [])))
 		"conditional":
 			if auto_resolved:
 				fork_screen.reveal(_conditional_path(fork_data), _conditional_caption(fork_data))
+
+
+# Whether the player picks the path at this Random fork themselves: its author's PLAYER CHOOSES AFTER, against
+# the earlier runs of theirs that reached it. A test play has no runs behind it, so there the author says
+# which forks to pick at (the fork editor's test switch).
+func _player_picks_at_random_fork(fork_data: Dictionary, fork_id: String) -> bool:
+	if ForkResolver.choice_after_visits(fork_data) <= 0:
+		return false
+	if _test_mode:
+		return _test_forks_the_author_picks_at.has(fork_id)
+	var folder: String = GameState.Journey.get("folder_name", "")
+	var earlier_visits: int = ScoreboardService.fork_visits_before(folder, fork_id, _run_id)
+	return ForkResolver.player_may_choose(fork_data, earlier_visits)
+
+
+# Counts this run's visit to a Random fork, once for the run. Every Random fork that shows is counted, not
+# only one that hands its choice over, so a journey updated to do so finds the visits already there. A test
+# play counts nothing.
+func _count_fork_visit(fork_data: Dictionary, fork_id: String) -> void:
+	if _test_mode or str(fork_data.get("resolution", "choice")) != "random":
+		return
+	var folder: String = GameState.Journey.get("folder_name", "")
+	ScoreboardService.count_fork_visit(folder, fork_id, _run_id)
+
+
+# ROLL FOR ME on a Random fork the player picks at (or its auto-advance timer running out): the weighted draw
+# and the reveal the fork made by itself on their first visits. The reveal runs on timers, so the map closes
+# to it as it does on any fork that rolls.
+func _on_fork_roll_requested(fork_screen: ForkScreen, fork_data: Dictionary) -> void:
+	_overlay_map_allowed = false
+	fork_screen.reveal(_weighted_random_path(fork_data.get("paths", [])))
 
 
 # A fork the player never sees: resolve it here and walk straight on, the way a Loop marker does.
@@ -1590,7 +1661,7 @@ func _load_current_round() -> void:
 	# A pool round mid-mystery keeps a neutral "???" label until its card slides away, so the HUD
 	# never flashes "BOSS" and spoils a rolled encounter; _start_round_after_gates reveals it.
 	if _pending_encounter_card:
-		_round_lbl.text = tr("ROUND  %d / %d  —  ???") % [num, total]
+		_show_round_label(tr("ROUND  %d / %d  —  ???") % [num, total])
 	else:
 		_apply_round_label(round)
 
@@ -1627,19 +1698,31 @@ func _apply_round_label(round: Dictionary) -> void:
 	var total: int = GameState.TotalRounds()
 	var num: int = GameState.RoundNumber
 	if _is_boss_round:
-		_round_lbl.text = (
-			tr("⚔  BOSS  %d / %d  —  %s")
-			% [num, total, (round.get("name", "") as String).to_upper()]
+		_show_round_label(
+			(
+				tr("⚔  BOSS  %d / %d  —  %s")
+				% [num, total, (round.get("name", "") as String).to_upper()]
+			)
 		)
 	else:
 		var prefix: String = tr("ROUND")
 		if _is_effect_round:
 			var v: Dictionary = _effect_visuals(round)
 			prefix = v["icon"] + "  " + tr(v["header"])
-		_round_lbl.text = (
-			tr("%s %d / %d  —  %s")
-			% [prefix, num, total, (round.get("name", "") as String).to_upper()]
+		_show_round_label(
+			(
+				tr("%s %d / %d  —  %s")
+				% [prefix, num, total, (round.get("name", "") as String).to_upper()]
+			)
 		)
+
+
+# Shows the round's label on the HUD bar: its number in the heading's letters, its name beside it and quieter.
+# A label with no dash in it is shown whole.
+func _show_round_label(text: String) -> void:
+	var parts: PackedStringArray = text.split(ROUND_NAME_DASH, true, 1)
+	_round_lbl.text = parts[0].strip_edges()
+	_round_name_lbl.text = parts[1].strip_edges() if parts.size() > 1 else ""
 
 
 # Loads the round's scripts + video and starts playback. For boss rounds this
@@ -1978,6 +2061,7 @@ func _show_checkpoint_gate() -> void:
 	var backdrop: JourneyImage = SettingBackdrop.attach(modal, modal.get_child(0), data)
 	var vbox: VBoxContainer = parts["vbox"]
 	vbox.add_theme_constant_override("separation", 18)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER  # the card is taller than its few lines
 	# The style of the checkpoint's place, else the journey's.
 	var style: JourneyStyle = StyleInEffect.for_screen(_styled_for(data))
 	CheckpointStyle.dress_card(vbox.get_parent() as Control, parts["title"], style)
@@ -2030,6 +2114,10 @@ func _show_checkpoint_gate() -> void:
 	)
 	continue_btn.pressed.connect(take_continue)
 	btn_row.add_child(continue_btn)
+	# In the app's own look going on is the one solid button, and leaving is the outline beside it.
+	if style.is_apps_own:
+		UITheme.style_button(save_btn, UITheme.PURPLE_BRIGHT)
+		UITheme.style_button_primary(continue_btn)
 
 	add_child(modal)
 
@@ -2096,6 +2184,8 @@ func _restyle_the_shared_display_if_its_style_changed() -> void:
 	_apply_theme()
 	if _timer_lbl != null:
 		_timer_lbl.add_theme_color_override("font_color", _hud_text_colour())
+		HudStyle.letter_bar_figure(_timer_lbl, _journey_look())
+		ButtonLetters.centre_label(_timer_lbl)
 	_refresh_coin_label(true)
 	if is_instance_valid(_beat_bar):
 		_beat_bar.journey_look = _journey_look()
@@ -2269,13 +2359,8 @@ func _show_boss_intro(round: Dictionary) -> void:
 	overlay.add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = UITheme.PANEL_BG
-	ps.border_color = UITheme.DANGER
-	ps.border_width_left = 3
-	ps.border_width_right = 3
-	ps.border_width_top = 3
-	ps.border_width_bottom = 3
+	var ps: StyleBoxFlat = UITheme.panel_box(UITheme.DANGER)
+	ps.set_border_width_all(BOSS_CARD_EDGE_WIDTH)
 	ps.content_margin_left = 48
 	ps.content_margin_right = 48
 	ps.content_margin_top = 36
@@ -2605,11 +2690,7 @@ func _show_reveal_card(round: Dictionary) -> Control:
 	root.add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = UITheme.PANEL_BG_DEEP
-	ps.border_color = accent
-	ps.set_border_width_all(2)
-	ps.set_corner_radius_all(8)
+	var ps: StyleBoxFlat = UITheme.panel_box(accent, UITheme.PANEL_BG_DEEP)
 	ps.set_content_margin_all(28)
 	_dress_round_card(panel, ps, false)
 	center.add_child(panel)
@@ -2743,11 +2824,7 @@ func _show_encounter_card(encounter_name: String = "") -> Control:
 	root.add_child(backdrop)
 
 	var panel: PanelContainer = PanelContainer.new()
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = UITheme.PANEL_BG_DEEP
-	ps.border_color = accent
-	ps.set_border_width_all(2)
-	ps.set_corner_radius_all(8)
+	var ps: StyleBoxFlat = UITheme.panel_box(accent, UITheme.PANEL_BG_DEEP)
 	ps.set_content_margin_all(30)
 	_dress_round_card(panel, ps, false)
 	root.add_child(panel)
@@ -3224,16 +3301,7 @@ func _make_hold_card(text: String, accent: Color) -> Dictionary:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(center)
 	var card: PanelContainer = PanelContainer.new()
-	var sb: StyleBoxFlat = StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.0, 0.06, 0.92)
-	sb.border_color = accent
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(10)
-	sb.content_margin_left = 22
-	sb.content_margin_right = 22
-	sb.content_margin_top = 16
-	sb.content_margin_bottom = 16
-	card.add_theme_stylebox_override("panel", sb)
+	card.add_theme_stylebox_override("panel", UITheme.overlay_card_box(accent))
 	center.add_child(card)
 	var vb: VBoxContainer = VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
@@ -3241,7 +3309,8 @@ func _make_hold_card(text: String, accent: Color) -> Dictionary:
 	var lbl: Label = Label.new()
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(lbl, accent, 15, true)
+	UITheme.style_heading(lbl, 15, accent)
+	lbl.uppercase = true
 	vb.add_child(lbl)
 	var fill: Label = Label.new()
 	fill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -4163,7 +4232,8 @@ func _build_map() -> void:
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if in_a_panel:
 		title.position.x += MAP_TITLE_INSET
-	_map_overlay.add_child(title)
+	if not look.is_apps_own:
+		_map_overlay.add_child(title)
 
 	var hint: Label = Label.new()
 	hint.text = "DRAG TO PAN  ·  SCROLL TO ZOOM  ·  ESC TO CLOSE"
@@ -4177,27 +4247,32 @@ func _build_map() -> void:
 		hint.position.x += MAP_TITLE_INSET
 		# The frame is drawn over the map, so a node panned to the panel's edge passes under it.
 		_map_overlay.add_child(_make_map_panel(look, true))
-	_map_overlay.add_child(hint)
+	if not look.is_apps_own:
+		_map_overlay.add_child(hint)
 
 	_map_close_btn = Button.new()
 	_map_close_btn.text = "✕ CLOSE"
 	_map_close_btn.focus_mode = Control.FOCUS_NONE
-	HudStyle.style_bar_button(_map_close_btn, look.second, look, UITheme.MAGENTA)
-	_map_close_btn.anchor_left = 1.0
-	_map_close_btn.anchor_right = 1.0
-	_map_close_btn.offset_left = -132
-	_map_close_btn.offset_right = -16
-	_map_close_btn.offset_top = 14
-	_map_close_btn.offset_bottom = 48
 	_map_close_btn.pressed.connect(_close_map_viewer)
-	_map_overlay.add_child(_map_close_btn)
+	if look.is_apps_own:
+		_map_view.offset_top = UITheme.HEADER_HEIGHT
+		_map_overlay.add_child(_make_map_header(title, hint))
+	else:
+		HudStyle.style_bar_button(_map_close_btn, look.second, look, UITheme.MAGENTA)
+		_map_close_btn.anchor_left = 1.0
+		_map_close_btn.anchor_right = 1.0
+		_map_close_btn.offset_left = -132
+		_map_close_btn.offset_right = -16
+		_map_close_btn.offset_top = 14
+		_map_close_btn.offset_bottom = 48
+		_map_overlay.add_child(_map_close_btn)
 
 	# HUD map button, inserted before the inventory button.
 	var map_btn: Button = Button.new()
 	map_btn.text = "◇ MAP"
 	map_btn.focus_mode = Control.FOCUS_NONE
 	map_btn.tooltip_text = "View the journey map (M)"
-	HudStyle.style_bar_button(map_btn, look.second, look, accent)
+	HudStyle.style_bar_button(map_btn, look.second, look, UITheme.PURPLE_BRIGHT)
 	_centre_bar_button_letters(map_btn)
 	_hud_map_btn = map_btn
 	_hud_layout.add_child(map_btn)
@@ -4230,6 +4305,31 @@ func _open_map_viewer() -> void:
 		call_deferred("_finish_open_map_viewer")
 	else:
 		_finish_open_map_viewer()
+
+
+# The app's own map has the header every app screen has: its name, how to move about it, and CLOSE in plain
+# words. A journey's style keeps the map's name and CLOSE on the map itself, inside its frame.
+func _make_map_header(title: Label, hint: Label) -> Control:
+	var strip: PanelContainer = PanelContainer.new()
+	var strip_box: StyleBoxFlat = UITheme.header_box()
+	strip_box.content_margin_left = MAP_HEADER_PAD_X
+	strip_box.content_margin_right = MAP_HEADER_PAD_X
+	strip.add_theme_stylebox_override("panel", strip_box)
+	strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	strip.custom_minimum_size.y = UITheme.HEADER_HEIGHT
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	strip.add_child(row)
+	UITheme.style_heading(title, 20)
+	UITheme.style_label(hint, UITheme.TEXT_HINT, 12, true)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for words: Label in [title, hint]:
+		words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(words)
+	UITheme.style_button_quiet(_map_close_btn)
+	_map_close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_map_close_btn)
+	return strip
 
 
 # Marker + centre + fade-in for the open map. Split out so the fog path can run it after its relayout.
@@ -4623,6 +4723,7 @@ func _write_journey_save() -> bool:
 		"play_log": GameState.CapturePlayLog(),
 		"continued": _continued_run,
 		"restarts": _restarts_this_run,
+		"run_id": _run_id,
 		"strokerless_rounds": _strokerless_rounds_this_run,
 		"restarts_of_round": _restarts_of_this_round,
 		"earlier_parts": _earlier_parts,
@@ -4777,8 +4878,8 @@ func _show_pop(title: String, detail: String, tail: String, accent: Color) -> vo
 		UITheme.PANEL_BG_DEEP.r, UITheme.PANEL_BG_DEEP.g, UITheme.PANEL_BG_DEEP.b, 0.92
 	)
 	s.border_color = accent
-	s.set_border_width_all(2)
-	s.set_corner_radius_all(6)
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(UITheme.PANEL_RADIUS)
 	s.set_content_margin_all(10)
 	var look: JourneyStyle = _journey_look()
 	pop.add_theme_stylebox_override("panel", HudStyle.pop_box(accent, look, s))
@@ -4860,27 +4961,20 @@ func _show_toast(text: String, hold: float = 1.6) -> void:
 	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	toast.offset_top = 70  # below the device-warning banner
 
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = Color(UITheme.AMBER.r, UITheme.AMBER.g, UITheme.AMBER.b, 0.92)
-	s.border_color = UITheme.AMBER
-	s.border_width_left = 2
-	s.border_width_right = 2
-	s.border_width_top = 2
-	s.border_width_bottom = 2
-	s.content_margin_left = 20
-	s.content_margin_right = 20
-	s.content_margin_top = 8
-	s.content_margin_bottom = 8
-	s.corner_radius_top_left = 6
-	s.corner_radius_top_right = 6
-	s.corner_radius_bottom_left = 6
-	s.corner_radius_bottom_right = 6
+	# In the app's own look: the dark card every notice over the video sits on, inside an amber line.
+	var plain: StyleBoxFlat = UITheme.overlay_card_box(UITheme.AMBER)
+	plain.content_margin_left = TOAST_PAD_X
+	plain.content_margin_right = TOAST_PAD_X
+	plain.content_margin_top = TOAST_PAD_Y
+	plain.content_margin_bottom = TOAST_PAD_Y
 	var look: JourneyStyle = _journey_look()
-	toast.add_theme_stylebox_override("panel", HudStyle.toast_box(look, s))
+	toast.add_theme_stylebox_override("panel", HudStyle.toast_box(look, plain))
 
 	var lbl: Label = Label.new()
 	lbl.text = text
 	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, true)
+	if look.is_apps_own:
+		lbl.add_theme_font_override("font", UITheme.button_font())
 	StylePanel.reletter(lbl, HudStyle.on_plate(look.text, look), look)
 	toast.add_child(lbl)
 	add_child(toast)
@@ -6645,7 +6739,7 @@ func _is_score_fight() -> bool:
 # the bar switched off there is no boss HUD to hold it, so it falls back to the round's toast.
 func _show_outcome_banner(text: String) -> void:
 	if _hp_bar_active and is_instance_valid(_boss_hud):
-		_boss_hud.show_phase(text, BossHud.KEY_BANNER_HOLD_SECS)
+		_boss_hud.show_verdict(text)
 	else:
 		_show_toast(text, BossHud.KEY_BANNER_HOLD_SECS)
 
@@ -7560,14 +7654,23 @@ func _show_device_card() -> void:
 	var center: CenterContainer = CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(center)
+	# A card of its own, so the words read over a bright picture as well as a dark one.
+	var card: PanelContainer = PanelContainer.new()
+	var card_box: StyleBoxFlat = UITheme.panel_box(UITheme.AMBER)
+	card_box.content_margin_left = DEVICE_CARD_PAD_X
+	card_box.content_margin_right = DEVICE_CARD_PAD_X
+	card_box.content_margin_top = DEVICE_CARD_PAD_Y
+	card_box.content_margin_bottom = DEVICE_CARD_PAD_Y
+	card.add_theme_stylebox_override("panel", card_box)
+	center.add_child(card)
 	var column: VBoxContainer = VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
-	center.add_child(column)
+	card.add_child(column)
 
 	_device_card_title = Label.new()
 	_device_card_title.text = DeviceHealth.title_of(str(the_stroker.get("name", "")))
 	_device_card_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(_device_card_title, UITheme.AMBER, 22, true)
+	UITheme.style_heading(_device_card_title, 22, UITheme.AMBER)
 	column.add_child(_device_card_title)
 
 	_device_card_advice = Label.new()
@@ -7578,7 +7681,7 @@ func _show_device_card() -> void:
 
 	_device_card_status = Label.new()
 	_device_card_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(_device_card_status, UITheme.DARK_TEXT, 12, false)
+	UITheme.style_label(_device_card_status, UITheme.TEXT_HINT, 12, false)
 	column.add_child(_device_card_status)
 	_show_the_tries()
 
@@ -7598,7 +7701,7 @@ func _show_device_card() -> void:
 	var resume_now: Button = Button.new()
 	resume_now.text = "RESUME NOW"
 	resume_now.tooltip_text = UITheme.wrap_tip("Carry on without waiting for the count.")
-	UITheme.style_button(resume_now, UITheme.CYAN)
+	UITheme.style_button_primary(resume_now, 16, 10)  # going on is the card's one solid button
 	resume_now.pressed.connect(_end_device_hold.bind(true))
 	resume_now.visible = false  # only while counting in
 	buttons.add_child(resume_now)
@@ -8049,22 +8152,11 @@ func _make_chip(effect: Dictionary) -> Control:
 	else:
 		accent = UITheme.AMBER
 	var chip: PanelContainer = PanelContainer.new()
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = Color(accent.r, accent.g, accent.b, 0.12)
-	s.border_color = accent
-	s.border_width_left = 1
-	s.border_width_right = 1
-	s.border_width_top = 1
-	s.border_width_bottom = 1
-	s.content_margin_left = 10
-	s.content_margin_right = 10
-	s.content_margin_top = 4
-	s.content_margin_bottom = 4
-	chip.add_theme_stylebox_override("panel", _chip_box(accent, s))
+	chip.add_theme_stylebox_override(
+		"panel", _chip_box(accent, _plain_chip_box(accent, EFFECT_CHIP_WASH))
+	)
 
-	var lbl: Label = Label.new()
-	lbl.add_theme_color_override("font_color", _meaning_on_plate(accent))
-	lbl.add_theme_font_size_override("font_size", 11)
+	var lbl: Label = _make_chip_label(accent)
 	lbl.set_meta("effect_id", effect.get("id", ""))
 	_update_chip_text(lbl, effect)
 	chip.add_child(lbl)
@@ -8114,24 +8206,38 @@ func _chip_box(meaning: Color, plain: StyleBoxFlat) -> StyleBoxFlat:
 	return HudStyle.chip_box(meaning, _journey_look(), plain)
 
 
+# A chip in the app's own look: a faint wash of `accent` inside a thin line of it, with rounded ends.
+func _plain_chip_box(accent: Color, wash: float) -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = Color(accent, wash)
+	box.border_color = accent
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(UITheme.PANEL_RADIUS)
+	box.content_margin_left = EFFECT_CHIP_PAD_X
+	box.content_margin_right = EFFECT_CHIP_PAD_X
+	box.content_margin_top = EFFECT_CHIP_PAD_Y
+	box.content_margin_bottom = EFFECT_CHIP_PAD_Y
+	return box
+
+
+# The words on a chip, in the colour that says what kind of effect it is. The app's own look letters them in the
+# button font, like every other small label that names something.
+func _make_chip_label(accent: Color) -> Label:
+	var label: Label = Label.new()
+	label.add_theme_color_override("font_color", _meaning_on_plate(accent))
+	label.add_theme_font_size_override("font_size", EFFECT_CHIP_FONT_SIZE)
+	if _journey_look().is_apps_own:
+		label.add_theme_font_override("font", UITheme.button_font())
+	return label
+
+
 func _make_override_chip() -> Control:
 	var accent: Color = UITheme.TOXIC_GREEN
 	var chip: PanelContainer = PanelContainer.new()
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = Color(accent.r, accent.g, accent.b, 0.14)
-	s.border_color = accent
-	s.border_width_left = 1
-	s.border_width_right = 1
-	s.border_width_top = 1
-	s.border_width_bottom = 1
-	s.content_margin_left = 10
-	s.content_margin_right = 10
-	s.content_margin_top = 4
-	s.content_margin_bottom = 4
-	chip.add_theme_stylebox_override("panel", _chip_box(accent, s))
-	var lbl: Label = Label.new()
-	lbl.add_theme_color_override("font_color", _meaning_on_plate(accent))
-	lbl.add_theme_font_size_override("font_size", 11)
+	chip.add_theme_stylebox_override(
+		"panel", _chip_box(accent, _plain_chip_box(accent, OVERRIDE_CHIP_WASH))
+	)
+	var lbl: Label = _make_chip_label(accent)
 	lbl.text = _override_chip_text()
 	chip.add_child(lbl)
 	chip.set_meta("chip_label", lbl)
@@ -8183,25 +8289,26 @@ func _apply_layout() -> void:
 	_hud_bar.offset_bottom = 0
 
 	_hud_layout.add_theme_constant_override("separation", 16)
-	_round_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_round_name_and_rule()
 
-	# Progress bar — centered thin strip at the very bottom of the screen
-	_progress.anchor_left = 0.1
-	_progress.anchor_right = 0.9
+	# Progress: a thin line across the whole screen, on the bar's top edge.
+	_progress.anchor_left = 0.0
+	_progress.anchor_right = 1.0
 	_progress.anchor_top = 1.0
 	_progress.anchor_bottom = 1.0
 	_progress.offset_left = 0
 	_progress.offset_right = 0
-	_progress.offset_top = -7
-	_progress.offset_bottom = -1
+	_progress.offset_top = -(HUD_BAR_HEIGHT + PROGRESS_LINE_HEIGHT)
+	_progress.offset_bottom = -HUD_BAR_HEIGHT
+	_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	# Effect chips — row pinned just above the progress bar, centred.
+	# Effect chips: a row across the middle of the bar, centred.
 	_chips_row.anchor_left = 0.0
 	_chips_row.anchor_right = 1.0
 	_chips_row.anchor_top = 1.0
 	_chips_row.anchor_bottom = 1.0
-	_chips_row.offset_top = -42
-	_chips_row.offset_bottom = -12
+	_chips_row.offset_top = -(HUD_BAR_HEIGHT + CHIPS_ROW_HEIGHT) / 2.0
+	_chips_row.offset_bottom = -(HUD_BAR_HEIGHT - CHIPS_ROW_HEIGHT) / 2.0
 	_chips_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_chips_row.add_theme_constant_override("separation", 8)
 	_chips_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -8247,6 +8354,26 @@ func _apply_layout() -> void:
 	_device_warning_banner.add_child(_device_warning_label)
 
 
+# The HUD bar reads left to right: the round's number, its name (which takes the room left over), the
+# counters together, a thin rule, then the buttons.
+func _build_round_name_and_rule() -> void:
+	_round_name_lbl = Label.new()
+	_round_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_round_name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_round_name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_round_name_lbl.clip_text = true
+	_round_name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_hud_layout.add_child(_round_name_lbl)
+	_hud_layout.move_child(_round_name_lbl, _round_lbl.get_index() + 1)
+
+	_hud_rule = ColorRect.new()
+	_hud_rule.custom_minimum_size = Vector2(1, HUD_RULE_HEIGHT)
+	_hud_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hud_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layout.add_child(_hud_rule)
+	_hud_layout.move_child(_hud_rule, _pause_btn.get_index())
+
+
 # ---------------------------------------------------------------------------
 # Theme
 # ---------------------------------------------------------------------------
@@ -8265,8 +8392,8 @@ func _apply_theme() -> void:
 	bar_style.border_width_top = 1
 	bar_style.content_margin_left = 20
 	bar_style.content_margin_right = 20
-	bar_style.content_margin_top = 14
-	bar_style.content_margin_bottom = 14
+	bar_style.content_margin_top = HudStyle.BAR_PAD_Y
+	bar_style.content_margin_bottom = HudStyle.BAR_PAD_Y
 	var look: JourneyStyle = _journey_look()
 	_hud_bar.add_theme_stylebox_override("panel", HudStyle.bar_box(look, bar_style))
 	# Connected once, however often the HUD is restyled; it draws nothing for a style with no picture.
@@ -8274,28 +8401,32 @@ func _apply_theme() -> void:
 		_hud_bar.draw.connect(_draw_hud_bar_picture)
 	_hud_bar.queue_redraw()
 
-	_round_lbl.add_theme_color_override("font_color", _hud_text_colour())
-	_round_lbl.add_theme_font_size_override("font_size", 13)
+	_round_lbl.add_theme_font_size_override("font_size", HudStyle.BAR_ROUND_FONT_SIZE)
 	_round_lbl.uppercase = true
+	HudStyle.make_heading(_round_lbl, _hud_text_colour(), look)
+	_round_name_lbl.add_theme_color_override("font_color", look.quiet_words(UITheme.PURPLE_TEXT))
+	_round_name_lbl.add_theme_font_size_override("font_size", HudStyle.BAR_ROUND_FONT_SIZE)
+	_round_name_lbl.uppercase = true
+	_hud_rule.color = look.apps_own_or(UITheme.BORDER, look.edge)
 
 	_score_lbl.add_theme_color_override("font_color", _score_colour())
-	_score_lbl.add_theme_font_size_override("font_size", 13)
 	_score_lbl.uppercase = true
-
 	_coin_lbl.add_theme_color_override("font_color", _meaning_on_hud_bar(UITheme.COIN))
-	_coin_lbl.add_theme_font_size_override("font_size", 13)
 	_coin_lbl.uppercase = true
+	for figure: Label in [_coin_lbl, _score_lbl]:
+		HudStyle.letter_bar_figure(figure, look)
+		ButtonLetters.centre_label(figure)
 
 	_style_progress()
 	# A typeface a style gave these the last time the HUD was styled doesn't outlive that style.
 	for bar_button: Button in [_pause_btn, _inv_btn, _menu_btn, _options_btn]:
 		bar_button.remove_theme_font_override("font")
 	# Under a style PAUSE and INVENTORY are what a player reaches for, so they take the accent, and the two ways
-	# out are quieter. The app's own look letters each in a colour of its own.
+	# out are quieter. The app's own look gives every button one rank, and leaves MENU as words only.
 	HudStyle.style_bar_button(_pause_btn, look.accent, look, UITheme.PURPLE_BRIGHT)
-	HudStyle.style_bar_button(_inv_btn, look.accent, look, UITheme.AMBER)
-	HudStyle.style_bar_button(_menu_btn, look.second, look, UITheme.MAGENTA)
-	HudStyle.style_bar_button(_options_btn, look.second, look, UITheme.PURPLE_MID)
+	HudStyle.style_bar_button(_inv_btn, look.accent, look, UITheme.PURPLE_BRIGHT)
+	HudStyle.style_bar_button(_options_btn, look.second, look, UITheme.PURPLE_BRIGHT)
+	HudStyle.style_bar_leave_button(_menu_btn, look)
 	for bar_button: Button in [_pause_btn, _inv_btn, _menu_btn, _options_btn]:
 		_centre_bar_button_letters(bar_button)
 
@@ -8353,19 +8484,11 @@ func _score_colour() -> Color:
 
 
 func _style_progress() -> void:
+	# A line across the whole screen has no ends to round.
 	var bg: StyleBoxFlat = StyleBoxFlat.new()
-	bg.bg_color = Color(0.08, 0.0, 0.12, 0.8)
-	bg.corner_radius_top_left = 4
-	bg.corner_radius_top_right = 4
-	bg.corner_radius_bottom_left = 4
-	bg.corner_radius_bottom_right = 4
-
+	bg.bg_color = Color(UITheme.PURPLE_DARK, 0.85)
 	var fill: StyleBoxFlat = StyleBoxFlat.new()
 	fill.bg_color = UITheme.PURPLE_BRIGHT
-	fill.corner_radius_top_left = 4
-	fill.corner_radius_top_right = 4
-	fill.corner_radius_bottom_left = 4
-	fill.corner_radius_bottom_right = 4
 
 	var look: JourneyStyle = _journey_look()
 	_progress.add_theme_stylebox_override("background", HudStyle.progress_track_box(look, bg))

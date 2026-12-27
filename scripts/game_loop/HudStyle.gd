@@ -15,11 +15,13 @@ extends RefCounted
 # the style's rule in the app's palette.
 
 const BAR_PAD_X: int = 20
-const BAR_PAD_Y: int = 14
+const BAR_PAD_Y: int = 10
 const BAR_EDGE_WIDTH: int = 1
 const BAR_BUTTON_PAD_X: int = 14
 const BAR_BUTTON_PAD_Y: int = 8
 const BAR_BUTTON_FONT_SIZE: int = 13
+const BAR_FIGURE_FONT_SIZE: int = 15
+const BAR_ROUND_FONT_SIZE: int = 14
 
 # A plate over the video is nearly solid: the video moves behind it.
 const PLATE_ALPHA: float = 0.92
@@ -93,11 +95,31 @@ static func style_bar_button(
 ) -> void:
 	if style.is_apps_own and apps_own != null:
 		UITheme.style_button_subtle(button, apps_own, BAR_BUTTON_PAD_X, BAR_BUTTON_PAD_Y, 13, true)
+		button.add_theme_font_override("font", UITheme.button_font())
 		return
 	StylePanel.style_disableable_button(button, colour, style)
 	button.add_theme_font_size_override("font_size", BAR_BUTTON_FONT_SIZE)
 	# The bar's own smaller padding, laid over whatever the style's button feel moved.
 	StylePanel.give_button_padding(button, BAR_BUTTON_PAD_X, BAR_BUTTON_PAD_Y)
+
+
+# The HUD bar's way out (MENU): words only under the app's own look, so it is the one button of lesser rank.
+# A style has already made its ways out quieter, through its lesser accent.
+static func style_bar_leave_button(button: Button, style: JourneyStyle) -> void:
+	if not style.is_apps_own:
+		style_bar_button(button, style.second, style)
+		return
+	UITheme.style_button_quiet(button, BAR_BUTTON_PAD_X, BAR_BUTTON_PAD_Y, BAR_BUTTON_FONT_SIZE)
+
+
+# A number on the HUD bar that changes as the round runs (coins, score, timer). The app's own look letters
+# it in the heading font with digits of one width; a style keeps the app's font, as for any figure that counts.
+static func letter_bar_figure(label: Label, style: JourneyStyle) -> void:
+	label.add_theme_font_size_override("font_size", BAR_FIGURE_FONT_SIZE)
+	if style.is_apps_own:
+		label.add_theme_font_override("font", BrandFont.figures())
+	else:
+		label.remove_theme_font_override("font")
 
 
 # A card shown over the video, in the style's surface and frame, with the room `plain` (the app's own box for
@@ -129,9 +151,13 @@ static func style_card_button(
 
 
 # A heading on a card or a screen: lettered in `colour`, which the caller has already taken from the style, and in
-# the style's typeface where it has one. A figure that counts up is not a heading and stays in the app's font.
+# the style's typeface where it has one. The app's own look letters it in the app's heading font. A figure that
+# counts up is not a heading and stays in the app's font.
 static func make_heading(label: Label, colour: Color, style: JourneyStyle) -> void:
 	label.add_theme_color_override("font_color", colour)
+	if style.is_apps_own:
+		label.add_theme_font_override("font", UITheme.heading_font())
+		return
 	StyleFiles.give_heading_font(label, style)
 
 
