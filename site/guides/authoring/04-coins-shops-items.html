@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Coins, Shops and Items · Fap Hero Journey</title>
+<meta name="description" content="Goal: the player earns coins, spends them in a shop, and can buy a Key that opens a locked path.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Coins, Shops and Items</b></span><a class="chip" href="../../guides/reference/node-shop.html">Look it up: Shop Node reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li class="now"><a href="#" aria-current="page"><span class="n">4</span>Coins, Shops and Items</a><ul><li><a href="#how-the-economy-works">How the economy works</a></li><li><a href="#step-1--pay-the-player">Step 1 — Pay the player</a></li><li><a href="#step-2--add-a-shop">Step 2 — Add a shop</a></li><li><a href="#step-3--a-locked-path-sacrifice-fork">Step 3 — A locked path (Sacrifice fork)</a></li><li><a href="#step-4--hand-out-items-directly">Step 4 — Hand out items directly</a></li><li><a href="#the-built-in-items">The built-in items</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>4. Coins, Shops and Items</h1><p><b>Goal:</b> the player earns coins, spends them in a shop, and can buy a <b>Key</b> that opens a locked path.</p>
+<p><b>Starting from:</b> <a href="../../guides/authoring/03-forks.html">chapter 3</a>: a fork into Gentle / Intense, rejoining at the checkpoint.</p>
+<hr>
+<h2 id="how-the-economy-works">How the economy works<a class="anchor" href="#how-the-economy-works" aria-label="Link to this section">#</a></h2>
+<ul><li><b>Coins come from</b> finishing rounds (<b>COINS AWARDED</b>), storyboard rewards, and some effects and items.</li><li><b>Coins go to</b> shops, sacrifice forks (paid paths), and cleansing effect rounds.</li><li><b>A skipped round pays nothing.</b> That includes skipping a warmup and using the <b>Bail Out</b> item.</li><li><b>Items</b> are bought in shops, or handed out by rounds and storyboards (<b>ITEM REWARD</b>). The player uses them from the inventory (<b>Tab</b>).</li></ul>
+<h2 id="step-1--pay-the-player">Step 1 — Pay the player<a class="anchor" href="#step-1--pay-the-player" aria-label="Link to this section">#</a></h2>
+<p>Give every round some <b>COINS AWARDED</b> (under <b>REWARDS + FLAGS / COUNTERS</b>). For this journey:</p>
+<div class="table"><table><thead><tr><th>Round</th><th>Coins</th></tr></thead><tbody><tr><td>Round 1 (warmup)</td><td>20</td></tr><tr><td>Round 2 / Round 2B</td><td>30 / 50 (harder path pays more)</td></tr><tr><td>Round 3</td><td>30</td></tr></tbody></table></div>
+<blockquote><p><b>Pricing rule of thumb:</b> built-in items cost <b>20–100 coins</b>. If you want the player to afford one thing in each shop, pay roughly that much per round or two.</p></blockquote>
+<h2 id="step-2--add-a-shop">Step 2 — Add a shop<a class="anchor" href="#step-2--add-a-shop" aria-label="Link to this section">#</a></h2>
+<ol><li>Right-click → <b>＋ SHOP</b> (or <b>Ctrl + 2</b>).</li><li>Wire it in after the fork has rejoined: <b>Round 2 / 2B → Shop → 💾 Checkpoint</b>. (Re-point both rounds at the shop.)</li><li>Select it. The top of its panel shows <b>SHOP</b>:</li></ol>
+<div class="table"><table><thead><tr><th>Field</th><th>What it does</th></tr></thead><tbody><tr><td><b>SHOP TITLE</b></td><td>Optional, e.g. <i>The Back Alley</i>.</td></tr><tr><td><b>ITEM SELECTION</b></td><td><b>RANDOM FROM POOL</b>: a fresh random lineup each visit. <b>FIXED LINEUP</b>: exactly the items you tick.</td></tr><tr><td><b>ITEMS SHOWN (POOL MODE)</b></td><td>How many items the random lineup has.</td></tr><tr><td><b>GUARANTEED IN LINEUP</b></td><td><i>(pool)</i> Ticked items always appear. The rest of the lineup is drawn at random.</td></tr><tr><td><b>NEVER DRAWN</b></td><td><i>(pool)</i> Ticked items never appear in the random draw. A guaranteed item still appears.</td></tr><tr><td><b>ITEMS</b></td><td><i>(fixed)</i> The exact items this shop sells.</td></tr><tr><td><b>PRICE MULTIPLIER</b></td><td>Scales every price. Use 0.5 for a bargain shop, 2 for a greedy one, or 0 for a free shop, where every item shows <b>FREE</b>.</td></tr></tbody></table></div>
+<p><b>For this chapter:</b> use <b>RANDOM FROM POOL</b>, and tick <b>Key</b> under <b>GUARANTEED IN LINEUP</b>.</p>
+<figure><a href="../../assets/shots/authoring-04-coins-shops-items__the-shop-panel-in-pool-mode-with-key-guaranteed.jpg"><img src="../../assets/shots/authoring-04-coins-shops-items__the-shop-panel-in-pool-mode-with-key-guaranteed.jpg" alt="The shop panel in pool mode with Key guaranteed" loading="lazy"></a><figcaption>The shop panel in pool mode with Key guaranteed</figcaption></figure>
+<figure><a href="../../assets/shots/authoring-04-coins-shops-items__the-players-shop-screen.jpg"><img src="../../assets/shots/authoring-04-coins-shops-items__the-players-shop-screen.jpg" alt="The player&#x27;s shop screen" loading="lazy"></a><figcaption>The player&#x27;s shop screen</figcaption></figure>
+<blockquote><p>Want to design how the shop <i>looks</i>: the slot layout, backdrop and item images? The shop has an <b>arrange</b> editor. See the <a href="../../guides/reference/node-shop.html">Shop reference</a>.</p></blockquote>
+<h2 id="step-3--a-locked-path-sacrifice-fork">Step 3 — A locked path (Sacrifice fork)<a class="anchor" href="#step-3--a-locked-path-sacrifice-fork" aria-label="Link to this section">#</a></h2>
+<p>Now give the Key a use. After the checkpoint, add a fork before Round 3:</p>
+<ol><li><b>＋ FORK</b> between <b>💾 Checkpoint</b> and <b>Round 3</b>.</li><li>Set <b>RESOLUTION → Sacrifice</b>. A sacrifice fork lets the player pick, but each choice can have a price:<ul><li><b>COIN COST</b>: coins spent to take it.</li><li><b>REQUIRED ITEM (CONSUMED)</b>: an item the player must own. It's used up when they take this path.</li></ul></li><li>Set the choices up:</li></ol>
+<div class="table"><table><thead><tr><th></th><th>Choice 1</th><th>Choice 2</th></tr></thead><tbody><tr><td><b>NAME</b></td><td>The main road</td><td>The locked door</td></tr><tr><td><b>COIN COST</b></td><td>0</td><td>0</td></tr><tr><td><b>REQUIRED ITEM (CONSUMED)</b></td><td>none</td><td><b>Key</b></td></tr><tr><td><b>LEADS TO</b></td><td>Round 3</td><td>a new <b>Secret Round</b></td></tr></tbody></table></div>
+<ol start="4"><li>Wire <b>Secret Round → Round 3</b>, or leave it unconnected to make it a secret ending.</li></ol>
+<p>On the fork screen, a choice the player can't afford or doesn't have the item for is <b>shown but locked</b>, so it's a visible reason to come back with a Key.</p>
+<blockquote><p><b>Always leave one free way out</b> of a sacrifice fork (Coin Cost 0, no required item). If every choice costs something, a broke player is stuck, so <b>the save refuses</b> a sacrifice fork with no free choice.</p></blockquote>
+<h2 id="step-4--hand-out-items-directly">Step 4 — Hand out items directly<a class="anchor" href="#step-4--hand-out-items-directly" aria-label="Link to this section">#</a></h2>
+<p>Rounds and storyboards can give items too: <b>ITEM REWARD (OPTIONAL)</b> in their rewards section. Try giving <b>The Safe Word</b> at the end of the intro storyboard as a welcome gift.</p>
+<p><b>Taking items away:</b> every round, storyboard, shop and fork choice has <b>REMOVES ITEMS</b>. Use it to confiscate something as part of the story (<i>"the guard takes your key"</i>).</p>
+<hr>
+<h2 id="the-built-in-items">The built-in items<a class="anchor" href="#the-built-in-items" aria-label="Link to this section">#</a></h2>
+<p><b>Modifiers</b>: timed effects the player triggers.</p>
+<div class="table"><table><thead><tr><th>Item</th><th>Price</th><th>Effect</th></tr></thead><tbody><tr><td>The Long Game</td><td>30</td><td>Strokes 20% longer</td></tr><tr><td>Shrink Ray</td><td>40</td><td>Strokes 20% shorter</td></tr><tr><td>The Final Inch</td><td>35</td><td>Top 50% of the range only</td></tr><tr><td>Low Tide</td><td>35</td><td>Bottom 50% only</td></tr><tr><td>Pleasure Band Clamp</td><td>35</td><td>Middle 30–70% only</td></tr><tr><td>Mirror</td><td>50</td><td>Up becomes down, for 30 s</td></tr><tr><td>Cock Lock</td><td>60</td><td>Device ignores the script, for 10 s</td></tr><tr><td>Blackout</td><td>20</td><td>Video hidden for 20 s; the device keeps going</td></tr><tr><td>Score Rush</td><td>40</td><td>Double score, for 30 s</td></tr><tr><td>Jackpot</td><td>40</td><td>Double this round's coin reward</td></tr><tr><td>Wildcard</td><td>20</td><td>A random modifier, a cheap gamble</td></tr></tbody></table></div>
+<p><b>Utility</b></p>
+<div class="table"><table><thead><tr><th>Item</th><th>Price</th><th>Effect</th></tr></thead><tbody><tr><td>The Safe Word</td><td>100</td><td>Saves the run at the start of the current round (one-time)</td></tr><tr><td>Key</td><td>35</td><td>Opens a locked fork path; used up when the path is taken</td></tr><tr><td>Bail Out</td><td>70</td><td>Ends the current round; it counts as played, but pays nothing</td></tr><tr><td>Cleanse</td><td>30</td><td>Lifts the effect on an effect round for free</td></tr></tbody></table></div>
+<p><b>Overrides</b>: device takeovers such as <i>Full Throttle</i>, <i>Corkscrew</i> and <i>Cowgirl</i> (30–60 coins). These replace the round's stroke pattern for a while. They're covered with custom items in <a href="../../guides/authoring/09-custom-and-override-items.html">chapter 9</a>.</p>
+<p>You can also <b>create your own items</b> with their own names, prices, images and effects. That's <a href="../../guides/authoring/09-custom-and-override-items.html">chapter 9</a> too.</p>
+<hr>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<pre><code>Intro → R1 → FORK ─ Gentle → R2 ──┐
+                  └ Intense → R2B ┴→ SHOP → 💾 → SACRIFICE FORK ─ main road → R3
+                                                              └ locked door (Key) → Secret → R3</code></pre>
+<p>Test from the shop with <b>TEST SEEDS (SCORE / COINS)</b> set to 200 coins, buy the Key, and take the locked door.</p>
+<p>➡ <a href="../../guides/authoring/05-twists.html">5. Twists: effect rounds, warmups and encounters</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/03-forks.html"><small>← Previous</small>3. Forks: Letting the Player Choose</a><a class="next" href="../../guides/authoring/05-twists.html"><small>Next →</small>5. Twists: Effect Rounds, Warmups and Encounters</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

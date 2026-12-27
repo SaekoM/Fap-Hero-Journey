@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13. Mini-Games · Fap Hero Journey</title>
+<meta name="description" content="Goal: add a safe the player has to crack before The Warden, with a secret route for those who open it. Then add a gamble before the shop, and a way to dodge one of the boss&#x27;s attacks.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Mini-Games</b></span><a class="chip" href="../../guides/reference/minigames.html">Look it up: Mini-Games reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li class="now"><a href="#" aria-current="page"><span class="n">13</span>Mini-Games</a><ul><li><a href="#how-mini-games-work">How mini-games work</a></li><li><a href="#step-1--set-up-a-safe-cracker">Step 1 — Set up a Safe-Cracker</a></li><li><a href="#step-2--place-it">Step 2 — Place it</a></li><li><a href="#step-3--route-on-the-result">Step 3 — Route on the result</a></li><li><a href="#step-4--test-it">Step 4 — Test it</a></li><li><a href="#step-5--offer-a-retry-optional">Step 5 — Offer a retry (optional)</a></li><li><a href="#step-6--add-a-gamble">Step 6 — Add a gamble</a></li><li><a href="#step-7--let-the-player-dodge-an-attack">Step 7 — Let the player dodge an attack</a></li><li><a href="#step-8--dress-it-and-check-it">Step 8 — Dress it and check it</a></li><li><a href="#tips">Tips</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>13. Mini-Games</h1><p><b>Goal:</b> add a safe the player has to crack before <b>The Warden</b>, with a secret route for those who open it. Then add a gamble before the shop, and a way to dodge one of the boss's attacks.</p>
+<p><b>Starting from:</b> your finished practice journey (<a href="../../guides/authoring/12-sharing-your-journey.html">chapter 12</a>). This chapter is optional, and you can add these games to any journey at any time. Journeys with mini-games need <b>FHJ 0.9.2</b> or newer (<b>0.9.3</b> for Stop the Bar, Hold &amp; Release and Push Your Luck, <b>1.0.0</b> for Shell Game, Echo, Memory Pairs, Slide Puzzle, Quiz and Red Light, Green Light), and players on older versions are asked to update.</p>
+<p>There are twelve games. This chapter builds three of them. <a href="../../guides/reference/minigames.html#stop-the-bar">Stop the Bar, Hold &amp; Release</a>, <a href="../../guides/reference/minigames.html#shell-game">Shell Game</a>, <a href="../../guides/reference/minigames.html#echo">Echo</a>, <a href="../../guides/reference/minigames.html#memory-pairs">Memory Pairs</a> and <a href="../../guides/reference/minigames.html#slide-puzzle">Slide Puzzle</a> set up the same way as the safe, and <a href="../../guides/reference/minigames.html#push-your-luck">Push Your Luck</a> is another gamble, paying through tiers you set:</p>
+<div class="table"><table><thead><tr><th>Game</th><th>What the player does</th><th>Where it plays</th></tr></thead><tbody><tr><td><b>Safe-Cracker</b></td><td>Finds hidden numbers on a dial</td><td>A node between rounds</td></tr><tr><td><b>Double or Nothing</b></td><td>Risks a prize on a wheel to climb a ladder</td><td>A node between rounds</td></tr><tr><td><b>Stop the Bar</b></td><td>Stops a sweeping marker inside a zone</td><td>A node between rounds</td></tr><tr><td><b>Hold &amp; Release</b></td><td>Fills a gauge and lets go inside a zone</td><td>A node between rounds</td></tr><tr><td><b>Push Your Luck</b></td><td>Banks a pot, or draws from a visible bag for more and risks losing it</td><td>A node between rounds</td></tr><tr><td><b>Shell Game</b></td><td>Follows a marked card as the cards swap, and picks where it ended up</td><td>A node between rounds</td></tr><tr><td><b>Echo</b></td><td>Hears a rhythm and taps it back</td><td>A node between rounds</td></tr><tr><td><b>Memory Pairs</b></td><td>Turns cards two at a time to find the matches</td><td>A node between rounds</td></tr><tr><td><b>Slide Puzzle</b></td><td>Slides the tiles of a scrambled picture back into place</td><td>A node between rounds</td></tr><tr><td><b>Quiz</b></td><td>Answers your questions; some answers can steer the story</td><td>A node between rounds</td></tr><tr><td><b>Red Light, Green Light</b></td><td>Holds to move on green and lets go before red</td><td>A node between rounds</td></tr><tr><td><b>Quick-Time Event</b></td><td>Presses keys as rings close on targets</td><td>During a boss round</td></tr></tbody></table></div>
+<hr>
+<h2 id="how-mini-games-work">How mini-games work<a class="anchor" href="#how-mini-games-work" aria-label="Link to this section">#</a></h2>
+<p>You set up each game <b>once</b>, in the journey's <b>library</b>. Any number of nodes can then play it, so changing the game changes it everywhere.</p>
+<p>A game ends in a <b>tier</b>, such as Fail, Pass or Perfect. Each tier has its own <b>REWARDS</b>, the same group rounds use: coins, items, flags, counters and, on skill games, journey score.</p>
+<pre><code>LIBRARY: &quot;The Warden&#x27;s Safe&quot; → settings, tiers, rewards
+                ↑ plays it
+CANVAS:  … → ◎ mini-game node → …</code></pre>
+<p>The device is optional. Every game is complete on screen and with sound, so you don't need to set anything up for it.</p>
+<h2 id="step-1--set-up-a-safe-cracker">Step 1 — Set up a Safe-Cracker<a class="anchor" href="#step-1--set-up-a-safe-cracker" aria-label="Link to this section">#</a></h2>
+<ol><li><b>JOURNEY INFO → LIBRARY → MINI-GAMES → ⚙ MANAGE MINI-GAMES (N)</b>.</li><li>Click <b>＋ NEW MINI-GAME</b>. The new game opens, with <b>GAME TYPE</b> set to <b>Safe-Cracker</b>. That is the game you want here; any other game is picked from the same field.</li><li>Fill in:</li></ol>
+<div class="table"><table><thead><tr><th>Field</th><th>Set it to</th><th>Why</th></tr></thead><tbody><tr><td><b>NAME</b></td><td><code>The Warden&#x27;s Safe</code></td><td>The title of the game's screen.</td></tr><tr><td><b>LOCK</b></td><td><b>Door</b></td><td>The look only. The rules stay the same.</td></tr><tr><td><b>NUMBERS TO FIND</b></td><td>3</td><td>Each number is another hunt, so more than this takes a while.</td></tr><tr><td><b>DIAL SIZE</b></td><td>40</td><td>A bigger dial is a longer search.</td></tr><tr><td><b>TOLERANCE</b></td><td>1</td><td>The try can be this far off and still open the number.</td></tr><tr><td><b>TIME LIMIT</b></td><td>60 s</td><td>0 means no limit.</td></tr><tr><td><b>WRONG TRIES ALLOWED</b></td><td>0</td><td>0 means unlimited. Each wrong try still costs score.</td></tr><tr><td><b>WARMTH METER</b></td><td><b>Precise</b></td><td><b>Coarse</b> and <b>Off</b> make it harder.</td></tr></tbody></table></div>
+<figure><a href="../../assets/shots/authoring-13-mini-games__the-safe-cracker-editor-with-the-fields-above.jpg"><img src="../../assets/shots/authoring-13-mini-games__the-safe-cracker-editor-with-the-fields-above.jpg" alt="The Safe-Cracker editor with the fields above" loading="lazy"></a><figcaption>The Safe-Cracker editor with the fields above</figcaption></figure>
+<h3 id="set-the-tiers">Set the tiers<a class="anchor" href="#set-the-tiers" aria-label="Link to this section">#</a></h3>
+<p>A new game starts with three tiers: <b>Fail</b> from 0%, <b>Pass</b> from 40% and <b>Perfect</b> from 90%. Each number found is an equal share of the score, and each wrong try takes 15% off that number's share, down to 40% of it. Numbers never opened earn nothing.</p>
+<p>Open each tier's <b>▸ REWARDS</b> and set:</p>
+<div class="table"><table><thead><tr><th>Tier</th><th><b>COINS</b></th><th><b>SETS FLAGS</b></th></tr></thead><tbody><tr><td><b>Fail</b></td><td>0</td><td>none</td></tr><tr><td><b>Pass</b></td><td>10</td><td><code>opened_safe</code></td></tr><tr><td><b>Perfect</b></td><td>25</td><td><code>opened_safe</code></td></tr></tbody></table></div>
+<p>Pick <b>＋ ADD FLAG CHANGE</b> to add the flag. Set it on both tiers, so any player who gets the safe open takes the secret route.</p>
+<p>Each tier also has a line for <b>result text</b>, shown on the result card. Try <i>The door swings wide.</i> on <b>Perfect</b>.</p>
+<p>Click <b>DONE</b>, then <b>DONE</b> again to close the library.</p>
+<h2 id="step-2--place-it">Step 2 — Place it<a class="anchor" href="#step-2--place-it" aria-label="Link to this section">#</a></h2>
+<ol><li>Right-click empty canvas → <b>＋ MINI-GAME</b>. A <b>◎</b> node appears.</li><li>In its panel, set <b>GAME → The Warden's Safe</b>. The node takes the game's name.</li><li>Re-wire <b>⟲ Loop End → ◎ The Warden's Safe</b>, instead of straight to The Warden.</li></ol>
+<p>For now, connect <b>◎ The Warden's Safe → The Warden</b>.</p>
+<blockquote><p><b>SETTING</b> and <b>JUST THIS NODE</b> set what's behind the game's screen and the music it plays, just like a shop or fork. With nothing picked, it has a plain dark backdrop.</p></blockquote>
+<figure><a href="../../assets/shots/authoring-13-mini-games__the--node-on-the-canvas-with-its-panel-open.jpg"><img src="../../assets/shots/authoring-13-mini-games__the--node-on-the-canvas-with-its-panel-open.jpg" alt="The ◎ node on the canvas with its panel open" loading="lazy"></a><figcaption>The ◎ node on the canvas with its panel open</figcaption></figure>
+<h2 id="step-3--route-on-the-result">Step 3 — Route on the result<a class="anchor" href="#step-3--route-on-the-result" aria-label="Link to this section">#</a></h2>
+<p>There's no special wiring for a mini-game's result. You use the flag you just set, with the conditional fork from <a href="../../guides/authoring/06-flags-and-counters.html">chapter 6</a>.</p>
+<ol><li>Add a storyboard, <b>Secret Passage</b>, with a line or two: <i>The safe held a key to the back door…</i> Connect it to <b>The Warden</b>.</li><li><b>＋ FORK</b>, wired from <b>◎ The Warden's Safe</b>, with <b>RESOLUTION → Conditional</b>.</li><li><b>CONDITION → Flag Set</b>.</li><li><b>RESOLVED BY → Game (auto-spin)</b>, so the game picks.</li><li>Set up the choices:</li></ol>
+<div class="table"><table><thead><tr><th>Choice</th><th><b>REQUIRED FLAG</b></th><th><b>LEADS TO</b></th></tr></thead><tbody><tr><td>Through the passage</td><td><code>opened_safe</code></td><td>Secret Passage</td></tr><tr><td>Straight on</td><td></td><td>The Warden</td></tr></tbody></table></div>
+<ol start="6"><li><b>DEFAULT CHOICE (FALLBACK / ALWAYS AVAILABLE) → Straight on</b>.</li></ol>
+<pre><code>⟲ LOOP END → ◎ THE WARDEN&#x27;S SAFE → FORK ─ ⚑ opened_safe → SECRET PASSAGE ─┐
+                                        └─ otherwise ─────────────────────┴→ ☠ THE WARDEN</code></pre>
+<p>Turn on <b>± STATE</b> to check it: the safe's node shows <b>⚑ opened_safe (Pass, Perfect)</b>, and the fork shows <b>🔒 ⚑ opened_safe</b> on its choice.</p>
+<blockquote><p><b>A flag stays set for the rest of the run.</b> If a game sits inside a loop, a player could open it on one lap and fail on the next. To route on the latest result, have the lower tiers <b>clear</b> the flag.</p></blockquote>
+<h2 id="step-4--test-it">Step 4 — Test it<a class="anchor" href="#step-4--test-it" aria-label="Link to this section">#</a></h2>
+<p>Select <b>◎ The Warden's Safe</b> → <b>▸ TEST FROM HERE</b> → <b>▶ PLAY FROM HERE</b>. Play it twice:</p>
+<ul><li><b>Open it.</b> You should get the passage. Listen as you turn: the dial's click rises as you near a number.</li><li><b>Let the time run out.</b> You should go straight on to The Warden, with no coins.</li></ul>
+<p>Hold <b>Esc</b> to leave a test play at any time.</p>
+<p>If a tier feels out of reach, change the <b>FROM</b> scores or the knobs. The audit tells you if a tier can't be reached at all (Step 8).</p>
+<hr>
+<h2 id="step-5--offer-a-retry-optional">Step 5 — Offer a retry (optional)<a class="anchor" href="#step-5--offer-a-retry-optional" aria-label="Link to this section">#</a></h2>
+<p>Open the game again, and set <b>ATTEMPTS</b> to 2. Two more fields appear:</p>
+<ul><li><b>A RETRY IS OFFERED</b>: <b>After any result</b>, or <b>Only after the lowest tier</b>. Choose the second, so a player can't keep rerolling a good result for a perfect one.</li><li><b>EACH RETRY COSTS</b>: set <b>COINS SPENT</b> to 15. A player who can't pay keeps the result they have.</li></ul>
+<p>After a try, the result card offers <b>KEEP THIS RESULT</b> and <b>↻ RETRY</b>. A retry is a new combination, and quitting and resuming uses up an attempt, so a player can't see a layout and reload to replay it.</p>
+<h2 id="step-6--add-a-gamble">Step 6 — Add a gamble<a class="anchor" href="#step-6--add-a-gamble" aria-label="Link to this section">#</a></h2>
+<p>Double or Nothing is a game of pure <b>chance</b>, which makes it a good way to spice up the economy from <a href="../../guides/authoring/04-coins-shops-items.html">chapter 4</a>.</p>
+<ol><li>In the library, click <b>＋ NEW MINI-GAME</b>, and set <b>GAME TYPE</b> to <b>Double or Nothing</b>.</li><li><b>NAME</b> <code>The Warden&#x27;s Wager</code>, and <b>CHANCE TO WIN EACH RISK</b> 50%.</li><li>Under <b>THE LADDER</b>, give each rung its <b>REWARDS</b>. This is what cashing out while holding that rung pays:</li></ol>
+<div class="table"><table><thead><tr><th>Rung</th><th>Coins</th></tr></thead><tbody><tr><td>1</td><td>10</td></tr><tr><td>2</td><td>20</td></tr><tr><td>3</td><td>40</td></tr></tbody></table></div>
+<ol start="4"><li>Leave <b>IF THEY BUST</b> empty, so a bust just loses the prize. To make it hurt, enter negative coins there.</li><li>Right-click the canvas → <b>＋ MINI-GAME</b>, pick the game, and wire it into the path just before your shop, so winnings can be spent straight away.</li></ol>
+<p>The player starts holding rung 1, and chooses <b>CASH OUT</b> or <b>SPIN</b>. A win climbs a rung, a bust loses it all, and reaching the top pays out by itself.</p>
+<blockquote><p>Because it's pure luck, Double or Nothing can never award <b>JOURNEY SCORE</b>. Keep its rewards to things luck should decide.</p></blockquote>
+<figure><a href="../../assets/shots/authoring-13-mini-games__double-or-nothing-in-play-the-wheel-and-the-tower-of-prizes.jpg"><img src="../../assets/shots/authoring-13-mini-games__double-or-nothing-in-play-the-wheel-and-the-tower-of-prizes.jpg" alt="Double or Nothing in play: the wheel and the tower of prizes" loading="lazy"></a><figcaption>Double or Nothing in play: the wheel and the tower of prizes</figcaption></figure>
+<h2 id="step-7--let-the-player-dodge-an-attack">Step 7 — Let the player dodge an attack<a class="anchor" href="#step-7--let-the-player-dodge-an-attack" aria-label="Link to this section">#</a></h2>
+<p>A Quick-Time Event plays <b>during a boss round</b>, so it goes on the boss fight you built in <a href="../../guides/authoring/08-boss-rounds.html">chapter 8</a>, not on a node.</p>
+<ol><li>Open <b>The Warden</b> → <b>☠ BOSS ROUND</b> → <b>◆ EDIT BOSS FIGHT (N)</b>, and select the <b>THE GRIP</b> attack.</li><li>Under <b>Dodge</b>, click <b>＋ NEW QUICK-TIME EVENT</b>. The new game opens over the boss fight.</li><li>Fill in:</li></ol>
+<div class="table"><table><thead><tr><th>Field</th><th>Set it to</th><th>Why</th></tr></thead><tbody><tr><td><b>NAME</b></td><td><code>Slip the Grip</code></td><td></td></tr><tr><td><b>PROMPTS</b></td><td>2</td><td>How many rings play in one go.</td></tr><tr><td><b>PROMPT KINDS</b></td><td>PRESS and HOLD</td><td>Each ring is one of these at random. A hold has to be kept down while a fill runs round the target.</td></tr><tr><td><b>HOLD TIME</b></td><td>1000 ms</td><td>How long a hold has to stay down.</td></tr><tr><td><b>KEYS</b></td><td>E and R</td><td>Each ring asks for one of them at random. F, M and S aren't offered, because the round uses them.</td></tr><tr><td><b>PAUSE THE VIDEO</b></td><td>on</td><td>The video, device and music pause and the picture dims, so the player misses none of the video.</td></tr><tr><td><b>RING CLOSES OVER</b></td><td>1200 ms</td><td>How long a ring takes to reach its target.</td></tr><tr><td><b>HIT WINDOW</b></td><td>600 ms</td><td>How long a press counts.</td></tr></tbody></table></div>
+<ol start="4"><li>Click <b>DONE</b>. Back on the attack, leave <b>Pass score</b> at 50%. At or above that, the attack is cancelled completely. Below it, the whole attack lands.</li><li><b>SAVE BOSS FIGHT</b>.</li></ol>
+<p>Three things to know:</p>
+<ul><li><b>Tiers still pay out</b>, but leave their rewards empty if dodging is reward enough.</li><li><b>Settings belong to the game.</b> <b>DISCARD</b> in the boss fight doesn't undo edits you made to the game, and every block playing it changes too.</li><li><b>There's no built-in warning.</b> To warn the player, place a <b>CAST</b> or <b>AUDIO</b> block a few seconds ahead of the attack: <i>"Brace yourself!"</i></li></ul>
+<p>QTEs don't play in the editor's preview, so test with <b>▶ PLAY FROM HERE</b> on the round.</p>
+<blockquote><p><b>On its own:</b> the <b>QTE</b> lane plays a Quick-Time Event with no attack attached, for a moment that just pays out through its tiers.</p></blockquote>
+<figure><a href="../../assets/shots/authoring-13-mini-games__an-attack-block-with-its-dodge-field-pass-score-and-the-games-buttons.jpg"><img src="../../assets/shots/authoring-13-mini-games__an-attack-block-with-its-dodge-field-pass-score-and-the-games-buttons.jpg" alt="An attack block with its Dodge field, Pass score and the game&#x27;s buttons" loading="lazy"></a><figcaption>An attack block with its Dodge field, Pass score and the game&#x27;s buttons</figcaption></figure>
+<h2 id="step-8--dress-it-and-check-it">Step 8 — Dress it and check it<a class="anchor" href="#step-8--dress-it-and-check-it" aria-label="Link to this section">#</a></h2>
+<p>Open <b>The Warden's Safe</b> once more:</p>
+<ul><li><b>INTRO TEXT (OPTIONAL)</b>: shown above the rules, for example <i>The Warden keeps his secrets behind this door.</i> The rules are written for you from the settings, so they always match.</li><li><b>CUSTOM ACCENT COLOUR</b>: the title, border and main buttons of the game's screen.</li><li><b>LOOK</b>: a sample of the journey's style in this game's accent colour. A game has no style of its own: it takes the look of the setting its node is in, or the journey's.</li><li><b>PICTURE</b> (Slide Puzzle): the picture the puzzle is cut from. It needs one before the journey will save.</li><li><b>CARD PICTURES</b> (Memory Pairs): your own pictures for the cards' faces, uploaded or picked from the journey's cover, cast and settings.</li><li><b>WORDS</b>: rename what the game says. Open it and change <b>NOTHING.</b> to <code>Still locked.</code>, shown as <b>STILL LOCKED.</b></li><li><b>GAME CHARACTER (OPTIONAL)</b>: a character from <b>CAST</b> who stands outside the panel and reacts, with a portrait for each moment. Try The Warden, smirking on <b>WRONG TRY</b>.</li><li>Under each of the character's moments, <b>what they say</b>: up to three lines, one per row, which take turns. Give <b>WRONG TRY</b> <code>Not even close.</code> and <code>Is that your best?</code></li></ul>
+<p>Then give the whole journey a look: <b>JOURNEY INFO → LIBRARY → JOURNEY STYLE → ✎ EDIT STYLE</b>. Try <b>Stone</b>, and click the sample beside it to see its burst and hear its sounds. Every game follows it, unless its node is in a setting that has a <b>LOOK</b> of its own. The Warden's Safe is a <b>Door</b>, a drawn look that keeps its own colours, so only its panel, buttons, bursts and sounds change; switch <b>LOCK</b> to <b>Rings</b> to see a look that takes the whole style.</p>
+<p>Then run <b>⚖ AUDIT</b> (<a href="../../guides/authoring/11-polish-and-balance.html">chapter 11</a>). It catches the mistakes mini-games make easy:</p>
+<div class="table"><table><thead><tr><th>Finding</th><th>What to do</th></tr></thead><tbody><tr><td><i>No score can land in the "Perfect" tier</i></td><td>Scores come in steps, so a tier can fall between them. Move its <b>FROM</b> score.</td></tr><tr><td><i>Its game character is no longer in CAST</i></td><td>Pick a new one on the game.</td></tr><tr><td><i>Has mini-games, but isn't tagged Mini-Games</i></td><td>Add the <b>Mini-Games</b> tag in <b>JOURNEY INFO → TAGS</b>, so players can find the journey.</td></tr></tbody></table></div>
+<hr>
+<h2 id="tips">Tips<a class="anchor" href="#tips" aria-label="Link to this section">#</a></h2>
+<ul><li><b>Keep them short.</b> A mini-game interrupts the journey's pace. One or two numbers can be plenty late in a run.</li><li><b>Don't punish players without a device.</b> Everything a device says is on screen or in the sound too, so avoid text that assumes one.</li><li><b>Some players use MINI-GAME ASSIST</b>, an accessibility option that gives them more time and marks their run <b>ASSISTED</b>. Your settings are still what everyone starts from.</li><li><b>Reuse games.</b> A second safe later in the journey can play the same game and get a different combination.</li><li><b>Budget for them.</b> The audit counts tier rewards in its coin estimates, so check your shop prices again after adding a generous tier.</li></ul>
+<hr>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<pre><code>… ◎ THE WARDEN&#x27;S WAGER → SHOP → …
+… ⟲ LOOP END → ◎ THE WARDEN&#x27;S SAFE → FORK ─ ⚑ opened_safe → SECRET PASSAGE ─┐
+                                        └─ otherwise ─────────────────────┴→ ☠ THE WARDEN
+                                                                                (THE GRIP: dodge with &quot;Slip the Grip&quot;)</code></pre>
+<p>Your journey now has skill, luck and a way to fight back. Save it, and re-export if you've already shared it (<a href="../../guides/authoring/12-sharing-your-journey.html">chapter 12</a>).</p>
+<p>➡ Every field and setting is in the <a href="../../guides/reference/minigames.html">Mini-games reference</a>.</p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/12-sharing-your-journey.html"><small>← Previous</small>12. Sharing Your Journey</a><span></span></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

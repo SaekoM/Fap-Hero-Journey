@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://2kqlt5tkvd2b"]
 
 [ext_resource type="Script" uid="uid://d288w124lrltr" path="res://scripts/main/Main.gd" id="1_u1xfj"]
-[ext_resource type="Script" uid="uid://dscg7dyswe1h7" path="res://scripts/main/AnimatedBackground.gd" id="2_nha0i"]
 
 [node name="root" type="Control" unique_id=116107514]
 layout_mode = 3
@@ -16,62 +15,3 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 color = Color(0, 0, 0, 1)
-
-[node name="AnimatedBackground" type="Control" parent="." unique_id=1673800333]
-anchors_preset = 0
-script = ExtResource("2_nha0i")
-
-[node name="Panel" type="PanelContainer" parent="." unique_id=488459364]
-layout_mode = 0
-
-[node name="CenterContainer" type="VBoxContainer" parent="Panel" unique_id=208297822]
-layout_mode = 2
-
-[node name="TitleSection" type="VBoxContainer" parent="Panel/CenterContainer" unique_id=652469903]
-layout_mode = 2
-
-[node name="Eyebrow" type="Label" parent="Panel/CenterContainer/TitleSection" unique_id=343657906]
-layout_mode = 2
-text = "♦ NOW PLAYING ♦"
-horizontal_alignment = 1
-
-[node name="TitleLabel" type="Label" parent="Panel/CenterContainer/TitleSection" unique_id=941947599]
-layout_mode = 2
-text = "FAP HERO"
-horizontal_alignment = 1
-
-[node name="SubtitleLabel" type="Label" parent="Panel/CenterContainer/TitleSection" unique_id=85976063]
-layout_mode = 2
-text = "JOURNEY"
-horizontal_alignment = 1
-
-[node name="TitleDivider" type="HSeparator" parent="Panel/CenterContainer/TitleSection" unique_id=1088994310]
-layout_mode = 2
-
-[node name="ButtonContainer" type="VBoxContainer" parent="Panel/CenterContainer" unique_id=590594392]
-layout_mode = 2
-
-[node name="StartButton" type="Button" parent="Panel/CenterContainer/ButtonContainer" unique_id=145810282]
-layout_mode = 2
-text = "> START"
-
-[node name="RandomizeButton" type="Button" parent="Panel/CenterContainer/ButtonContainer" unique_id=145810283]
-layout_mode = 2
-text = "> RANDOMIZE"
-
-[node name="BuildButton" type="Button" parent="Panel/CenterContainer/ButtonContainer" unique_id=1234567891]
-layout_mode = 2
-text = "> BUILD JOURNEY"
-
-[node name="OptionsButton" type="Button" parent="Panel/CenterContainer/ButtonContainer" unique_id=1785582695]
-layout_mode = 2
-text = "> OPTIONS"
-
-[node name="QuitButton" type="Button" parent="Panel/CenterContainer/ButtonContainer" unique_id=1361721320]
-layout_mode = 2
-text = "> QUIT"
-
-[node name="TaglineLabel" type="Label" parent="Panel/CenterContainer" unique_id=582982679]
-layout_mode = 2
-text = "INSERT COCK TO CONTINUE"
-horizontal_alignment = 1

@@ -17,6 +17,13 @@ public partial class GameState : Node
     private Dictionary _nodes = new Dictionary();   // id -> { type, data, out:[{to,...}] }
     private string _currentId = "";
 
+    // The last node the walker entered. Once the run is done the current id is "", and this is the node the
+    // run ended on: a sequel can start according to it (ReachedNode).
+    private string _lastEnteredId = "";
+    // The fork choice that ended the run, as its index among the fork's choices; -1 when the run did not
+    // end on a choice that leads nowhere (ReachedChoice).
+    private int _reachedChoice = -1;
+
     // Boolean run flags: set by playing a node (data.set_flags) or taking a fork choice (edge.set_flags),
     // read by flag-conditional forks (HasFlag), and carried in the save record. Cleared on a fresh start.
     private HashSet<string> _flags = new();
@@ -84,6 +91,8 @@ public partial class GameState : Node
         Journey = data;
         _nodes = data.ContainsKey("nodes") ? data["nodes"].AsGodotDictionary() : new Dictionary();
         _currentId = data.ContainsKey("start") ? data["start"].AsString() : "";
+        _lastEnteredId = "";
+        _reachedChoice = -1;
         _roundsEntered = 0;
         _playLog.Clear();
         _flags.Clear();
@@ -106,11 +115,22 @@ public partial class GameState : Node
     // Counters start RAW — at 0, inside their declared limits — not at their starting values: those
     // belong to the journey's start, and carrying them to a node mid-journey tested a state no run
     // could reach there. The builder's test seeds then set any counter the author wants.
-    public bool SeekToNode(string nodeId)
+    public bool SeekToNode(string nodeId) => RestartAt(nodeId, counterStarts: false);
+
+    // A real run that begins at `nodeId` instead of the journey's START: a sequel continued from an ending
+    // of the earlier journey (JourneySequel.start_node_for). Unlike SeekToNode, counters take their
+    // starting values, since this is the start of a run and not a jump into the middle of one; what the
+    // run carries over from the earlier journey is applied after this (GameLoop._ready). Returns false,
+    // leaving the run at START, when the id isn't a node.
+    public bool BeginAtNode(string nodeId) => RestartAt(nodeId, counterStarts: true);
+
+    private bool RestartAt(string nodeId, bool counterStarts)
     {
         if (nodeId == "" || !_nodes.ContainsKey(nodeId))
             return false;
         _currentId = nodeId;
+        _lastEnteredId = "";
+        _reachedChoice = -1;
         _roundsEntered = 0;
         _playLog.Clear();
         _flags.Clear();
@@ -121,7 +141,10 @@ public partial class GameState : Node
         _miniGameAttempts.Clear();
         _miniGameAssisted = false;
         _runSeed = NewRunSeed();
-        SeedCounterFloors();
+        if (counterStarts)
+            SeedCounterStarts();
+        else
+            SeedCounterFloors();
         EnterCurrent();
         return true;
     }
@@ -160,6 +183,7 @@ public partial class GameState : Node
     private void EnterCurrent()
     {
         if (_currentId != "") _discovered.Add(_currentId);   // map fog-of-war: this node is now discovered
+        if (_currentId != "") _lastEnteredId = _currentId;
         CountIfRound();
         var n = NodeOf(_currentId);
         if (n.ContainsKey("data"))
@@ -499,6 +523,12 @@ public partial class GameState : Node
                 ["required_flag"] = e.ContainsKey("required_flag") ? e["required_flag"].AsString() : "",
                 // Effective per-choice counter: the choice's own, or the fork default when it left it blank.
                 ["cond_counter"] = edgeCounter != "" ? edgeCounter : forkCounter,
+                // A choice only for players with a sequel that continues from where it leads, and how it shows
+                // to one without (hidden, or locked with its author's line). GameLoop says which choices have
+                // no such sequel; the fork screen reads these. See SERIES_DESIGN.md section 3.9.
+                ["needs_sequel"] = e.ContainsKey("needs_sequel") && e["needs_sequel"].AsBool(),
+                ["locked_without_sequel"] = e.ContainsKey("locked_without_sequel") && e["locked_without_sequel"].AsBool(),
+                ["locked_line"] = e.ContainsKey("locked_line") ? e["locked_line"].AsString() : "",
                 // Rounds distinct to this branch (longest path, stopping at the fork's convergence).
                 // ForkScreen renders this as the "N ROUNDS" tag.
                 ["round_count"] = LongestRoundPathBounded(to, convergence),
@@ -513,6 +543,8 @@ public partial class GameState : Node
             // fork screen. Carried here because this dict is rebuilt field by field, so anything not
             // named is dropped.
             ["silent"] = data.ContainsKey("silent") && data["silent"].AsBool(),
+            // A Random fork the player picks at after this many earlier visits (ForkResolver.choice_after_visits).
+            ["choice_after_visits"] = data.ContainsKey("choice_after_visits") ? data["choice_after_visits"].AsInt32() : 0,
             ["cond_metric"] = data.ContainsKey("cond_metric") ? data["cond_metric"].AsString() : "score",
             ["cond_counter"] = data.ContainsKey("cond_counter") ? data["cond_counter"].AsString() : "",
             ["cond_decider"] = data.ContainsKey("cond_decider") ? data["cond_decider"].AsString() : "game",
@@ -667,8 +699,17 @@ public partial class GameState : Node
         ApplyCounters(edge);     // …its set_counters ("+1 notch for that choice")
         ApplyItemRemovals(edge); // …and any remove_items ("that path costs you the key")
         _currentId = edge.ContainsKey("to") ? edge["to"].AsString() : "";
+        _reachedChoice = _currentId == "" ? pathIndex : -1;
         EnterCurrent();
     }
+
+    // The node the run is on, or once it is done the node it ended on: a finished run's `reached_node`,
+    // which a sequel starts according to. "" only before any node was entered.
+    public string ReachedNode => _currentId != "" ? _currentId : _lastEnteredId;
+
+    // Which choice of the fork at ReachedNode ended the run, when it ended on a choice that leads nowhere;
+    // -1 otherwise. Kept in a finished run so a sequel can one day start per choice.
+    public int ReachedChoice => _currentId == "" ? _reachedChoice : -1;
 
     // The journey is done once the current id is the "" sentinel (or points nowhere).
     public bool IsSequenceDone() => _currentId == "" || !_nodes.ContainsKey(_currentId);
@@ -793,6 +834,38 @@ public partial class GameState : Node
     // GameState's slice of the save record: the current node id + rounds-entered count
     // (so the resumed run restores its progress number). CoinService / ScoreService /
     // GameLoop add their own portions.
+    // What a round can change of the run's state, as it begins: flags, counters, the pool clips played and the
+    // mini-game attempts. RESTART ROUND puts it back (GameLoop; DEVICE_REMEDIATION_DESIGN.md 4.1). The node,
+    // the round count, loop counts and what was discovered are not changed by playing a round, so they are
+    // not kept; nor is the assist mark, which stays once it was earned.
+    public Dictionary CaptureRoundStart() => new Dictionary
+    {
+        ["flags"] = FlagsArray(),
+        ["counters"] = CountersDict(),
+        ["played_pool_clips"] = PlayedPoolClipsArray(),
+        ["minigame_attempts"] = MiniGameAttemptsDict(),
+    };
+
+    public void RestoreRoundStart(Dictionary snapshot)
+    {
+        _flags.Clear();
+        if (snapshot.ContainsKey("flags"))
+            foreach (var flag in snapshot["flags"].AsGodotArray())
+                _flags.Add(flag.AsString());
+        _counters.Clear();
+        if (snapshot.ContainsKey("counters"))
+            foreach (var counter in snapshot["counters"].AsGodotDictionary())
+                _counters[counter.Key.AsString()] = counter.Value.AsInt32();
+        _playedPoolClips.Clear();
+        if (snapshot.ContainsKey("played_pool_clips"))
+            foreach (var clip in snapshot["played_pool_clips"].AsGodotArray())
+                _playedPoolClips.Add(clip.AsString());
+        _miniGameAttempts.Clear();
+        if (snapshot.ContainsKey("minigame_attempts"))
+            foreach (var attempt in snapshot["minigame_attempts"].AsGodotDictionary())
+                _miniGameAttempts[attempt.Key.AsString()] = attempt.Value.AsInt32();
+    }
+
     public Dictionary CaptureSaveData() => new Dictionary
     {
         ["current_node"] = _currentId,
@@ -872,6 +945,8 @@ public partial class GameState : Node
         _miniGameAttempts.Clear();
         _miniGameAssisted = false;
         _runSeed = NewRunSeed();
+        _lastEnteredId = "";
+        _reachedChoice = -1;
         RebuildCounterBounds();
         // Starts first, so a counter DECLARED since this save was written begins where the author says
         // rather than at 0; the saved values then overlay whatever the run had actually reached.
@@ -880,6 +955,7 @@ public partial class GameState : Node
         if (saveData.ContainsKey("current_node") && _nodes.ContainsKey(saveData["current_node"].AsString()))
         {
             _currentId = saveData["current_node"].AsString();
+            _lastEnteredId = _currentId;  // the save's node was entered before the save was written
             _roundsEntered = saveData.ContainsKey("rounds_entered") ? saveData["rounds_entered"].AsInt32() : 0;
             // Restore the flags accumulated up to the save point (don't re-walk the journey).
             if (saveData.ContainsKey("flags"))
@@ -951,7 +1027,14 @@ public partial class GameState : Node
     // Called by GameLoop after each round ends (before ScoreService.EndRound).
     // roundName / lengthMs are passed explicitly from GDScript to avoid C# key-lookup
     // mismatches on the Variant dict.
-    public void LogRound(Dictionary roundData, string roundName, int lengthMs, bool skipped = false)
+    // `restarts` is how often the round was played again from its start after a device dropped.
+    public void LogRound(
+        Dictionary roundData,
+        string roundName,
+        int lengthMs,
+        bool skipped = false,
+        int restarts = 0
+    )
     {
         var node = NodeOf(_currentId);
         _playLog.Add(new Dictionary
@@ -964,6 +1047,7 @@ public partial class GameState : Node
             // A skipped round still occupies its place in the run — the end screen marks it
             // rather than hiding it, so the route stays honest about what was played.
             ["skipped"] = skipped,
+            ["restarts"] = restarts,
         });
     }
 
@@ -978,6 +1062,35 @@ public partial class GameState : Node
             ["tier"] = tierName,
             ["depth"] = node.ContainsKey("depth") ? node["depth"].AsInt32() : 0,
         });
+    }
+
+    // The play log for a save record, so a resumed run's end screen lists the whole run and not only
+    // what was played after the resume. A round's entry is saved without its "data" (the whole round
+    // definition): nothing reads it back, and it would bloat the save.
+    public Array CapturePlayLog()
+    {
+        var saved = new Array();
+        foreach (var entry in _playLog)
+        {
+            var copy = entry.Duplicate();
+            copy.Remove("data");
+            saved.Add(copy);
+        }
+        return saved;
+    }
+
+    // Puts back a play log captured by CapturePlayLog. Called after LoadFromSave, which clears the log.
+    public void RestorePlayLog(Array savedLog)
+    {
+        _playLog.Clear();
+        foreach (var entry in savedLog)
+        {
+            if (entry.VariantType != Variant.Type.Dictionary)
+                continue;
+            var logged = entry.AsGodotDictionary();
+            if (logged.ContainsKey("type") && logged["type"].AsString() != "")
+                _playLog.Add(logged);
+        }
     }
 
     // Full chronological log of fork choices, rounds and mini-games played (for the end screen).

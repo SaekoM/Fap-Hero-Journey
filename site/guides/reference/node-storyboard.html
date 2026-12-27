@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storyboard Node · Fap Hero Journey</title>
+<meta name="description" content="A storyboard is a story scene between rounds: backgrounds, dialogue or narration, character portraits, music and voice lines. The player clicks through it. Add one: right-click → ＋ STORYBOARD, or Ctrl">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Reference › <b>Storyboard Node</b></span><a class="chip" href="../../guides/authoring/02-storyboards-and-checkpoints.html">Learn it: chapter 2 →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Reference</button>
+  <aside id="tracknav"><h2>REFERENCE</h2><ol><li><a href="../../guides/reference/builder-tour.html">Builder Screen Tour &amp; Shortcuts</a></li><li><a href="../../guides/reference/journey-settings.html">Journey Settings</a></li><li><a href="../../guides/reference/node-round.html">Round Node</a></li><li class="now"><a href="#" aria-current="page">Storyboard Node</a><ul><li><a href="#scene-fields">Scene fields</a></li><li><a href="#each-line">Each line</a></li><li><a href="#music-priority">Music priority</a></li><li><a href="#media">Media</a></li></ul></li><li><a href="../../guides/reference/node-fork.html">Fork Node</a></li><li><a href="../../guides/reference/node-shop.html">Shop Node</a></li><li><a href="../../guides/reference/node-checkpoint.html">Checkpoint Node</a></li><li><a href="../../guides/reference/node-loop.html">Loop Start / Loop End</a></li><li><a href="../../guides/reference/preview-and-cut.html">Preview &amp; Cut</a></li><li><a href="../../guides/reference/boss-encounter.html">Boss Fight</a></li><li><a href="../../guides/reference/flags-and-counters.html">Flags &amp; Counters</a></li><li><a href="../../guides/reference/effect-catalog.html">The Effect Catalog</a></li><li><a href="../../guides/reference/items.html">Items</a></li><li><a href="../../guides/reference/minigames.html">Mini-Games</a></li><li><a href="../../guides/reference/media-and-transcoding.html">Media &amp; Transcoding</a></li><li><a href="../../guides/reference/troubleshooting.html">Troubleshooting</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li></ul></aside>
+  <main><article><h1>Storyboard Node</h1><p>A <b>storyboard</b> is a story scene between rounds: backgrounds, dialogue or narration, character portraits, music and voice lines. The player clicks through it. <b>Add one:</b> right-click → <b>＋ STORYBOARD</b>, or <b>Ctrl + 3</b>.</p>
+<h2 id="scene-fields">Scene fields<a class="anchor" href="#scene-fields" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>NAME (FOR YOUR MAP — PLAYERS NEVER SEE IT)</b></td><td>A label on the canvas, e.g. <i>Intro</i>, <i>Bad end</i>.</td></tr><tr><td><b>REWARDS + FLAGS / COUNTERS</b></td><td><b>COINS AWARDED</b>, <b>ITEM REWARD</b>, <b>SETS FLAGS</b>, <b>SETS COUNTERS</b> and <b>REMOVES ITEMS</b>. Coins, items and counters apply when the scene is <b>finished</b>; flags apply on <b>arrival</b>.</td></tr><tr><td><b>◍ DEVICE FILLER</b></td><td>The switch at the end of the row turns the group on and off; its name opens and closes it once it is on. Gives this scene its own plain up/down stroke: <b>STROKE RANGE</b> and <b>HALF-STROKE (MS)</b> (bigger is slower; 2000 is slow, 400 is frantic). Players who turn off <i>Let Journeys Set It</i> keep their own filler.</td></tr><tr><td><b>SETTING</b></td><td>The scene's place, which supplies its background and music. See <a href="../../guides/reference/journey-settings.html#settings">Settings</a>.</td></tr><tr><td><b>DEFAULT IMAGE</b></td><td>The background, if there's no setting. Still or animated.</td></tr><tr><td><b>BACKGROUND MUSIC (OPTIONAL — LOOPS UNDER ALL LINES)</b></td><td><code>.ogg</code>, <code>.mp3</code> or <code>.wav</code>, with its own volume.</td></tr><tr><td><b>DIALOGUE LINES</b></td><td>See below. <b>At least one line is required.</b></td></tr></tbody></table></div>
+<h2 id="each-line">Each line<a class="anchor" href="#each-line" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>SPEAKER</b></td><td>Blank means narration.</td></tr><tr><td><b>DIALOGUE</b></td><td>The text. Players can enlarge it (Options → STORY TEXT).</td></tr><tr><td><b>SETTING</b> (per line)</td><td>Move the scene somewhere else from this line on.</td></tr><tr><td><b>BACKGROUND (THIS LINE, OPTIONAL)</b></td><td>A one-off background. The <b>↑</b> beside the field (USE BACKGROUND FROM LINE ABOVE) carries the previous one forward; the <b>✕</b> removes it.</td></tr><tr><td><b>LINE AUDIO (OPTIONAL)</b></td><td>A voice line or sound effect. <b>LOOP THIS AUDIO</b>, <b>LOWER MUSIC WHILE IT PLAYS</b>.</td></tr><tr><td><b>STAGE (characters over the background)</b></td><td><b>＋ ADD TO STAGE</b>: pick a character from <b>CAST</b> (journey info), its expression, and its placement. Portraits take about half the screen; two can share it. <b>Enter/react</b> plays when they arrive on the line or their expression changes on it, and <b>Exit</b> plays when they leave after it: <b>Cut</b>, <b>Fade</b>, <b>Pop</b>, <b>Rise</b>, <b>Drop</b>, <b>Slide</b> (left, right, top or bottom), <b>Wipe</b>, <b>Flip</b>, <b>Spin</b>, <b>Silhouette</b>, <b>Nod</b>, <b>Jump</b>, <b>Lean in</b>, <b>Shake</b> or <b>Tremble</b>. Both start as Cut, which simply swaps. The reactions suit a character who stays on: <b>Nod</b> agrees, <b>Jump</b> is delight, <b>Shake</b> is a jolt and <b>Tremble</b> is fear or nerves. <b>Silhouette</b> and <b>Lean in</b> hold: the character stays a black shape, or stays leaned in close, for as long as each line keeps that Enter/react. The first line that sets anything else (Cut included) releases it: colour fills back in (the reveal) or they ease back, then that line's reaction plays. <b>╋ INSERT LINE</b> copies a held Silhouette or Lean in to the new line, so inserting in the middle doesn't break it. A new line carries each character's exit forward, but not their entrance. When a line changes the scene, the dissolve carries everyone already there, and new arrivals make their entrance as it finishes.</td></tr></tbody></table></div>
+<p><b>Lines open one at a time:</b> click a line's row to open it; a closed line shows its number, speaker and first words. The open line's <b>↑ ↓ ✕</b> move and remove it. <b>Adding lines:</b> <b>╋ INSERT LINE</b> above or below the open line inserts at that spot, and the one after the last line adds to the end. <b>⎘ PASTE LINES</b> imports a whole script, one line each, as <code>SPEAKER: text</code> (lines without a colon become narration). It appends to the end.</p>
+<h2 id="music-priority">Music priority<a class="anchor" href="#music-priority" aria-label="Link to this section">#</a></h2>
+<p>line → line's setting → this node's music → node's setting → journey music. Scenes in a row that use the same music keep it playing without restarting.</p>
+<h2 id="media">Media<a class="anchor" href="#media" aria-label="Link to this section">#</a></h2>
+<p>Images: PNG, JPG, WebP, GIF, plus <b>animated</b> GIF, APNG, MP4, WebM, MKV and MOV, which are converted to video when you save. Fullscreen backgrounds are capped at 1920×1080, and animations at 60 seconds. See <a href="../../guides/reference/media-and-transcoding.html">Media &amp; transcoding</a>.</p></article></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

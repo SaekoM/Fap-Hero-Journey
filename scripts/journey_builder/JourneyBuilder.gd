@@ -11,7 +11,14 @@ extends Control
 # All shared colors and style helpers live in `UITheme` (autoload). See
 # Globals/UITheme.gd. Local references use UITheme.<COLOR_NAME> / UITheme.style_*.
 
-const TOP_BAR_HEIGHT: int = 64
+const TOP_BAR_HEIGHT: int = UITheme.HEADER_HEIGHT
+# The top bar's buttons: words only, in three groups (view, tools, file) with a rule between groups.
+const TOOLBAR_PAD_X: int = 10
+const TOOLBAR_PAD_Y: int = 8
+const TOOLBAR_GAP: int = 4
+const TOOLBAR_RULE_HEIGHT: int = 24
+const TOOLBAR_RULE_ROOM: int = 13  # the rule itself and the room either side of it
+const DRAFT_NOTE_SIZE: int = 12
 
 # Journeys root is configurable via Options → Journey Storage Location.
 # Always read via SettingsService.get_journeys_dir() so a path change takes
@@ -45,7 +52,6 @@ const CAUSE_SRC_UNREADABLE: String = "src_unreadable"
 const CAUSE_DST_UNWRITABLE: String = "dst_unwritable"
 const CAUSE_TRANSCODE_FAILED: String = "transcode_failed"
 const CAUSE_TRIM_INVALID: String = "trim_invalid"
-const CAUSE_ENCOUNTER_INVALID: String = "encounter_invalid"
 const CAUSE_UNKNOWN_COPY_ERROR: String = "unknown_copy_error"
 # Graph-editor structural causes (L4 validation).
 const CAUSE_NO_START: String = "no_start"
@@ -53,6 +59,7 @@ const CAUSE_DANGLING_EDGE: String = "dangling_edge"
 const CAUSE_CYCLE: String = "cycle"
 const CAUSE_UNREACHABLE: String = "unreachable"
 const CAUSE_AFTERCARE_IN_JOURNEY: String = "aftercare_in_journey"
+const CAUSE_SEQUEL_START_GONE: String = "sequel_start_gone"
 const CAUSE_LOOP_UNSATISFIABLE: String = "loop_unsatisfiable"
 const CAUSE_LOOP_UNPAIRED: String = "loop_unpaired"
 const CAUSE_SETTING_MISSING: String = "setting_missing"
@@ -60,25 +67,18 @@ const CAUSE_SETTING_EMPTY: String = "setting_empty"
 const CAUSE_SETTING_UNUSED: String = "setting_unused"
 # Issues raised by the last presave pass that did NOT block it — reported once the save succeeds.
 var _pending_save_warnings: Array = []
-# A merge-back waiting for this editor's save to land: {folder, branch, remainder}. The child
-# rendition on disk still holds the branch until then, so discarding here loses nothing. Consumed —
-# and only then cleared — by _commit_pending_rendition_rewrite once the staging swap has succeeded;
-# a failed save keeps it, so a retry still commits it.
-var _pending_rendition_rewrite: Dictionary = {}
-# The top bar's VERSION dropdown (base + every rendition of it), built once the base is known; null
-# for a journey that has never been saved (nothing to switch to yet).
-var _version_select: OptionButton = null
-var _version_targets: Array = []  # index-aligned with the dropdown: {} for the base, else a summary
-# Something to do INSTEAD of returning to the catalogue once a save has landed — a version switch
-# that had to save first. Consumed by _finalize_save_success.
-var _after_save: Callable = Callable()
-# OPEN button for the child a just-finished extraction wrote, and that child's id.
-var _open_child_btn: Button = null
-var _open_child_id: String = ""
 const CAUSE_SETTING_MEDIA_MISSING: String = "setting_media_missing"
+# A mini-game's own picture is stored still, no larger than this.
+const GAME_IMAGE_CAP: Vector2i = Vector2i(1024, 1024)
+# A style's panel picture is stored no larger than this: it lies behind panels, tiled or stretched.
+const STYLE_PICTURE_CAP: Vector2i = Vector2i(1024, 1024)
+# What a mini-game's picture may be. A GIF keeps its first frame.
+const GAME_IMAGE_EXTENSIONS: Array[String] = ["png", "jpg", "jpeg", "webp", "gif"]
 const CAUSE_SHOP_SLOTS_SHORT: String = "shop_slots_short"
 const CAUSE_LAYOUT_STALE: String = "layout_stale"
 const CAUSE_MINIGAME_INVALID: String = "minigame_invalid"
+# A boss encounter the encounter editor flags with ⚠ (RoundTimeline's checks). Never blocks a save.
+const CAUSE_ENCOUNTER_ISSUE: String = "encounter_issue"
 
 const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 
@@ -95,24 +95,20 @@ const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 @onready var _side_vbox: VBoxContainer = $MainLayout/SidePanel/SideScroll/SideVBox
 
 static var edit_journey: Dictionary = {}
-
-# When set before opening the builder, it starts in RENDITION mode: it loads this base journey with its
-# nodes ghosted/read-only and a save produces an overlay delta rather than a journey (base untouched).
-static var rendition_parent: Dictionary = {}
-
-# Set ALONGSIDE rendition_parent to EDIT an existing rendition (its summary dict) rather than author a
-# fresh one — the builder re-injects its saved delta on top of the ghosted base and re-saves in place.
-static var edit_rendition: Dictionary = {}
-
-# Set ALONGSIDE edit_journey by "merge into base": after the builder loads the base, it injects this node
-# (with a real edge from its former anchor) so the author lands on the base with the node re-added, unsaved.
-# {node_id, node, anchor, edge}
-static var merge_inject: Dictionary = {}
-
-# Set ALONGSIDE rendition_parent to author an overlay over ANOTHER rendition (sibling-dependency), not the
-# base: the ghosted parent becomes base ⊕ the ancestor chain, and the new overlay targets `parent_id`.
-# {start, nodes, parent_id, parent_name}. Empty = overlay the base directly.
-static var rendition_over: Dictionary = {}
+## The draft to open over the journey being opened (JourneyDraft id), or "" for none. Set by whoever opens
+## the builder, beside edit_journey, and cleared once read. For a draft of a new journey, edit_journey is {}.
+static var draft_to_open: String = ""
+# Whether the builder was opened from the catalogue (EDIT, or a draft's card) and not from the main menu: leaving
+# goes back to where the author came from. Kept through a test play, which comes back to the builder.
+static var opened_from_the_catalogue: bool = false
+# Set by a test play on its way back to the builder (GameLoop._exit_test_to_builder) and cleared once read:
+# coming back from a test is not opening the journey, so the canvas is not framed again.
+static var returning_from_a_test: bool = false
+# The canvas's view and selection when a test play started (GraphView.view_state), put back on return so
+# the author lands where they were working. Static because the builder is rebuilt after the test.
+static var view_before_the_test: Dictionary = {}
+# How long the open-time framing waits for the canvas's first layout before it gives up.
+const OPEN_FIT_MAX_FRAMES: int = 30
 
 const SIDE_PANEL_WIDTH: int = 480
 
@@ -121,6 +117,44 @@ const SIDE_PANEL_WIDTH: int = 480
 # What _dirty_signature() returned when this journey was last loaded or saved. Anything else means
 # there is work on screen that is not on disk. Empty until the first baseline is taken.
 var _saved_signature: String = ""
+# The working state that signature is of (BuilderWorkingState): the journey as it is on disk, or the empty
+# builder for a journey never saved. What the change view compares the work on screen against.
+var _saved_state: Dictionary = {}
+
+# ── The change view (JourneyChanges; DRAFTS_DESIGN.md section 4) ──
+# A key or a click has landed since the CHANGES count was last worked out, so it may be out of date.
+var _change_count_may_be_stale: bool = false
+var _changes_btn: Button = null  # "CHANGES · 3", in the top bar
+# Whether nodes that are new or changed since the last save are marked on the map.
+var _change_marks_on: bool = false
+# Each saved node's content hash (GraphView.node_content_hash), so the marks can tell an untouched node on
+# every redraw without comparing it in full.
+var _saved_node_hashes: Dictionary = {}
+
+# ── This journey's draft (JourneyDraft; DRAFTS_DESIGN.md section 3) ──
+# Autosave looks for work to keep this often; a look that comes at a bad moment (a drag in progress, a
+# save running) comes back sooner.
+const AUTOSAVE_EVERY_SECS: float = 60.0
+const AUTOSAVE_RETRY_SECS: float = 5.0
+# How often the CHANGES count is brought up to date while the author works.
+const CHANGE_COUNT_EVERY_SECS: float = 1.5
+# The id of this journey's one draft: from the journey for a saved one, minted when a new journey's work is
+# first kept ("" until then).
+var _draft_id: String = ""
+# The signature of the work the draft on disk holds, "" when there is no draft.
+var _draft_written_signature: String = ""
+# When a backup of the draft was last taken (unix time); -1 before the first draft of this session.
+var _draft_last_backup_at: int = -1
+var _autosave_timer: Timer = null
+# Set once the author has thrown their changes away and the builder is on its way out: nothing more is
+# kept, or the fade to the next screen could write the discarded work back as a draft.
+var _draft_keeping_is_over: bool = false
+var _save_draft_btn: Button = null
+var _draft_note: Label = null  # "Draft 14:02", beside the SAVE DRAFT button
+# For a draft opened with no journey loaded although it is work on a saved one (that journey is no longer
+# installed): the journey it names, {journey_id, folder_name, folder, stamp}. Written back with the draft,
+# so that it is still that journey's draft if the journey is installed again. {} otherwise.
+var _draft_of_a_missing_journey: Dictionary = {}
 var _journey_name: String = ""
 # The journey's stable id (JourneyData.stamp_journey_identity). Empty for a new journey - minted
 # on first save. Loaded from disk when editing, so a re-save or rename never re-mints it.
@@ -134,11 +168,8 @@ var _journey_show_fork_counts: bool = true  # show the "N ROUNDS" tag on fork ch
 var _journey_show_loops_on_map: bool = false  # show Loop markers on the player's map (off = hide, the default)
 # Map backdrops: a STACK of location images drawn behind the graph (editor + in-game map) so nodes align
 # to places. Each entry is {path, offset, scale, opacity}; offset/scale are canvas-local (node) space, so
-# the same values drive both views. `_map_backdrops` are THIS journey's own (editable) layers.
+# the same values drive both views.
 var _map_backdrops: Array = []
-# When editing a rendition, the base's backdrops load here as LOCKED context (drawn beneath the editable
-# ones, never re-saved). Empty for a normal base journey.
-var _base_backdrops: Array = []
 var _backdrop_reposition_idx: int = -1  # editable-layer index currently in drag-to-move mode (-1 = none)
 var _backdrop_tex_cache: Dictionary = {}  # path -> ImageTexture, shared by the graph push + panel thumbs
 var _journey_map_fog: bool = false  # fog of war: reveal the map as the player discovers it (map must be enabled)
@@ -152,9 +183,25 @@ var _journey_flags: Array = []  # Array[Dictionary] — declared flags: name, la
 var _journey_finish_node: String = ""  # DEFAULT aftercare entry — played on "I came" by rounds with no aftercare link of their own (round/storyboard; optional)
 var _journey_finish_label: String = ""  # what the give-up button says; "" = JourneyData.DEFAULT_FINISH_LABEL
 var _journey_finish_hold_text: String = ""  # what its hold overlay says; "" = JourneyData.DEFAULT_FINISH_HOLD_TEXT
+# The journey this one continues, what it accepts from a finished run of it and where such a run starts:
+# {id, name, carry_over, straight_on, starts_from} (JourneySequel). `id` is "" for no link.
+var _journey_sequel_link: Dictionary = JourneySequel.no_link()
+# The journeys the CONTINUES FROM picker offers, read from disk the first time the picker is shown.
+var _sequel_candidates: Array = []
+var _sequel_candidates_read: bool = false
+# What the last press of the copy button did, shown once under it when the panel is rebuilt.
+var _sequel_copy_note: String = ""
+# The earlier journey's endings for STARTS FROM (JourneySequel.endings_of), read from its folder once
+# per folder: the panel is rebuilt on every change.
+var _sequel_endings: Array = []
+var _sequel_endings_folder: String = ""
+# The ending ▶ TEST AS CONTINUED plays from, kept while the panel is rebuilt.
+var _sequel_test_ending: String = ""
 var _journey_items: Array = []  # author-defined journey-scoped items (runtime snake-case dicts)
 var _journey_characters: Array = []  # storyboard cast (runtime dicts: id/name/portraits[]/placements[])
 var _journey_minigames: Array = []  # the mini-game library (MiniGameLibrary definitions)
+# The journey's style (JourneyStyle). {} = the app's own.
+var _journey_style: Dictionary = {}
 # Reusable places: {id, name, backgrounds[{id,name,path}], bgm, bgm_volume}. Referenced by id from
 # storyboards, shops, checkpoints and forks so one backdrop and one theme are authored once.
 var _journey_settings: Array = []
@@ -166,6 +213,9 @@ var _journey_bgm_volume: float = 0.6
 # Folder the journey was loaded from when editing. If the journey is renamed,
 # the save writes a new folder; this lets us delete the stale original.
 var _original_journey_folder: String = ""
+# The journey's name when it was opened. While it is unchanged the journey saves back to the folder it
+# was opened from (_save_folder_name).
+var _name_when_opened: String = ""
 
 var _cover_path: String = ""
 var _cover_texture: ImageTexture = null  # cached so the journey-info view can re-show the preview without re-reading from disk
@@ -175,39 +225,18 @@ var _graph: Control = null  # GraphView instance, host inside _graph_host
 # The free-form GRAPH editor model (GRAPH_EDITOR_OVERHAUL.md) — the journey as nodes + edges.
 var _graph_model: Dictionary = {}  # {start, nodes:{id:{type,data,pos,out}}}
 
-# Rendition (overlay) authoring. True when editing an overlay of a base journey. `_rendition_parent_ids`
-# are the GHOSTED (read-only) base node ids; anything the author adds afterward is new/editable.
-var _rendition_mode: bool = false
-var _rendition_parent_id: String = ""  # the base's JourneyId → the overlay's ParentId
-var _rendition_parent_folder: String = ""
-var _rendition_parent_journey: Dictionary = {}  # the base's scanner dict — reloaded by "merge into base"
-var _rendition_parent_ids: Dictionary = {}  # base node id -> true
-var _rendition_slot_fills: Array = []  # [{node, field, channel, path}] — axis/vibe overlays on base rounds
-# Folders of the ancestor renditions this overlay composes over ([] when the parent is the base). A
-# test play recomposes base ⊕ ancestors ⊕ this rendition FROM DISK; the builder otherwise only holds
-# the composed graph, not where its layers came from.
-var _rendition_ancestor_folders: Array = []
-# The rendition_over handoff as received, so a test play can hand it straight back on exit and land
-# the author in this same editing session.
-var _rendition_over_snapshot: Dictionary = {}
-# The immediate parent's catalogue entry when that parent is itself a rendition ({} when it is the
-# base). A merge-back lands in the immediate parent, whichever kind it is.
-var _rendition_parent_summary: Dictionary = {}
-# Ids of the settings / characters that belong to the base (or the composed ancestor chain) while
-# authoring a rendition. Scenes can use them, but they are locked: a rendition only ADDS its own
-# (JourneyRendition's additive contract), and only those are written on save.
-var _rendition_parent_setting_ids: Dictionary = {}  # setting id -> true
-var _rendition_parent_character_ids: Dictionary = {}  # character id -> true
-var _rendition_parent_minigame_ids: Dictionary = {}  # mini-game definition id -> true (the base's)
-# The base's items while authoring a rendition (id -> the image the base gave it, "" for none). Locked
-# like its settings and cast, except that one with no image can be given one (ItemImages).
-var _rendition_parent_item_images: Dictionary = {}
-var _rendition_parent_counter_names: Dictionary = {}  # counter name -> true (counters key by name)
-var _rendition_parent_flag_names: Dictionary = {}  # flag name -> true (flags key by name)
+# Live badge caches (_compute_node_warnings runs on every canvas layout). The save never uses them.
+var _badge_pass_active: bool = false  # true only while _compute_node_warnings runs
+var _badge_exists_cache: Dictionary = {}  # source path -> exists on disk, for the badge pass only
+var _badge_cache_generation: int = 0  # bumped by _drop_badge_caches; part of the warnings signature
+var _badge_warnings_signature: int = 0  # hash of every input the last warnings were computed from
+var _badge_warnings: Dictionary = {}  # those warnings, reused while the signature still matches
+var _badge_warnings_valid: bool = false  # false until the first computation
 
 var _selected_graph_node_id: String = ""  # the lone selected node id, or "" when 0 or 2+ are selected
 var _selected_graph_node_ids: Array = []  # the full selection set (mirrors GraphView; drives group ops)
 var _arrange_btn: Button = null  # ⊞ ARRANGE: the whole graph, or just the selection when two or more are selected
+var _find_btn: Button = null  # 🔍: find a node, note or group (also Ctrl+F); the search list opens under it
 var _connecting_from: String = ""  # source node while wiring an edge (click-to-connect), else ""
 var _connecting_edge_idx: int = -1  # while wiring: the fork choice index to wire, or -1 for a regular node's single out-edge
 
@@ -224,6 +253,13 @@ var _node_clipboard: Array = []
 var _clip_comments: Array = []  # sticky notes pinned to the copied nodes — travel with them on paste
 var _clip_comment: Dictionary = {}
 var _clip_kind: String = ""  # "" | "nodes" | "comment"
+# The id the default aftercare had when it was CUT with the nodes ("" otherwise): the pasted copy takes
+# its place as the default. Not for a copy, whose original is still the default, and forgotten once the
+# author picks a default (or none) themselves, so a paste never overrides that choice.
+var _clip_default_aftercare: String = ""
+# Whether the nodes on the clipboard were cut (moved) rather than copied: a cut round keeps its aftercare
+# link to a node outside the clipboard, a copied one starts unlinked.
+var _clip_was_cut: bool = false
 var _paste_count: int = 0
 const PASTE_OFFSET: Vector2 = Vector2(48, 48)
 
@@ -254,8 +290,7 @@ var _round_folder_counter: int = 0
 
 # Save-wide map of non-H.264 video source paths → {codec, duration}. Built once by
 # True when the last _build_transcode_plan decided to KEEP a video that isn't H.264 — the journey then
-# needs a newer app floor (JourneyData.JOURNEY_MIN_APP_VERSION_WIDE_CODECS). Only the full-journey save
-# sets it; a rendition takes the standing floor, since its own stamp runs through JourneyRendition.
+# needs a newer app floor (JourneyData.JOURNEY_MIN_APP_VERSION_WIDE_CODECS).
 #
 # With auto-transcode OFF nothing is probed at all, so this stays false and the floor stays put — the
 # same "the author takes responsibility" bargain that switch has always been.
@@ -315,6 +350,7 @@ var _side_groups_open: Dictionary = {}
 # stays under ~1 s even on multi-GB videos.
 # Space kept between the side panel's content and its scrollbar.
 const SIDE_SCROLLBAR_GUTTER: int = 8
+const SIDE_PINNED_ROW_GAP: int = 8
 const COPY_CHUNK_SIZE: int = 1024 * 1024
 const COPY_FRAME_BUDGET_MS: int = 100
 
@@ -325,32 +361,38 @@ func _ready() -> void:
 	_apply_layout()
 	_apply_theme()
 	_setup_toolbar_buttons()
+	_setup_changes_button()
+	_setup_draft_controls()  # last, so SAVE DRAFT sits right beside SAVE JOURNEY
+	_group_toolbar()  # after every button is in the bar
 	_connect_signals()
 	_setup_graph_view()
-	if not rendition_parent.is_empty():
-		_enter_rendition_mode(rendition_parent)
-		if not edit_rendition.is_empty():
-			_load_rendition_delta(edit_rendition)
-			edit_rendition = {}
-		rendition_parent = {}
-		rendition_over = {}
-		if not merge_inject.is_empty():
-			_apply_merge_inject(merge_inject)  # a child's branch merging into THIS rendition
-			merge_inject = {}
-	elif not edit_journey.is_empty():
+	if not edit_journey.is_empty():
 		_original_journey_folder = edit_journey.get("folder", "")
 		_load_graph(edit_journey)
+		_name_when_opened = _journey_name.strip_edges()
 		edit_journey = {}
-		if not merge_inject.is_empty():
-			_apply_merge_inject(merge_inject)
-			merge_inject = {}
 	_side_renderer.show_journey_info_panel()
-	_build_version_switcher()
+	if _saved_signature == "":
+		# A journey never saved: the empty builder is what its work is measured against, so BACK asks
+		# about that work as it does for any other journey. (_load_graph takes a loaded journey's.)
+		_mark_clean()
+	_begin_draft_keeping()
+	# Frame the journey (or the draft just opened over it) once, as ⊡ FIT would. After a test play, put
+	# back the view and selection the author left instead.
+	var back_from_a_test: bool = returning_from_a_test
+	returning_from_a_test = false
+	var view_to_restore: Dictionary = view_before_the_test if back_from_a_test else {}
+	view_before_the_test = {}
+	if not back_from_a_test:
+		_fit_graph_when_laid_out.call_deferred()
+	elif not view_to_restore.is_empty():
+		_restore_view_when_laid_out.call_deferred(view_to_restore)
 	# Check for leftover staging folders from interrupted saves (crash, force-
 	# kill, power loss). They take disk space and the user has no way to know
 	# they exist otherwise — the dot prefix hides them from the catalogue.
 	# Deferred so the dialog appears over the fully-rendered builder.
 	call_deferred("_check_for_stale_staging_folders")
+	call_deferred("_refresh_ffmpeg_notice")  # over the rendered canvas, like the staging check
 
 
 # Builds the GraphView inside the GraphHost slot and wires its node-selected
@@ -381,20 +423,63 @@ func _setup_graph_view() -> void:
 	_graph.state_provider = _state_overlay  # ± STATE chips, recomputed each layout so edits show live
 	_graph.minigame_provider = _minigame_lookup  # mini-game nodes show their game's name
 	_graph.finish_id_provider = func() -> String: return _journey_finish_node  # badges the default aftercare
-	# Drag-to-reposition a backdrop layer writes its new offset back (mapping the combined-stack index to
-	# this journey's editable list) so the placement persists.
+	_graph.entry_points_provider = _sequel_start_nodes  # a sequel's STARTS FROM nodes begin journey too
+	_graph.change_provider = _change_marks  # ＋ / ● on nodes new or changed since the last save
+	# Drag-to-reposition a backdrop layer writes its new offset back so the placement persists.
 	_graph.backdrop_moved.connect(
 		func(idx: int, off: Vector2) -> void:
-			var ei: int = idx - _base_backdrops.size()
-			if ei >= 0 and ei < _map_backdrops.size():
-				(_map_backdrops[ei] as Dictionary)["offset"] = off
+			if idx >= 0 and idx < _map_backdrops.size():
+				(_map_backdrops[idx] as Dictionary)["offset"] = off
 	)
 	_graph.call_deferred("set_graph", _graph_model)
 	call_deferred("_push_backdrops")  # push any loaded backdrops once the graph exists
 
 
+# Frames the whole journey when the builder opens one, exactly as ⊡ FIT does: the canvas's own first view
+# only puts the origin at the top centre, and a journey's saved positions can sit anywhere, so it often
+# opened off-centre and clipped at the side panel's edge. The canvas is the host beside the side panel,
+# so its size already leaves the panel out. Waits for the canvas's first layout (set_graph is deferred,
+# and so is the layout it queues) and for the canvas to have its real size.
+func _fit_graph_when_laid_out() -> void:
+	if (_graph_model.get("nodes", {}) as Dictionary).is_empty():
+		return  # a new journey: nothing to frame, and the empty canvas keeps its onboarding view
+	var frames_waited: int = 0
+	while (
+		frames_waited < OPEN_FIT_MAX_FRAMES
+		and (_graph.size.x <= 0.0 or _graph.content_bounds().is_empty())
+	):
+		await get_tree().process_frame
+		frames_waited += 1
+	# One frame more, so the canvas's first centring (_center_initial_view, deferred from that same layout,
+	# and waiting a frame itself while the canvas had no size) has run and does not land on top of this.
+	await get_tree().process_frame
+	if is_instance_valid(_graph) and not _graph.content_bounds().is_empty():
+		_graph.fit_to_view()
+
+
+# Puts the canvas back where a test play left it, once the canvas has laid the graph out (the same wait
+# as _fit_graph_when_laid_out: a selection needs the nodes to exist, and the canvas's own first centring
+# must not land on top).
+func _restore_view_when_laid_out(view: Dictionary) -> void:
+	var frames_waited: int = 0
+	while (
+		frames_waited < OPEN_FIT_MAX_FRAMES
+		and (_graph.size.x <= 0.0 or _graph.content_bounds().is_empty())
+	):
+		await get_tree().process_frame
+		frames_waited += 1
+	await get_tree().process_frame
+	if is_instance_valid(_graph):
+		_graph.restore_view_state(view)
+
+
 # Rebuilds the graph view from _graph_model. Called after a structural change.
 # {definition id: {name, kind}} for the canvas, from the live library.
+# The mini-game style this journey plays with.
+func journey_style_in_effect() -> Dictionary:
+	return _journey_style
+
+
 func _minigame_lookup() -> Dictionary:
 	return MiniGameLibrary.name_lookup(_journey_minigames)
 
@@ -410,7 +495,78 @@ func _refresh_graph() -> void:
 # structural ones (an unreachable island, a dangling edge). Reuses the exact presave checkers, so a
 # node badges for precisely what would block a save — but soft: it never blocks editing. Returns
 # {node_id: summary}; the summary is the node's ⚠ hover tooltip.
+#
+# Reused as-is while nothing it reads has changed — a selection click relays out the whole canvas and
+# would otherwise re-run every checker. There is no reliable "model changed" signal (side-panel editors
+# change node data in place), so the reuse is keyed on a signature of the inputs rather than on why
+# the layout happened. File existence is cached for this pass only (see _save_source_exists).
 func _compute_node_warnings() -> Dictionary:
+	var signature: int = _node_warnings_signature()
+	if _badge_warnings_valid and signature == _badge_warnings_signature:
+		return _badge_warnings.duplicate()
+	_badge_pass_active = true
+	var warnings: Dictionary = _collect_node_warnings()
+	_badge_pass_active = false
+	_badge_warnings = warnings
+	_badge_warnings_signature = signature
+	_badge_warnings_valid = true
+	return warnings.duplicate()
+
+
+# Everything _collect_node_warnings reads, hashed: the graph model (nodes with their data and edges, the
+# start, aftercare links), the default aftercare entry, the journey's settings, items and mini-game
+# library, the built-in item ids, and the cache generation — which stands in for the disk, so regaining
+# focus or saving forces a fresh pass. The model goes in whole except for what no checker reads (see
+# _warning_inputs_of_model), so a drag or a sticky-note edit reuses the last pass.
+func _node_warnings_signature() -> int:
+	# The canvas hashes every node once per layout, and this runs inside that layout (it is the canvas's
+	# warning provider), so it takes those hashes rather than walking the whole graph a second time. Asked
+	# from anywhere else, the canvas answers {} and the nodes are hashed here.
+	var node_hashes: Dictionary = {}
+	if is_instance_valid(_graph):
+		node_hashes = _graph.node_content_hashes_for(_graph_model)
+	var inputs: Array = [
+		_warning_inputs_of_model(_graph_model, node_hashes),
+		_journey_finish_node,
+		_sequel_start_nodes(),
+		_journey_settings,
+		_journey_items,
+		_journey_minigames,
+		InventoryService.GetBuiltinItemIds(),
+		_badge_cache_generation,
+	]
+	return inputs.hash()
+
+
+# Canvas furniture no warning checker reads: the model's sticky notes and group frames, and a node's
+# position (GraphView.NODE_HASH_IGNORED_KEYS — the node hash shared with the canvas leaves exactly that
+# out). Checked against _collect_node_warnings and everything it calls (the presave checkers,
+# JourneyGraph.validate_graph, max_nodes_on_path); a checker that starts reading one of these must take it
+# off its list.
+const WARNING_IGNORED_MODEL_KEYS: Array = ["comments", "groups"]
+
+
+# `model` minus the keys above, everything else left in — so a field added to the model or a node later
+# is part of the signature without anyone remembering to list it. Each node stands in as its
+# GraphView.node_content_hash: taken from `node_hashes` when the canvas already worked it out this layout,
+# else hashed here. A shallow copy of the model only; no node is copied.
+static func _warning_inputs_of_model(model: Dictionary, node_hashes: Dictionary = {}) -> Dictionary:
+	var inputs: Dictionary = model.duplicate()
+	for key: String in WARNING_IGNORED_MODEL_KEYS:
+		inputs.erase(key)
+	var nodes: Variant = model.get("nodes")
+	if nodes is Dictionary:
+		var hashed_nodes: Dictionary = {}
+		for id: Variant in nodes:
+			if node_hashes.has(id):
+				hashed_nodes[id] = node_hashes[id]
+			else:
+				hashed_nodes[id] = GraphView.node_content_hash((nodes as Dictionary)[id])
+		inputs["nodes"] = hashed_nodes
+	return inputs
+
+
+func _collect_node_warnings() -> Dictionary:
 	var warnings: Dictionary = {}
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var known_flags: Dictionary = _all_set_flags()  # every flag any node/choice sets (for dead-flag detection)
@@ -437,7 +593,9 @@ func _compute_node_warnings() -> Dictionary:
 				details.append(str(it.get("detail", "Problem")))
 			warnings[id] = "\n".join(details)
 	# Structural (whole-graph) problems, attached to the offending node.
-	for gi: Dictionary in JourneyGraph.validate_graph(_graph_model, _journey_finish_node):
+	for gi: Dictionary in JourneyGraph.validate_graph(
+		_graph_model, _journey_finish_node, _sequel_start_nodes()
+	):
 		var sid: String = str(gi.get("id", ""))
 		if sid == "" or not nodes.has(sid):
 			continue  # journey-level (e.g. no_start) — surfaced at save, not per node
@@ -594,15 +752,14 @@ func _apply_layout() -> void:
 	animated_bg.anchor_bottom = 1.0
 	_apply_animated_background_setting()
 
+	theme = UITheme.scroll_bar_theme()  # every scroll bar in the builder: the panel's, a text box's, a list's
+
 	_top_bar.anchor_right = 1.0
 	_top_bar.offset_left = 16
 	_top_bar.offset_right = -16
-	_top_bar.offset_top = 12
+	_top_bar.offset_top = 0
 	_top_bar.offset_bottom = TOP_BAR_HEIGHT
-	_top_bar.add_theme_constant_override("separation", 12)
-
-	# Title expands to fill space between Back (left) and Status/Save (right).
-	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_bar.add_theme_constant_override("separation", TOOLBAR_GAP)
 
 	_main_layout.anchor_right = 1.0
 	_main_layout.anchor_bottom = 1.0
@@ -622,6 +779,7 @@ func _apply_layout() -> void:
 
 	_side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_add_side_scrollbar_gutter()
+	_add_side_pinned_rows()
 	_side_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
@@ -637,13 +795,13 @@ func _apply_layout() -> void:
 func _apply_theme() -> void:
 	_bg.color = UITheme.BG
 
-	UITheme.style_label(_title_lbl, UITheme.PURPLE_BRIGHT, 18, true)
-	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_lbl.clip_text = true  # never let the title (long in rendition mode) overflow into the buttons
+	UITheme.style_heading(_title_lbl, 20)
+	_title_lbl.uppercase = true
+	_title_lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	UITheme.style_button(_back_btn, UITheme.MAGENTA)
-	UITheme.style_button(_save_btn, UITheme.PURPLE_BRIGHT)
-	_save_btn.custom_minimum_size = Vector2(180, 0)
+	UITheme.style_button_quiet(_back_btn)
+	UITheme.style_button_primary(_save_btn)
 
 	_status_lbl.add_theme_font_size_override("font_size", 13)
 	_status_lbl.visible = false
@@ -668,11 +826,9 @@ func _apply_theme() -> void:
 	# Side panel background
 	var sp_style: StyleBoxFlat = StyleBoxFlat.new()
 	sp_style.bg_color = UITheme.PANEL_BG
-	sp_style.border_color = UITheme.PURPLE_MID
-	sp_style.border_width_left = 1
-	sp_style.border_width_right = 1
-	sp_style.border_width_top = 1
-	sp_style.border_width_bottom = 1
+	sp_style.border_color = UITheme.BORDER
+	sp_style.set_border_width_all(1)
+	sp_style.set_corner_radius_all(UITheme.PANEL_RADIUS)
 	sp_style.content_margin_left = 14
 	sp_style.content_margin_right = 14
 	sp_style.content_margin_top = 14
@@ -702,6 +858,27 @@ func _add_side_scrollbar_gutter() -> void:
 	gutter.add_child(_side_vbox)
 
 
+# The parts of the side panel that stay put while the rest scrolls: a node's kind, name and actions above, where it
+# leads below. Both are empty and hidden for every panel but a node's. Built in code, as the gutter is, so the
+# column the side panel renders into keeps its path.
+var _side_header: VBoxContainer = null
+var _side_footer: VBoxContainer = null
+
+
+func _add_side_pinned_rows() -> void:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", SIDE_PINNED_ROW_GAP)
+	_side_panel.remove_child(_side_scroll)
+	_side_panel.add_child(column)
+	_side_header = VBoxContainer.new()
+	_side_header.visible = false
+	column.add_child(_side_header)
+	column.add_child(_side_scroll)
+	_side_footer = VBoxContainer.new()
+	_side_footer.visible = false
+	column.add_child(_side_footer)
+
+
 func _setup_toolbar_buttons() -> void:
 	var fit_btn: Button = Button.new()
 	fit_btn.text = "⊡ FIT"
@@ -715,6 +892,21 @@ func _setup_toolbar_buttons() -> void:
 	)
 	_top_bar.add_child(fit_btn)
 	_top_bar.move_child(fit_btn, _save_btn.get_index())
+
+	# Icon only, beside FIT: both move the view, and the bar has little room left.
+	_find_btn = Button.new()
+	_find_btn.text = "🔍"
+	_find_btn.focus_mode = Control.FOCUS_NONE
+	_find_btn.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Find a node, note or group (Ctrl+F). Searches names, fork choices, storyboard lines, media file names, flags and counters."
+		)
+	)
+	UITheme.style_button(_find_btn, UITheme.PURPLE_MID)
+	_find_btn.pressed.connect(_open_find)
+	_top_bar.add_child(_find_btn)
+	_top_bar.move_child(_find_btn, fit_btn.get_index())
 
 	_arrange_btn = Button.new()
 	_arrange_btn.focus_mode = Control.FOCUS_NONE
@@ -745,6 +937,7 @@ func _setup_toolbar_buttons() -> void:
 		)
 	)
 	UITheme.style_button(audit_btn, UITheme.PURPLE_MID)
+	_audit_btn = audit_btn
 	audit_btn.pressed.connect(_on_audit_pressed)
 	_top_bar.add_child(audit_btn)
 	_top_bar.move_child(audit_btn, _save_btn.get_index())
@@ -1145,6 +1338,10 @@ func _on_arrange_pressed() -> void:
 # The last audit result, reused by the side panel's ⚖ ON ARRIVAL block.
 # Cleared on every structural mutation (_push_undo) — {} means "stale/none".
 var _audit_result: Dictionary = {}
+# Where the audited run begins: "" for START, or one of a sequel's STARTS FROM nodes, picked in the audit
+# report. The report, the heatmap and ⚖ ON ARRIVAL all describe a run from there.
+var _audit_start: String = ""
+var _audit_btn: Button = null  # the first of the tools group, where the bar gets its first rule
 var _traffic_btn: Button = null  # 🔥 heatmap toggle; forced off when the cache invalidates
 var _state_btn: Button = null  # ± STATE overlay toggle; never on together with traffic
 var _state_pick: OptionButton = null  # which counter or flag the overlay shows ("" = all)
@@ -1192,6 +1389,106 @@ func _audit_item_entry(data: Dictionary) -> Dictionary:
 # round scores/lengths are computed here (file I/O stays out of the pure core):
 # each round's funscript is parsed once.
 func _run_audit() -> Dictionary:
+	_audit_result = JourneyAudit.audit(_audited_graph(), _audit_context())
+	(_audit_result["findings"] as Array).append_array(_sequel_start_findings())
+	return _audit_result
+
+
+# A STARTS FROM row whose node is gone, as a finding: the audit report is where authors look for warnings, and
+# before this the row's own menu and the save were the only places that said so.
+func _sequel_start_findings() -> Array:
+	var findings: Array = []
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	for row: Dictionary in JourneySequel.rows_without_their_start(_journey_sequel_link, nodes):
+		(
+			findings
+			. append(
+				(
+					JourneyAudit
+					. _finding(
+						JourneyAudit.SEV_WARN,
+						CAUSE_SEQUEL_START_GONE,
+						"",
+						-1,
+						(
+							'STARTS FROM: the node a run continued from "%s" starts at is gone, so that run starts at START. Pick another node under STARTS FROM in the journey\'s info, or clear the row.'
+							% JourneySequel.row_label(row)
+						)
+					)
+				)
+			)
+		)
+	return findings
+
+
+# The graph the audit walks: the journey from START, or from the STARTS FROM node picked in the report
+# (_audit_start). A pick whose node is no longer a place a continued run begins falls back to START.
+func _audited_graph() -> Dictionary:
+	if not _sequel_start_nodes().has(_audit_start):
+		_audit_start = ""
+	if _audit_start == "":
+		return _graph_model
+	var from_there: Dictionary = _graph_model.duplicate()  # shallow: the same nodes, another start
+	from_there["start"] = _audit_start
+	return from_there
+
+
+# Audits again from another place a run begins ("" = START) and shows that report in place of `showing`.
+# The heatmap is of the run audited before, so it goes off, as it does when the graph changes.
+func _audit_from(start: String, showing: Control) -> void:
+	_audit_start = start
+	if _traffic_btn and _traffic_btn.button_pressed:
+		_traffic_btn.set_pressed_no_signal(false)
+		if _graph:
+			_graph.set_traffic({})
+	showing.queue_free()
+	_show_audit_modal(_run_audit())
+
+
+# The audit report's picker of where the audited run begins: START, or a STARTS FROM node. Only a sequel
+# with such a node has a choice to make; null for every other journey.
+func _audit_start_picker(report: Control) -> Control:
+	var starts: Array = _sequel_start_nodes()
+	if starts.is_empty():
+		return null
+	var row: HBoxContainer = HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	var label: Label = Label.new()
+	label.text = "A RUN THAT BEGINS AT"
+	UITheme.style_label(label, UITheme.DARK_TEXT, 11, false)
+	row.add_child(label)
+	var picker: OptionButton = OptionButton.new()
+	var start_ids: Array = [""]
+	picker.add_item("START")
+	for start: String in starts:
+		start_ids.append(start)
+		picker.add_item(
+			(
+				"⏭ %s"
+				% JourneyData.graph_node_label(
+					_graph_model.get("nodes", {}), start, _journey_minigames
+				)
+			)
+		)
+	picker.selected = maxi(0, start_ids.find(_audit_start))
+	picker.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"START is where ▶ PLAY begins. A ⏭ node is where a run continued from the earlier journey begins (STARTS FROM). The findings, the heatmap and ON ARRIVAL are for the one picked."
+		)
+	)
+	UITheme.style_option_button(picker)
+	picker.item_selected.connect(
+		func(index: int) -> void: _audit_from(str(start_ids[index]), report)
+	)
+	row.add_child(picker)
+	return row
+
+
+# What JourneyAudit needs besides the graph: the journey's items, counters and flags, and each round's
+# baseline score and length, read from its funscript here so file I/O stays out of the pure core.
+func _audit_context() -> Dictionary:
 	var items: Dictionary = _audit_item_table()
 
 	var round_scores: Dictionary = {}
@@ -1225,26 +1522,40 @@ func _run_audit() -> Dictionary:
 			if not actions.is_empty():
 				round_lengths[nid] = int((actions[-1] as Vector2).x)
 
-	_audit_result = (
-		JourneyAudit
-		. audit(
-			_graph_model,
-			{
-				"items": items,
-				"counters": _journey_counters,
-				"flags": _journey_flags,
-				"round_scores": round_scores,
-				"round_lengths": round_lengths,
-				"round_score_bounds": round_score_bounds,
-				"round_length_bounds": round_length_bounds,
-				"journey_axes": _journey_axes(),
-				"tags": _journey_tags,
-				"minigames": _journey_minigames,
-				"characters": _journey_characters,
-			}
-		)
-	)
-	return _audit_result
+	return {
+		"items": items,
+		"counters": _journey_counters,
+		"flags": _journey_flags,
+		"round_scores": round_scores,
+		"round_lengths": round_lengths,
+		"round_score_bounds": round_score_bounds,
+		"round_length_bounds": round_length_bounds,
+		"journey_axes": _journey_axes(),
+		"tags": _journey_tags,
+		"minigames": _journey_minigames,
+		"characters": _journey_characters,
+	}
+
+
+# How long a run is expected to take, for the journey's card and page: the audit's average for a run from
+# START, or from any node a continued run begins at (a sequel's STARTS FROM), whichever is longest, to match
+# the ROUNDS shown beside it (JourneyScanner._most_rounds_in_a_run). 0 for a graph that can't be audited.
+func _estimated_duration_ms() -> int:
+	var context: Dictionary = _audit_context()
+	var from_start: Dictionary = JourneyAudit.audit(_graph_model, context)
+	if _audit_start == "":
+		_audit_result = from_start  # the same audit the report would run: kept for it
+	var longest: int = _average_duration_ms(from_start)
+	for start: String in _sequel_start_nodes():
+		var from_there: Dictionary = _graph_model.duplicate()  # shallow: the same nodes, another start
+		from_there["start"] = start
+		longest = maxi(longest, JourneyAudit.average_duration_ms(from_there, context))
+	return longest
+
+
+func _average_duration_ms(audit: Dictionary) -> int:
+	var duration: Dictionary = (audit.get("stats", {}) as Dictionary).get("duration_ms", {})
+	return int(duration.get("avg", 0))
 
 
 # Every secondary axis the journey carries a script for, in surge-to-pitch order: its rounds and pool
@@ -1416,6 +1727,10 @@ func _show_audit_modal(result: Dictionary) -> void:
 
 	var findings: Array = result.get("findings", [])
 	var runs: int = int((result.get("visits", {}) as Dictionary).get("runs", 0))
+
+	var start_picker: Control = _audit_start_picker(modal)
+	if start_picker != null:
+		vbox.add_child(start_picker)
 
 	var columns: HBoxContainer = HBoxContainer.new()
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2023,7 +2338,8 @@ func _show_canvas_context_menu(world_pos: Vector2) -> void:
 
 # Right-click on a node → a small popup to make it the journey's start. The "start" is the single
 # entry point the runtime plays from and the save-time reachability check walks out from; every node
-# not reachable from it is flagged as an unplayable island. Mirrors the canvas menu's styling.
+# not reachable from it is flagged as an unplayable island. Mirrors the canvas menu's styling. The same
+# menu selects everything after the node, and splits nodes off into a sequel (_begin_split).
 func _on_node_context_menu_requested(node_id: String) -> void:
 	_show_node_context_menu(node_id)
 
@@ -2063,9 +2379,8 @@ func _show_node_context_menu(node_id: String) -> void:
 	)
 	vbox.add_child(start_b)
 
-	# Default aftercare entry — only a round or storyboard can be one.
-	var node_type: String = str((_graph_model["nodes"][node_id] as Dictionary).get("type", ""))
-	if node_type == "round" or node_type == "storyboard":
+	# Default aftercare entry: a round, a storyboard or a silent fork.
+	if JourneyGraph.can_begin_aftercare(_graph_model["nodes"][node_id]):
 		var already_finish: bool = _journey_finish_node == node_id
 		var finish_b: Button = _ctx_menu_button(
 			"✓ DEFAULT AFTERCARE  (clear)" if already_finish else "🏁 SET AS DEFAULT AFTERCARE",
@@ -2076,34 +2391,34 @@ func _show_node_context_menu(node_id: String) -> void:
 		)
 		vbox.add_child(finish_b)
 
-	# Extract → rendition: from a base (any non-start node), or from a rendition (its OWN nodes, into a
-	# child that overlays this one). Merge → parent: an overlay node in rendition mode. A rendition's
-	# own node therefore offers both.
-	var own_node: bool = not _rendition_mode or not _rendition_parent_ids.has(node_id)
-	if own_node and not already_start:
-		var extract_b: Button = _ctx_menu_button(
-			"⑂ EXTRACT TO CHILD RENDITION" if _rendition_mode else "⑂ EXTRACT TO RENDITION",
-			UITheme.CYAN,
-			func() -> void:
-				popup.queue_free()
-				if not _selected_graph_node_ids.has(node_id):
-					_graph.select_graph_node(node_id)
-				_begin_extract_to_rendition()
-		)
-		vbox.add_child(extract_b)
-	if _rendition_mode and not _rendition_parent_ids.has(node_id):
-		var merge_b: Button = _ctx_menu_button(
-			(
-				"⤺ MERGE INTO PARENT RENDITION"
-				if not _rendition_parent_summary.is_empty()
-				else "⤺ MERGE INTO BASE"
-			),
-			UITheme.CYAN,
-			func() -> void:
-				popup.queue_free()
-				_begin_merge_to_base(node_id)
-		)
-		vbox.add_child(merge_b)
+	# SPLIT INTO A SEQUEL takes the selection when this node is part of one, else this node alone.
+	vbox.add_child(_ctx_menu_separator())
+	var after_b: Button = _ctx_menu_button(
+		"→ SELECT EVERYTHING AFTER THIS",
+		UITheme.PURPLE_MID,
+		func() -> void:
+			popup.queue_free()
+			_select_everything_after(node_id)
+	)
+	vbox.add_child(after_b)
+	# A selected node splits the whole selection, with the notes and groups picked alongside it.
+	var splits_the_selection: bool = _selected_graph_node_ids.has(node_id)
+	var split_ids: Array = (
+		_selected_graph_node_ids.duplicate() if splits_the_selection else [node_id]
+	)
+	var split_picks: Dictionary = _canvas_picks() if splits_the_selection else {}
+	var split_b: Button = _ctx_menu_button(
+		(
+			"⏭ SPLIT INTO A SEQUEL (%d)" % split_ids.size()
+			if splits_the_selection
+			else "⏭ SPLIT INTO A SEQUEL"
+		),
+		UITheme.AMBER,
+		func() -> void:
+			popup.queue_free()
+			_begin_split(split_ids, split_picks)
+	)
+	vbox.add_child(split_b)
 
 	popup.reset_size()
 	popup.position = Vector2i(get_global_mouse_position())
@@ -2122,10 +2437,12 @@ func _set_node_as_start(node_id: String) -> void:
 
 
 # Sets (or clears, if already set) `node_id` as the journey's DEFAULT aftercare entry — which alone is what
-# offers "I came" on rounds without a link of their own. Not undoable — it's a journey setting (like the
-# map toggle / the default dropdown), not a graph-structure change. The refresh re-badges the node and
+# offers "I came" on rounds without a link of their own. Undoable: undo restores the default with the
+# graph, since deleting, cutting and pasting its node change it too. The refresh re-badges the node and
 # re-evaluates reachability (aftercare is exempt from unreachable).
 func _toggle_node_as_finish(node_id: String) -> void:
+	_push_undo()
+	_clip_default_aftercare = ""  # the author has chosen; a later paste does not change it
 	if _journey_finish_node == node_id:
 		_journey_finish_node = ""
 		_refresh_graph()
@@ -2334,14 +2651,6 @@ func _frame_members() -> Array:
 		else:
 			members.append(_nodes_in_rect(g.get("rect", Rect2())))
 	return members
-
-
-# Which of the canvas's notes and frames go with `moved` ({node id: true}) when those nodes leave for
-# a rendition or come back to the base — JourneyExtract's rule over what the canvas shows.
-func _split_annotations(moved: Dictionary) -> Dictionary:
-	return JourneyExtract.split_annotations(
-		_graph_model.get("comments", []), _graph_model.get("groups", []), moved, _frame_members()
-	)
 
 
 # Node ids whose centre is inside `rect` — frame membership (mirrors GraphView._nodes_in_frame_rect).
@@ -2827,6 +3136,7 @@ func _show_shortcuts_overlay() -> void:
 				["Middle-drag  or  Space + drag", "Pan the graph"],
 				["Mouse wheel", "Zoom in / out"],
 				["⊡ Fit button", "Frame the whole journey"],
+				["Ctrl + F  or  🔍", "Find a node, note or group and go to it"],
 			]
 		],
 		[
@@ -2903,6 +3213,8 @@ func _connect_signals() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey or event is InputEventMouseButton:
+		_change_count_may_be_stale = true
 	if not (event is InputEventKey):
 		return
 	var k := event as InputEventKey
@@ -2919,10 +3231,17 @@ func _input(event: InputEvent) -> void:
 
 	if k.ctrl_pressed:
 		match k.keycode:
+			KEY_F:
+				# Global like save: no text field here has a find of its own.
+				_open_find()
+				get_viewport().set_input_as_handled()
 			KEY_S:
-				# Save is global — fires even from inside a text field.
+				# Save is global — fires even from inside a text field. With Shift it keeps a draft.
 				if not _save_btn.disabled:
-					_on_save_pressed()
+					if k.shift_pressed:
+						_on_save_draft_pressed()
+					else:
+						_on_save_pressed()
 				get_viewport().set_input_as_handled()
 			KEY_1, KEY_2, KEY_3, KEY_4:
 				# Quick-create a node by type, placed near the current selection. Stand down inside a
@@ -3025,6 +3344,85 @@ func _on_options_closed() -> void:
 		return  # the builder itself is going
 	_graph.keyboard_pan_enabled = true
 	_apply_animated_background_setting()
+	_refresh_ffmpeg_notice()  # ffmpeg may have just been fetched there
+
+
+# ---------------------------------------------------------------------------
+# ffmpeg pre-flight notice
+# ---------------------------------------------------------------------------
+
+# A first save without ffmpeg used to be the first the author heard of it, after the work was done. This
+# says so on opening instead: a slim strip along the bottom of the canvas that blocks nothing, with a way
+# to Options and a ✕ that hides it for this visit. It is not shown when Auto-Transcode is off, because
+# a save then copies videos as they are and only needs ffmpeg for cuts and animated images, which the
+# save-time message already explains.
+var _ffmpeg_notice: PanelContainer = null
+var _ffmpeg_notice_dismissed: bool = false
+const FFMPEG_NOTICE_MARGIN: int = 12
+const FFMPEG_NOTICE_TEXT_MIN_W: int = 360
+
+
+func _refresh_ffmpeg_notice() -> void:
+	var needed: bool = (
+		not _ffmpeg_notice_dismissed
+		and SettingsService.get_auto_transcode()
+		and not MediaPoolService.is_available()
+	)
+	if not needed:
+		if is_instance_valid(_ffmpeg_notice):
+			_ffmpeg_notice.queue_free()
+		_ffmpeg_notice = null
+		return
+	if not is_instance_valid(_ffmpeg_notice):
+		_build_ffmpeg_notice()
+
+
+func _build_ffmpeg_notice() -> void:
+	_ffmpeg_notice = PanelContainer.new()
+	_ffmpeg_notice.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_ffmpeg_notice.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_ffmpeg_notice.offset_left = FFMPEG_NOTICE_MARGIN
+	_ffmpeg_notice.offset_right = -FFMPEG_NOTICE_MARGIN
+	_ffmpeg_notice.offset_bottom = -FFMPEG_NOTICE_MARGIN
+	var plate: StyleBoxFlat = StyleBoxFlat.new()
+	plate.bg_color = Color(UITheme.PANEL_BG.r, UITheme.PANEL_BG.g, UITheme.PANEL_BG.b, 0.94)
+	plate.border_color = UITheme.AMBER
+	plate.set_border_width_all(1)
+	plate.set_content_margin_all(8)
+	_ffmpeg_notice.add_theme_stylebox_override("panel", plate)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_ffmpeg_notice.add_child(row)
+
+	var text: Label = Label.new()
+	text.text = (
+		"Saving needs ffmpeg, and it wasn't found. Get it under"
+		+ " ⚙ OPTIONS → GENERAL → TRANSCODING → ⭳ GET FFMPEG."
+	)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size = Vector2(FFMPEG_NOTICE_TEXT_MIN_W, 0)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UITheme.style_label(text, UITheme.WHITE_SOFT, 13, false)
+	row.add_child(text)
+
+	var options_btn: Button = UITheme.make_icon_btn("⚙ OPTIONS", false, UITheme.AMBER)
+	options_btn.tooltip_text = "Open Options (GET FFMPEG is under GENERAL → TRANSCODING)"
+	options_btn.pressed.connect(_on_options_pressed)
+	row.add_child(options_btn)
+
+	var close_btn: Button = UITheme.make_icon_btn("✕", false, UITheme.PURPLE_TEXT)
+	close_btn.tooltip_text = "Hide this notice until the builder is next opened"
+	close_btn.pressed.connect(_dismiss_ffmpeg_notice)
+	row.add_child(close_btn)
+
+	_graph_host.add_child(_ffmpeg_notice)
+
+
+func _dismiss_ffmpeg_notice() -> void:
+	_ffmpeg_notice_dismissed = true
+	_refresh_ffmpeg_notice()
 
 
 # Optional plain-black canvas: hides the animated layer, which lets the black Background ColorRect show, and stops
@@ -3038,6 +3436,8 @@ func _apply_animated_background_setting() -> void:
 
 func _on_back_pressed() -> void:
 	if not _has_unsaved_changes():
+		# Work undone back to the saved journey within the last minute: its draft goes too.
+		_keep_draft_if_changed()
 		_leave_builder()
 		return
 	_show_unsaved_prompt()
@@ -3076,208 +3476,53 @@ func _exit_tree() -> void:
 	stop_filler_test()  # never leave a device stroking because a scene changed
 
 
+# Back to where the author came from: the catalogue, or the main menu.
 func _leave_builder() -> void:
-	Transition.change_scene("res://scenes/main/Main.tscn")
+	if opened_from_the_catalogue:
+		Transition.change_scene("res://scenes/journey_select/JourneySelect.tscn")
+	else:
+		Transition.change_scene("res://scenes/main/Main.tscn")
 
 
-# ── Version switcher (base ↔ renditions, without the catalogue round-trip) ────
+const UNSAVED_PROMPT_ROW_HEIGHT: int = 26  # about one row of the change list
 
 
-# The base folder this editor belongs to: its own in base mode, the ghosted parent's in rendition
-# mode. "" for a journey that has never been saved.
-func _family_base_folder() -> String:
-	return _rendition_parent_folder if _rendition_mode else _original_journey_folder
-
-
-# A VERSION dropdown in the top bar: Base, then every rendition of this base (a stacked one says what
-# it sits on). Picking one reloads the builder into it — the same handoff the catalogue's EDIT uses,
-# minus the trip through the catalogue. Read fresh from disk each time it's built, so a rendition
-# extracted a moment ago is already there.
-func _build_version_switcher() -> void:
-	if is_instance_valid(_version_select):
-		_version_select.queue_free()
-		_version_select = null
-	_version_targets = []
-	var base_folder: String = _family_base_folder()
-	if base_folder.strip_edges() == "":
-		return
-	var family: Dictionary = JourneyScanner.scan_family(
-		SettingsService.get_journeys_dir(), base_folder, base_folder.get_file()
-	)
-	if family.is_empty():
-		return
-	var rends: Array = family.get("renditions", [])
-	if rends.is_empty() and not _rendition_mode:
-		return  # a lone base has nothing to switch to
-	var name_by_id: Dictionary = {}
-	for r: Dictionary in rends:
-		name_by_id[str(r.get("journey_id", ""))] = str(r.get("name", "Rendition"))
-
-	_version_select = OptionButton.new()
-	_version_select.focus_mode = Control.FOCUS_NONE
-	_version_select.tooltip_text = UITheme.wrap_tip(
-		"Switch between this journey and its renditions"
-	)
-	_version_select.custom_minimum_size = Vector2(220, 0)
-	UITheme.style_option_button(_version_select)
-	_version_select.add_item(tr("◆ Base — %s") % str(family.get("title", "journey")))
-	_version_targets.append({})
-	var current: int = 0 if not _rendition_mode else -1
-	for r: Dictionary in rends:
-		var label: String = "◇ " + str(r.get("name", "Rendition"))
-		var pid: String = str(r.get("parent_id", ""))
-		if name_by_id.has(pid):
-			label += "  — on %s" % str(name_by_id[pid])
-		_version_select.add_item(label)
-		_version_targets.append(r)
-		if _rendition_mode and str(r.get("journey_id", "")) == _journey_id:
-			current = _version_targets.size() - 1
-	if current < 0:
-		# This rendition hasn't been saved yet, so the scan doesn't know it. Show it as itself.
-		_version_select.add_item(
-			"◇ %s  (unsaved)" % (_journey_name if _journey_name != "" else "New rendition")
-		)
-		_version_targets.append({"_self": true})
-		current = _version_targets.size() - 1
-	_version_select.selected = current
-	_version_select.item_selected.connect(_on_version_picked)
-	_top_bar.add_child(_version_select)
-	_top_bar.move_child(_version_select, _title_lbl.get_index() + 1)
-
-
-func _on_version_picked(index: int) -> void:
-	if index < 0 or index >= _version_targets.size():
-		return
-	var target: Dictionary = _version_targets[index]
-	if bool(target.get("_self", false)):
-		return
-	if target.is_empty() and not _rendition_mode:
-		return  # already on the base
-	if (
-		not target.is_empty()
-		and _rendition_mode
-		and str(target.get("journey_id", "")) == _journey_id
-	):
-		return  # already here
-	if not _has_unsaved_changes():
-		_open_version(target)
-		return
-	# Put the dropdown back on the current version while the author decides; a chosen switch reloads
-	# the scene anyway, so the widget's state only matters if they cancel.
-	_reset_version_select_to_current()
-	_show_unsaved_prompt("switching", _open_version.bind(target))
-
-
-func _reset_version_select_to_current() -> void:
-	if not is_instance_valid(_version_select):
-		return
-	for i: int in _version_targets.size():
-		var t: Dictionary = _version_targets[i]
-		var is_current: bool = (
-			bool(t.get("_self", false))
-			or (t.is_empty() and not _rendition_mode)
-			or (
-				not t.is_empty() and _rendition_mode and str(t.get("journey_id", "")) == _journey_id
-			)
-		)
-		if is_current:
-			_version_select.selected = i
-			return
-
-
-# Reloads the builder into `target`: {} for the base, else a rendition summary from scan_family.
-# Exactly the handoff JourneySelect's EDIT builds, from a fresh read of the family so the base's
-# renditions list (and a stacked rendition's ancestor chain) are current.
-func _open_version(target: Dictionary) -> void:
-	var base_folder: String = _family_base_folder()
-	var family: Dictionary = JourneyScanner.scan_family(
-		SettingsService.get_journeys_dir(), base_folder, base_folder.get_file()
-	)
-	if family.is_empty():
-		_show_status("Couldn't read the base journey to switch versions.", true)
-		return
-	if target.is_empty():
-		edit_journey = family
-		Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
-		return
-	# The summary as the fresh scan knows it (chain_folders come from the grouping, not the dropdown).
-	var summary: Dictionary = {}
-	for r: Dictionary in family.get("renditions", []):
-		if str(r.get("journey_id", "")) == str(target.get("journey_id", "")):
-			summary = r
-	if summary.is_empty():
-		_show_status("That rendition isn't on disk any more.", true)
-		return
-	var chain: Array = summary.get("chain_folders", [])
-	var ancestors: Array = chain.slice(0, maxi(0, chain.size() - 1))
-	var parent: Dictionary = {}
-	for r: Dictionary in family.get("renditions", []):
-		if str(r.get("journey_id", "")) == str(summary.get("parent_id", "")):
-			parent = r
-	rendition_over = JourneyScanner.rendition_over_handoff(family, ancestors, parent)
-	if not ancestors.is_empty() and rendition_over.is_empty():
-		_show_status(
-			"That rendition builds on another that didn't compose cleanly — fix the parent first.",
-			true
-		)
-		return
-	rendition_parent = family
-	edit_rendition = summary
-	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
-
-
-# After an extraction: an OPEN button beside the status line for the child it just wrote. Taking it
-# saves this journey first — the extraction isn't final until it's saved — then switches into the
-# child. Staying is the default; the button is only an offer.
-func _offer_open_child(child_id: String, child_name: String) -> void:
-	_open_child_id = child_id
-	if is_instance_valid(_open_child_btn):
-		_open_child_btn.queue_free()
-	_open_child_btn = Button.new()
-	_open_child_btn.text = tr("⤴ SAVE & OPEN “%s”") % child_name
-	_open_child_btn.focus_mode = Control.FOCUS_NONE
-	_open_child_btn.tooltip_text = UITheme.wrap_tip(
-		"Save this journey (finalizing the extraction), then open the new rendition"
-	)
-	UITheme.style_button(_open_child_btn, UITheme.CYAN)
-	_open_child_btn.pressed.connect(
-		func() -> void:
-			_after_save = _open_version.bind({"journey_id": _open_child_id})
-			_open_child_btn.queue_free()
-			_open_child_btn = null
-			_on_save_pressed()
-	)
-	_top_bar.add_child(_open_child_btn)
-	_top_bar.move_child(_open_child_btn, _save_btn.get_index())
-
-
-# Three ways out rather than two. An author who reached for BACK with an hour of work on screen should
-# not have to choose between losing it and cancelling to go and find the save button — so saving is one
-# of the answers, not a thing you must go back and do first.
+# Four ways out. An author who reached for BACK with an hour of work on screen should not have to choose
+# between losing it and cancelling to go and find a save button: keeping it as a draft is the answer the
+# prompt leads with, saving is another, and throwing it away is one they have to ask for twice.
 #
 # Not the shared _show_builder_confirm: that one is Cancel + a single action, and widening it would put
-# a third button on every other confirmation in this file.
-#
-# `verb` names what the author is about to do ("leaving", "switching"); `on_leave` is where a
-# discard goes and, after a successful save, where the save goes instead of the catalogue.
-func _show_unsaved_prompt(verb: String = "leaving", on_leave: Callable = Callable()) -> void:
-	if not on_leave.is_valid():
-		on_leave = _leave_builder
+# more buttons on every other confirmation in this file.
+func _show_unsaved_prompt() -> void:
+	# What the changes are, so that SAVE & LEAVE does not have to ask about them again.
+	var changes: Dictionary = _changes_now()
+	_show_change_count(int(changes["count"]))
+	# As tall as the list needs (its rows, and up to four headings), within the window.
+	var viewport_size: Vector2 = get_viewport_rect().size
+	var list_height: int = (int(changes["count"]) + 4) * UNSAVED_PROMPT_ROW_HEIGHT
+	var prompt_size: Vector2i = Vector2i(
+		mini(880, int(viewport_size.x * 0.94)),
+		clampi(300 + list_height, 300, mini(640, int(viewport_size.y * 0.88)))
+	)
 	var parts: Dictionary = UITheme.build_centered_modal(
-		"UNSAVED CHANGES", UITheme.AMBER, Vector2i(620, 300)
+		"UNSAVED CHANGES", UITheme.AMBER, prompt_size
 	)
 	var modal: Control = parts["modal"]
 	var vbox: VBoxContainer = parts["vbox"]
 
 	var lbl: Label = Label.new()
-	lbl.text = (
-		tr("This journey has changes that aren't on disk yet. %s now discards them.")
-		% tr(verb.capitalize())
+	lbl.text = tr(
+		"This journey has changes that aren't saved yet. Keep them as a draft to go on with later, or save the journey now."
 	)
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, false)
 	vbox.add_child(lbl)
+
+	vbox.add_child(_changes_list(changes, _go_to_node_from.bind(modal)))
+	var scores_line: Label = _line_about_scores("SAVE & LEAVE")
+	if scores_line != null:
+		vbox.add_child(scores_line)
 
 	var row: HBoxContainer = HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3286,51 +3531,623 @@ func _show_unsaved_prompt(verb: String = "leaving", on_leave: Callable = Callabl
 
 	var cancel_btn: Button = Button.new()
 	cancel_btn.text = "CANCEL"
-	cancel_btn.custom_minimum_size = Vector2(150, 0)
+	cancel_btn.custom_minimum_size = Vector2(120, 0)
 	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
 	cancel_btn.pressed.connect(func() -> void: modal.queue_free())
 	row.add_child(cancel_btn)
 
-	var action: String = "SWITCH" if verb == "switching" else "LEAVE"
 	var discard_btn: Button = Button.new()
-	discard_btn.text = tr("DISCARD & ") + tr(action)
+	discard_btn.text = "DISCARD CHANGES"
 	discard_btn.custom_minimum_size = Vector2(190, 0)
 	UITheme.style_button(discard_btn, UITheme.DANGER)
 	discard_btn.pressed.connect(
 		func() -> void:
 			modal.queue_free()
-			on_leave.call()
+			_confirm_discarding_changes()
 	)
 	row.add_child(discard_btn)
 
 	var save_btn: Button = Button.new()
-	save_btn.text = tr("SAVE & ") + tr(action)
-	save_btn.custom_minimum_size = Vector2(190, 0)
-	UITheme.style_button(save_btn, UITheme.CYAN)
-	# A save that succeeds goes where the author was headed (the catalogue, or the chosen version);
-	# one that fails shows its own error and leaves the author in the builder with their work, which
-	# is the right outcome either way.
+	save_btn.text = "SAVE & LEAVE"
+	save_btn.custom_minimum_size = Vector2(170, 0)
+	UITheme.style_button(save_btn, UITheme.PURPLE_MID)
+	# A save that succeeds goes on to the catalogue; one that fails shows its own error and leaves the
+	# author in the builder with their work, which is the right outcome either way.
 	save_btn.pressed.connect(
 		func() -> void:
 			modal.queue_free()
-			if verb == "switching":
-				_after_save = on_leave
-			_on_save_pressed()
+			_save_now()
 	)
 	row.add_child(save_btn)
+
+	var keep_btn: Button = Button.new()
+	keep_btn.text = "KEEP DRAFT & LEAVE"
+	keep_btn.custom_minimum_size = Vector2(210, 0)
+	UITheme.style_button(keep_btn, UITheme.CYAN)
+	# A draft that can't be written (a full disk) keeps the author here, with the reason in the status
+	# line, rather than leaving with the work gone.
+	keep_btn.pressed.connect(
+		func() -> void:
+			modal.queue_free()
+			if _keep_draft_if_changed():
+				_leave_builder()
+	)
+	row.add_child(keep_btn)
+
+	add_child(modal)
+	keep_btn.grab_focus()  # the answer Enter gives
+
+
+# DISCARD CHANGES, asked a second time: the work and every earlier draft of it go for good.
+func _confirm_discarding_changes() -> void:
+	_show_builder_confirm(
+		"DISCARD CHANGES?",
+		"Your changes since the last save are thrown away, with the draft and its backups. This can't be undone.",
+		"DISCARD & LEAVE",
+		func() -> void:
+			_draft_keeping_is_over = true
+			_autosave_timer.stop()
+			if _draft_id != "":
+				JourneyDraft.delete(_draft_id)
+			_draft_written_signature = ""
+			_leave_builder()
+	)
+
+
+# ---------------------------------------------------------------------------
+# Drafts
+# ---------------------------------------------------------------------------
+# A draft is this journey's working state kept in a file of its own (JourneyDraft): written by SAVE DRAFT
+# and by autosave, opened in place of the saved journey, and removed once a real save succeeds.
+
+
+# Lays the top bar out as the header every screen has. On the left: BACK, the screen's name, and when the
+# draft was last kept. On the right: the buttons in three groups (view, tools, file) with a rule between
+# groups. Only SAVE JOURNEY is solid. The rest are words, and the two that stay switched on (TRAFFIC,
+# ± STATE) are outlined for as long as they are on.
+func _group_toolbar() -> void:
+	var strip: PanelContainer = PanelContainer.new()
+	strip.add_theme_stylebox_override("panel", UITheme.header_box())
+	strip.anchor_right = 1.0
+	strip.offset_bottom = TOP_BAR_HEIGHT
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(strip)
+	move_child(strip, _top_bar.get_index())
+
+	for in_the_bar: Node in _top_bar.get_children():
+		if not in_the_bar is Control:
+			continue
+		(in_the_bar as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var button: Button = in_the_bar as Button
+		if button == null or button is OptionButton or button in [_back_btn, _save_btn]:
+			continue
+		UITheme.style_button_quiet(button, TOOLBAR_PAD_X, TOOLBAR_PAD_Y)
+		if button.toggle_mode:
+			_outline_while_on(button)
+
+	_top_bar.move_child(_draft_note, _title_lbl.get_index() + 1)
+	var room: Control = Control.new()
+	room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_bar.add_child(room)
+	_top_bar.move_child(room, _draft_note.get_index() + 1)
+	for first_of_group: Button in [_audit_btn, _changes_btn]:
+		var rule: Control = _toolbar_rule()
+		_top_bar.add_child(rule)
+		_top_bar.move_child(rule, first_of_group.get_index())
+
+
+# A button that stays down shows it with an outline and a fill, taken from the button's own pressed look,
+# so it is right even when the code switches it off without a signal.
+func _outline_while_on(button: Button) -> void:
+	var on_box: StyleBoxFlat = UITheme.make_btn_style(
+		UITheme.PURPLE_BRIGHT, UITheme.PURPLE_DARK, TOOLBAR_PAD_X, TOOLBAR_PAD_Y
+	)
+	for state: String in ["pressed", "hover_pressed"]:
+		button.add_theme_stylebox_override(state, on_box)
+	button.add_theme_color_override("font_hover_pressed_color", UITheme.WHITE_SOFT)
+
+
+# The thin upright line between two groups of the top bar, with its room either side.
+func _toolbar_rule() -> Control:
+	var room: CenterContainer = CenterContainer.new()
+	room.custom_minimum_size = Vector2(TOOLBAR_RULE_ROOM, TOOLBAR_RULE_HEIGHT)
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line: ColorRect = ColorRect.new()
+	line.color = UITheme.BORDER
+	line.custom_minimum_size = Vector2(1, TOOLBAR_RULE_HEIGHT)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	room.add_child(line)
+	return room
+
+
+# SAVE DRAFT and its note, in the top bar before SAVE JOURNEY.
+func _setup_draft_controls() -> void:
+	_draft_note = Label.new()
+	UITheme.style_label(_draft_note, UITheme.TEXT_HINT, DRAFT_NOTE_SIZE, false)
+	_draft_note.visible = false
+	_top_bar.add_child(_draft_note)
+	_top_bar.move_child(_draft_note, _save_btn.get_index())
+
+	_save_draft_btn = Button.new()
+	_save_draft_btn.text = "SAVE DRAFT"
+	_save_draft_btn.focus_mode = Control.FOCUS_NONE
+	_save_draft_btn.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Keep your work as a draft and stay in the builder (Ctrl+Shift+S). A draft needs no finished journey: nothing is checked, copied or converted, and the saved journey and its scores are untouched. The builder also keeps one by itself every minute."
+		)
+	)
+	UITheme.style_button(_save_draft_btn, UITheme.PURPLE_MID)
+	_save_draft_btn.pressed.connect(_on_save_draft_pressed)
+	_top_bar.add_child(_save_draft_btn)
+	_top_bar.move_child(_save_draft_btn, _save_btn.get_index())
+
+
+# Called once the journey is open: works out which draft is this journey's, opens the one asked for
+# (draft_to_open), and starts autosave.
+func _begin_draft_keeping() -> void:
+	_draft_id = _draft_id_of_this_journey()
+	var asked_for: String = draft_to_open
+	draft_to_open = ""
+	if asked_for != "":
+		_open_draft(asked_for)
+	elif JourneyDraft.has_draft(_draft_id):
+		# The saved journey was opened although it has a draft. The draft is not written over by the
+		# first autosave: it steps back among its backups, where it can be restored.
+		JourneyDraft.set_aside(_draft_id)
+	_autosave_timer = Timer.new()
+	_autosave_timer.one_shot = true
+	_autosave_timer.timeout.connect(_on_autosave_tick)
+	add_child(_autosave_timer)
+	_autosave_timer.start(AUTOSAVE_EVERY_SECS)
+	var change_count_timer: Timer = Timer.new()
+	change_count_timer.wait_time = CHANGE_COUNT_EVERY_SECS
+	change_count_timer.timeout.connect(_on_change_count_tick)
+	add_child(change_count_timer)
+	change_count_timer.start()
+
+
+# The id of the one draft a saved journey has; "" for a journey not yet saved, whose draft gets an id when
+# it is first written.
+func _draft_id_of_this_journey() -> String:
+	if _original_journey_folder == "":
+		return ""
+	return JourneyDraft.id_for_folder(_original_journey_folder.get_file())
+
+
+# Which saved journey this journey's draft is work on (JourneyDraft.record_of's `base`); {} for a journey
+# not yet saved.
+func _draft_base() -> Dictionary:
+	if _original_journey_folder == "":
+		return _draft_of_a_missing_journey
+	return {
+		"journey_id": _journey_id,
+		"folder_name": _original_journey_folder.get_file(),
+		"folder": _original_journey_folder,
+		"stamp": JourneyDraft.stamp_of(_original_journey_folder.path_join("journey.json")),
+	}
+
+
+# Puts the draft `draft_id` on screen, over the saved journey already loaded (or the empty builder). The
+# saved journey stays the baseline, so everything the draft changed still reads as unsaved.
+func _open_draft(draft_id: String) -> void:
+	var record: Dictionary = JourneyDraft.read(draft_id)
+	var cant_open: String = ""
+	if record.is_empty():
+		cant_open = "That draft could not be read. The saved journey is open instead."
+	elif JourneyDraft.is_from_a_newer_app(record):
+		cant_open = "That draft was written by a newer FHJ, and this one can't open it."
+	if cant_open != "":
+		# This journey's own draft would be written over by the first autosave: it steps back among its
+		# backups instead. (A new journey's is another draft's file, and is left alone.)
+		if draft_id == _draft_id:
+			JourneyDraft.set_aside(draft_id)
+		_show_status(cant_open, true)
+		return
+	var id_of_the_saved_journey: String = _journey_id
+	_apply_working_state(JourneyDraft.state_of(record, _original_journey_folder))
+	# The draft carries the id the journey had when it was written. Over a saved journey, the journey's own
+	# id stands: one replaced by hand under its draft must not read as changed for ever, with nothing listed.
+	if _original_journey_folder != "":
+		_journey_id = id_of_the_saved_journey
+	_draft_id = draft_id
+	if _original_journey_folder == "" and not JourneyDraft.is_of_a_new_journey(record):
+		var named: Dictionary = record["Base"]
+		_draft_of_a_missing_journey = {
+			"journey_id": str(named.get("JourneyId", "")),
+			"folder_name": str(named.get("FolderName", "")),
+			"folder": "",  # nowhere now: its paths into that journey stay relative
+			"stamp": str(named.get("Stamp", "")),
+		}
+	_draft_written_signature = _dirty_signature()
+	_draft_last_backup_at = JourneyDraft.last_backup_time(record)
+	_show_draft_note(int(record.get("SavedAt", 0)))
+	_show_change_count(int(_changes_now()["count"]))
+	_show_status(
+		"Draft from %s opened." % JourneyDraft.when_text(int(record.get("SavedAt", 0))), false
+	)
+
+
+# Replaces everything the author can change with `state` (BuilderWorkingState), and redraws. What only
+# describes the screen goes with it: the undo history, the audit and the caches are of the work that was
+# there before.
+func _apply_working_state(state: Dictionary) -> void:
+	BuilderWorkingState.apply_fields(self, state.get("fields", {}))
+	_backdrop_tex_cache.clear()
+	_map_backdrops = _dup_backdrops(state.get("map_backdrops", []))
+	_push_backdrops()
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_forget_the_audit()
+	_drop_badge_caches()
+	# The earlier journey may be another one now: its candidates and endings are read again when asked for.
+	_sequel_candidates_read = false
+	_sequel_endings_folder = ""
+	_restore_graph_snapshot(state.get("graph", {}))
+	_normalize_nodes_for_editor(_graph_model.get("nodes", {}))
+	_cover_path = str(state.get("cover", ""))
+	_cover_texture = null  # a cover that can't be read shows none, not the one that was there
+	_update_cover_preview()  # also redraws the journey's info panel, for the fields put back above
+
+
+func _on_save_draft_pressed() -> void:
+	if _save_btn.disabled:
+		return  # a save is running: it kept the draft as it began, and removes it when it succeeds
+	_commit_focused_field()
+	var state: Dictionary = _capture_working_state()
+	var signature: String = BuilderWorkingState.signature_of(state)
+	match JourneyDraft.next_step(signature, _saved_signature, _draft_written_signature):
+		JourneyDraft.STEP_WRITE:
+			if _write_draft(state, signature, true):
+				_show_status("Draft saved.", false)
+		JourneyDraft.STEP_REMOVE:
+			_set_the_draft_aside()
+			_show_status("Nothing to keep: this is the journey as saved.", false)
+		_:
+			if _draft_written_signature == "":
+				_show_status("Nothing to keep: no changes since the last save.", false)
+			else:
+				_show_status("The draft is up to date.", false)
+
+
+# Keeps the work on screen as the draft when the draft does not hold it yet (autosave, leaving, closing the
+# window, before a save). False only when a draft had to be written and could not be.
+func _keep_draft_if_changed() -> bool:
+	if _draft_keeping_is_over:
+		return true
+	var state: Dictionary = _capture_working_state()
+	var signature: String = BuilderWorkingState.signature_of(state)
+	_count_changes_of(state, signature)
+	match JourneyDraft.next_step(signature, _saved_signature, _draft_written_signature):
+		JourneyDraft.STEP_WRITE:
+			return _write_draft(state, signature, false)
+		JourneyDraft.STEP_REMOVE:
+			_set_the_draft_aside()
+	return true
+
+
+# Writes `state` as this journey's draft. The draft it replaces is kept as a backup first when
+# `keep_a_backup` says so (SAVE DRAFT), or when the last backup is old enough (autosave).
+func _write_draft(state: Dictionary, signature: String, keep_a_backup: bool) -> bool:
+	if _draft_id == "":
+		_draft_id = JourneyDraft.new_id()
+	var now: int = int(Time.get_unix_time_from_system())
+	if JourneyDraft.has_draft(_draft_id):
+		if keep_a_backup or JourneyDraft.is_backup_due(_draft_last_backup_at, now):
+			JourneyDraft.take_backup(_draft_id)
+			_draft_last_backup_at = now
+	elif _draft_last_backup_at < 0:
+		_draft_last_backup_at = now  # a first draft has nothing older to keep
+	var record: Dictionary = JourneyDraft.record_of(
+		_draft_id, state, _draft_base(), now, _draft_last_backup_at
+	)
+	var written: Error = JourneyDraft.write(record)
+	if written != OK:
+		_show_status("The draft could not be written (%s)." % error_string(written), true)
+		return false
+	_draft_written_signature = signature
+	_show_draft_note(now)
+	return true
+
+
+# The work is back to exactly the saved journey, so there is nothing to have a draft of. A saved journey's
+# draft steps back among its backups, in case that was a mistake; a new journey's, which nothing could ever
+# reach again, is deleted.
+func _set_the_draft_aside() -> void:
+	if _draft_id != "":
+		if _original_journey_folder == "":
+			JourneyDraft.delete(_draft_id)
+		else:
+			JourneyDraft.set_aside(_draft_id)
+	_draft_written_signature = ""
+	_show_draft_note(0)
+
+
+# A real save is on disk: the draft was work towards it, and its backups are of a journey that has moved on.
+# The journey may have just got its id and its folder, so its draft's id is worked out again.
+func _remove_draft_after_a_save() -> void:
+	if _draft_id != "":
+		JourneyDraft.delete(_draft_id)
+	_draft_written_signature = ""
+	_draft_last_backup_at = -1
+	_draft_of_a_missing_journey = {}  # it is a saved journey of its own now
+	_show_draft_note(0)
+	# Called before the save's own note of where the journey now is: the folder it was just saved to.
+	_draft_id = JourneyDraft.id_for_folder(_save_folder_name())
+
+
+# "Draft 14:02" beside SAVE DRAFT, or nothing (`saved_at` 0) when there is no draft.
+func _show_draft_note(saved_at: int) -> void:
+	if _draft_note == null:
+		return
+	_draft_note.visible = saved_at > 0
+	if saved_at > 0:
+		_draft_note.text = "Draft %s" % JourneyDraft.when_text(saved_at).substr(11)
+
+
+# ---------------------------------------------------------------------------
+# The change view
+# ---------------------------------------------------------------------------
+# What differs between the work on screen and the journey as last saved (JourneyChanges): a count on the
+# CHANGES button, the list it opens, and marks on the nodes that are new or changed.
+
+
+func _setup_changes_button() -> void:
+	_changes_btn = Button.new()
+	_changes_btn.text = "CHANGES"
+	_changes_btn.focus_mode = Control.FOCUS_NONE
+	_changes_btn.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"What you have changed since the last save: nodes added, changed and removed, and the journey's own settings. The number is as of the last autosave; opening the list counts again."
+		)
+	)
+	UITheme.style_button(_changes_btn, UITheme.PURPLE_MID)
+	_changes_btn.pressed.connect(_on_changes_pressed)
+	_top_bar.add_child(_changes_btn)
+	_top_bar.move_child(_changes_btn, _save_btn.get_index())
+
+
+# Everything that differs between the journey as saved and the work on screen, counted now.
+func _changes_now() -> Dictionary:
+	return JourneyChanges.between(_saved_state, _capture_working_state())
+
+
+# The button's count, from a state already captured (autosave has one in hand): nothing to compare when
+# the work is exactly the saved journey.
+func _count_changes_of(state: Dictionary, signature: String) -> void:
+	if signature == _saved_signature:
+		_show_change_count(0)
+	else:
+		_show_change_count(int(JourneyChanges.between(_saved_state, state)["count"]))
+
+
+# Brings the CHANGES count up to date soon after an edit, not only when the list is opened or a draft is kept.
+# Nothing is worked out while the author has done nothing, or is in the middle of a drag.
+func _on_change_count_tick() -> void:
+	if not _change_count_may_be_stale or _changes_btn == null or _saved_signature == "":
+		return
+	if (
+		_save_btn.disabled
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)
+	):
+		return
+	_change_count_may_be_stale = false
+	var state: Dictionary = _capture_working_state()
+	_count_changes_of(state, BuilderWorkingState.signature_of(state))
+
+
+func _show_change_count(count: int) -> void:
+	if _changes_btn != null:
+		_changes_btn.text = "CHANGES" if count <= 0 else "CHANGES · %d" % count
+
+
+func _on_changes_pressed() -> void:
+	_commit_focused_field()
+	var changes: Dictionary = _changes_now()
+	_show_change_count(int(changes["count"]))
+	_show_changes_modal(changes)
+
+
+func _show_changes_modal(changes: Dictionary) -> void:
+	var viewport_size: Vector2 = get_viewport_rect().size
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"CHANGES SINCE THE LAST SAVE",
+		UITheme.PURPLE_BRIGHT,
+		Vector2i(mini(820, int(viewport_size.x * 0.9)), mini(760, int(viewport_size.y * 0.88)))
+	)
+	var modal: Control = parts["modal"]
+	var vbox: VBoxContainer = parts["vbox"]
+
+	if _original_journey_folder == "":
+		var never_saved: Label = Label.new()
+		never_saved.text = "This journey has not been saved yet, so everything in it is new."
+		UITheme.style_label(never_saved, UITheme.DARK_TEXT, 11, false)
+		vbox.add_child(never_saved)
+
+	# Clicking a node's row closes the list and goes to the node on the map.
+	vbox.add_child(_changes_list(changes, _go_to_node_from.bind(modal)))
+
+	var marks: CheckButton = CheckButton.new()
+	marks.text = "MARK THEM ON THE MAP"
+	marks.tooltip_text = UITheme.wrap_tip(
+		"Put ＋ on each new node and ● on each changed one, until you turn this off or save."
+	)
+	marks.button_pressed = _change_marks_on
+	marks.toggled.connect(_set_change_marks)
+	vbox.add_child(marks)
+
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var close_btn: Button = Button.new()
+	close_btn.text = "CLOSE"
+	close_btn.custom_minimum_size = Vector2(120, 0)
+	UITheme.style_button(close_btn, UITheme.PURPLE_MID)
+	close_btn.pressed.connect(modal.queue_free)
+	button_row.add_child(close_btn)
+	vbox.add_child(button_row)
 
 	add_child(modal)
 
 
+# The list of `changes` (JourneyChanges.between): ADDED, CHANGED, REMOVED and JOURNEY, each row a node's
+# name and what changed in it. `go_to_node` is called with a node's id when its row is clicked; a removed
+# node has nowhere to go. Shared by the CHANGES list and the lists shown before a save and on leaving.
+func _changes_list(changes: Dictionary, go_to_node: Callable) -> Control:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var gutter: MarginContainer = MarginContainer.new()
+	gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gutter.add_theme_constant_override("margin_right", 16)
+	scroll.add_child(gutter)
+	var list: VBoxContainer = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 4)
+	gutter.add_child(list)
+
+	if JourneyChanges.is_none(changes):
+		var nothing: Label = Label.new()
+		nothing.text = "No changes since the last save."
+		UITheme.style_label(nothing, UITheme.OK, 13, false)
+		list.add_child(nothing)
+		return scroll
+
+	var added: Array = changes["added"]
+	if not added.is_empty():
+		list.add_child(_changes_heading("ADDED", added.size(), UITheme.OK))
+		for row: Dictionary in added:
+			list.add_child(
+				_change_row("＋  %s" % str(row["label"]), go_to_node.bind(str(row["id"])))
+			)
+	var changed: Array = changes["changed"]
+	if not changed.is_empty():
+		list.add_child(_changes_heading("CHANGED", changed.size(), UITheme.AMBER))
+		for row: Dictionary in changed:
+			var what: String = ", ".join(PackedStringArray(row["what"] as Array))
+			list.add_child(
+				_change_row(
+					"●  %s  —  %s" % [str(row["label"]), what], go_to_node.bind(str(row["id"]))
+				)
+			)
+	var removed: Array = changes["removed"]
+	if not removed.is_empty():
+		list.add_child(_changes_heading("REMOVED", removed.size(), UITheme.ERROR_SOFT))
+		for row: Dictionary in removed:
+			list.add_child(_change_row("✕  %s" % str(row["label"])))
+	var journey_rows: Array = changes["journey"]
+	var moved: int = int(changes["moved"])
+	if not journey_rows.is_empty() or moved > 0:
+		var row_count: int = journey_rows.size() + (1 if moved > 0 else 0)
+		list.add_child(_changes_heading("JOURNEY", row_count, UITheme.CYAN))
+		for row: Dictionary in journey_rows:
+			var detail: String = str(row["detail"])
+			list.add_child(
+				_change_row(
+					str(row["group"]) if detail == "" else "%s  —  %s" % [str(row["group"]), detail]
+				)
+			)
+		if moved > 0:
+			list.add_child(
+				_change_row(
+					"1 node moved on the map" if moved == 1 else "%d nodes moved on the map" % moved
+				)
+			)
+	return scroll
+
+
+func _changes_heading(title: String, row_count: int, colour: Color) -> Label:
+	var heading: Label = Label.new()
+	heading.text = "%s  ·  %d" % [title, row_count]
+	UITheme.style_label(heading, colour, 11, true)
+	return heading
+
+
+# One row of the change list. With `on_press` it is a row that can be clicked (a node to go to); without,
+# plain words.
+func _change_row(text: String, on_press: Callable = Callable()) -> Control:
+	if not on_press.is_valid():
+		var words: Label = Label.new()
+		words.text = text
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		words.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+		UITheme.style_label(words, UITheme.WHITE_SOFT, 13, false)
+		return words
+	var row: Button = Button.new()
+	row.text = text
+	row.flat = true
+	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	row.clip_text = true  # a long row is cut, and its tooltip has it whole
+	row.tooltip_text = text
+	row.focus_mode = Control.FOCUS_NONE
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	row.add_theme_color_override("font_hover_color", UITheme.CYAN)
+	row.add_theme_font_size_override("font_size", 13)
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	row.pressed.connect(on_press)
+	return row
+
+
+func _set_change_marks(on: bool) -> void:
+	_change_marks_on = on
+	_refresh_graph()
+
+
+# The canvas's change_provider: which nodes are new or changed since the last save, while the marks are on.
+# Called on every redraw, so an untouched node is told by its hash alone (the canvas has this redraw's in
+# hand); only one whose hash differs is compared in full, since a hash also changes with the order of a
+# node's keys, which is no change to it.
+func _change_marks() -> Dictionary:
+	var marks: Dictionary = {}
+	if not _change_marks_on:
+		return marks
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var saved_nodes: Dictionary = (_saved_state.get("graph", {}) as Dictionary).get("nodes", {})
+	var hashes: Dictionary = _graph.node_content_hashes_for(_graph_model) if _graph else {}
+	for id: String in nodes:
+		if not _saved_node_hashes.has(id):
+			marks[id] = GraphView.CHANGE_ADDED
+			continue
+		var content_hash: int = (
+			int(hashes[id]) if hashes.has(id) else GraphView.node_content_hash(nodes[id])
+		)
+		if content_hash == int(_saved_node_hashes[id]):
+			continue
+		if not JourneyChanges.what_changed(saved_nodes.get(id), nodes[id]).is_empty():
+			marks[id] = GraphView.CHANGE_CHANGED
+	return marks
+
+
+# Autosave. Not while a mouse button is held (a node or a slider is being dragged: the state is between
+# two values, and a pause would be felt) and not while a save is running; it comes back shortly instead.
+func _on_autosave_tick() -> void:
+	var busy: bool = (
+		_save_btn.disabled
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)
+	)
+	if busy:
+		_autosave_timer.start(AUTOSAVE_RETRY_SECS)
+		return
+	var started_usec: int = Time.get_ticks_usec()
+	_keep_draft_if_changed()
+	if GraphView.PERF_PROBE:
+		print("[builder-perf] autosave tick · %d us" % (Time.get_ticks_usec() - started_usec))
+	_autosave_timer.start(AUTOSAVE_EVERY_SECS)
+
+
 # Absolute path of this journey's folder on disk, or "" if it hasn't been saved
-# yet. Prefers the folder for the current (possibly renamed) name; falls back to
+# yet. Prefers the folder it saves to (_save_folder_name); falls back to
 # the folder it was loaded from.
 func _saved_journey_folder_abs() -> String:
-	var name: String = _journey_name.strip_edges()
-	if name != "":
-		var folder: String = (
-			SettingsService.get_journeys_dir() + "/" + JourneyData.sanitize_folder_name(name)
-		)
+	if _journey_name.strip_edges() != "":
+		var folder: String = SettingsService.get_journeys_dir() + "/" + _save_folder_name()
 		var abs: String = ProjectSettings.globalize_path(folder)
 		if DirAccess.dir_exists_absolute(abs):
 			return abs
@@ -3414,11 +4231,6 @@ func _on_viewport_files_dropped(files: PackedStringArray) -> void:
 # them into the node's funscript / axis / vib slots by suffix (the per-field DropZones only take one
 # file each). Otherwise, with nothing selected, accept a dropped image as the journey cover.
 func _handle_side_panel_drop(files: PackedStringArray) -> void:
-	# A ghosted base round is NEVER modified — its channel-overlay editor's own drop zone already routed
-	# this drop to slot-fills. Writing the scripts into the base node here would make its channels wrongly
-	# read as "in base" (and, worse, alter the locked base in memory).
-	if _rendition_parent_ids.has(_selected_graph_node_id):
-		return
 	var node: Dictionary = (_graph_model.get("nodes", {}) as Dictionary).get(
 		_selected_graph_node_id, {}
 	)
@@ -3596,14 +4408,12 @@ func _dup_backdrops(src: Array) -> Array:
 	return out
 
 
-# Builds the combined backdrop stack — locked base context first (bottom), then this journey's own editable
-# layers on top — with textures loaded, and pushes it to the graph. Called on load and on any set change.
+# Builds the backdrop stack with textures loaded, and pushes it to the graph. Called on load and on any
+# set change.
 func _push_backdrops() -> void:
 	if not is_instance_valid(_graph):
 		return
 	var combined: Array = []
-	for b: Dictionary in _base_backdrops:
-		combined.append(_backdrop_render_entry(b))
 	for b: Dictionary in _map_backdrops:
 		combined.append(_backdrop_render_entry(b))
 	_graph.set_backdrops(combined)
@@ -3651,17 +4461,13 @@ func _move_backdrop(i: int, dir: int) -> void:
 	_push_backdrops()
 
 
-# Live placement push for editable layer `i` (slider edits) — maps to its index in the combined stack
-# (base layers sit before it), reusing the loaded texture so a big image isn't reloaded each tick.
+# Live placement push for layer `i` (slider edits), reusing the loaded texture so a big image isn't
+# reloaded each tick.
 func _push_backdrop_transform(i: int) -> void:
 	if is_instance_valid(_graph) and i >= 0 and i < _map_backdrops.size():
 		var b: Dictionary = _map_backdrops[i]
 		_graph.set_backdrop_transform(
-			_base_backdrops.size() + i,
-			b["offset"],
-			float(b["scale"]),
-			float(b["opacity"]),
-			float(b.get("rotation", 0.0))
+			i, b["offset"], float(b["scale"]), float(b["opacity"]), float(b.get("rotation", 0.0))
 		)
 
 
@@ -3704,7 +4510,6 @@ func _load_graph(journey: Dictionary) -> void:
 	# Map backdrops: the scanner resolved each layer's image (media/<file>) + placement into map_backdrops.
 	_backdrop_tex_cache.clear()
 	_map_backdrops = _dup_backdrops(journey.get("map_backdrops", []))
-	_base_backdrops = []  # a base journey has no locked context; renditions set this in their start hook
 	_push_backdrops()  # no-op until the graph exists; _setup_graph_view re-pushes on first load
 	_journey_counters = (parsed.get("counters", []) as Array).duplicate(true)
 	_journey_flags = (parsed.get("flags", []) as Array).duplicate(true)
@@ -3717,6 +4522,7 @@ func _load_graph(journey: Dictionary) -> void:
 	_journey_characters = (journey.get("characters", []) as Array).duplicate(true)
 	_journey_settings = (journey.get("settings", []) as Array).duplicate(true)
 	_journey_minigames = (journey.get("minigames", []) as Array).duplicate(true)
+	_journey_style = JourneyStyle.normalize(journey.get("journey_style", {}))
 	_journey_bgm = (journey.get("bgm", []) as Array).duplicate(true)
 	_journey_bgm_volume = float(journey.get("bgm_volume", JourneyData.DEFAULT_BGM_VOLUME))
 	_journey_map_fog = bool(parsed.get("map_fog", false))
@@ -3732,6 +4538,10 @@ func _load_graph(journey: Dictionary) -> void:
 		_journey_finish_node = ""
 	_journey_finish_label = str(parsed.get("finish_label", ""))
 	_journey_finish_hold_text = str(parsed.get("finish_hold_text", ""))
+	# Read from the catalogue entry itself: JourneyData.parse_journey passes on a fixed list of keys.
+	_journey_sequel_link = (
+		(journey.get("sequel_link", JourneySequel.no_link()) as Dictionary).duplicate(true)
+	)
 	if (parsed["cover_path"] as String) != "":
 		_cover_path = parsed["cover_path"]
 		_update_cover_preview()
@@ -3748,178 +4558,19 @@ func _load_graph(journey: Dictionary) -> void:
 			(loaded["nodes"][id] as Dictionary)["pos"] = tree_pos[id]
 	_graph_model.clear()
 	_graph_model.merge(loaded, true)
+	# Every node in the form its editor would put it in, so clicking one writes nothing (see
+	# JourneyData.normalize_node_for_editor) — and the baseline below is taken from that form, so a click
+	# never reads as unsaved work.
+	_normalize_nodes_for_editor(_graph_model.get("nodes", {}))
 	_mark_clean()
 
 
-# Enters rendition (overlay) mode: loads the base graph with all of its nodes GHOSTED (read-only), then
-# resets the journey-level identity so the overlay is its own artifact (its own name/id/folder). A save
-# produces an overlay delta — not a re-save of the base — and the base's files are never touched.
-# `rendition_over` (set when overlaying ANOTHER rendition) swaps the ghosted graph for base ⊕ the ancestor
-# chain and re-targets the ParentId, enabling sibling-dependency stacks; empty = overlay the base directly.
-func _enter_rendition_mode(base: Dictionary) -> void:
-	_rendition_mode = true
-	_load_graph(base)  # base graph + meta (identity/graph overridden below as needed)
-	var parent_title: String = str(base.get("title", "the base"))
-	if not rendition_over.is_empty():
-		# Ghost the COMPOSED base ⊕ ancestor-chain graph, and target that ancestor rendition's id. Mutate
-		# _graph_model IN PLACE — the deferred set_graph already captured this dict's reference, so a
-		# reassignment here would leave the canvas rendering the pre-composed base.
-		_graph_model.clear()
-		_graph_model["start"] = str(rendition_over.get("start", ""))
-		_graph_model["nodes"] = (rendition_over.get("nodes", {}) as Dictionary).duplicate(true)
-		# The chain's composed settings and cast, so a rendition-on-rendition can dress its scenes with
-		# an ancestor's places and people as well as the base's.
-		_journey_settings = (rendition_over.get("settings", _journey_settings) as Array).duplicate(
-			true
-		)
-		_journey_counters = (rendition_over.get("counters", _journey_counters) as Array).duplicate(
-			true
-		)
-		_journey_flags = (rendition_over.get("flags", _journey_flags) as Array).duplicate(true)
-		_journey_characters = (
-			(rendition_over.get("characters", _journey_characters) as Array).duplicate(true)
-		)
-		_journey_items = (rendition_over.get("items", _journey_items) as Array).duplicate(true)
-		_journey_minigames = (
-			(rendition_over.get("minigames", _journey_minigames) as Array).duplicate(true)
-		)
-		_rendition_parent_id = str(rendition_over.get("parent_id", ""))
-		parent_title = str(rendition_over.get("parent_name", parent_title))
-	else:
-		_rendition_parent_id = _journey_id  # the base's id becomes the overlay's ParentId
-	_rendition_parent_folder = str(base.get("folder", ""))
-	_rendition_parent_journey = base.duplicate(true)  # kept so a merge-back can reload it
-	_rendition_ancestor_folders = (rendition_over.get("chain_folders", []) as Array).duplicate()
-	_rendition_over_snapshot = rendition_over.duplicate(true)
-	_rendition_parent_summary = (rendition_over.get("parent_summary", {}) as Dictionary).duplicate(
-		true
-	)
-	_rendition_parent_ids = {}
-	_rendition_slot_fills = []
-	for id: String in _graph_model.get("nodes", {}):
-		_rendition_parent_ids[id] = true
-	# Every setting and character shown so far is the base's (or an ancestor's): usable, locked.
-	_rendition_parent_setting_ids = _ids_of(_journey_settings)
-	_rendition_parent_character_ids = _ids_of(_journey_characters)
-	_rendition_parent_minigame_ids = _ids_of(_journey_minigames)
-	_rendition_parent_counter_names = _ids_of(_journey_counters, "name")
-	_rendition_parent_flag_names = _ids_of(_journey_flags, "name")
-	_rendition_parent_item_images = _item_images_of(_journey_items)
-	# The base's notes and frames are the base author's. A rendition can't save them, so it doesn't
-	# show them — its own arrive with its delta (_load_rendition_delta).
-	_graph_model.erase("comments")
-	_graph_model.erase("groups")
-	# The overlay is a NEW artifact — never adopt the base's identity, description, cover, or save location.
-	_journey_id = ""
-	_journey_name = ""
-	_journey_desc = ""
-	_cover_path = ""
-	# A rendition starts with NO editable backdrops of its own; the base's load as LOCKED context (drawn
-	# beneath, view-only, never re-saved). A rendition-on-rendition uses the composed ancestor chain's set.
-	_map_backdrops = []
-	var base_bd: Array = base.get("map_backdrops", [])
-	if not rendition_over.is_empty():
-		base_bd = rendition_over.get("map_backdrops", base_bd)
-	_base_backdrops = _dup_backdrops(base_bd)
-	_original_journey_folder = ""
-	_graph.set_ghost_nodes(_rendition_parent_ids)  # the deferred set_graph reads this
-	_push_backdrops()
-	_show_rendition_banner(parent_title)
-	# A fresh overlay starts clean: _load_graph above took its baseline from the BASE, and resetting the
-	# identity here would otherwise read as unsaved work before the author had touched anything.
-	# _load_rendition_delta re-takes it when an existing delta is loaded on top.
-	_mark_clean()
-
-
-# Loads an existing rendition's delta ON TOP of the just-ghosted base (call right after
-# _enter_rendition_mode) so it can be edited and re-saved in place: injects its new nodes, rebuilds its
-# anchor edges (marked `_anchor` on the base nodes), repopulates its slot-fills, and adopts its identity
-# + folder so a save OVERWRITES it rather than minting a new overlay.
-func _load_rendition_delta(summary: Dictionary) -> void:
-	var folder: String = str(summary.get("folder", ""))
-	var delta: Dictionary = JourneyScanner.load_rendition_delta(folder)  # paths resolved to the rendition folder
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	# New overlay nodes (their canvas positions were saved in the Nodes block).
-	for id: String in delta.get("nodes", {}):
-		nodes[id] = delta["nodes"][id]
-	# Anchors → `_anchor`-marked edges on the ghosted base nodes (re-extracted on save). An ending-extend
-	# is appended; a fork open-slot fill (has `slot`) re-fills that exact base choice in place so it lines
-	# up with the still-blank slot loaded from the base.
-	for a: Dictionary in delta.get("anchors", []):
-		var anchor_id: String = str(a.get("anchor", ""))
-		if not nodes.has(anchor_id):
-			continue
-		var anchor_node: Dictionary = nodes[anchor_id]
-		if not anchor_node.has("out"):
-			anchor_node["out"] = []
-		var anchor_out: Array = anchor_node["out"]
-		var edge: Dictionary = (a.get("edge", {}) as Dictionary).duplicate(true)
-		edge["_anchor"] = true
-		if a.has("slot") and int(a["slot"]) < anchor_out.size():
-			var slot: int = int(a["slot"])
-			var choice: Dictionary = anchor_out[slot]  # the base's own blank choice — keep its label/art
-			choice["to"] = str(edge.get("to", ""))
-			choice["_anchor"] = true
-			choice["_slot"] = slot
-		else:
-			anchor_out.append(edge)
-	# Its aftercare links onto the parent's rounds, marked so they re-extract on save.
-	_apply_overlay_aftercare_links(delta.get("aftercare_links", []))
-	# Channel overlays — paths are absolute after the resolve; the dialog edits them, save re-pools them.
-	_rendition_slot_fills = (delta.get("slot_fills", []) as Array).duplicate(true)
-	# The rendition's OWN places and people, after the locked base set it was shown with. Skipping an
-	# id the base already has is the compose rule (first wins), so a stale copy can never shadow it.
-	_journey_settings = JourneyData.merge_by_id(_journey_settings, delta.get("settings", []))
-	_journey_characters = JourneyData.merge_by_id(_journey_characters, delta.get("characters", []))
-	# Counters compose by NAME rather than id — that is what a counter is referenced by everywhere
-	# else, so a rendition redeclaring one the base already has is ignored, not duplicated.
-	_journey_counters = JourneyData.merge_by_id(
-		_journey_counters, delta.get("counters", []), "name"
-	)
-	_journey_flags = JourneyData.merge_by_id(_journey_flags, delta.get("flags", []), "name")
-	# Its own items after the base's, and any image it gave a base item that had none.
-	_journey_items = JourneyData.merge_by_id(_journey_items, delta.get("items", []))
-	_journey_minigames = JourneyData.merge_by_id(_journey_minigames, delta.get("minigames", []))
-	JourneyRendition.apply_item_images(_journey_items, delta.get("item_images", []))
-	# Its own notes and frames (the base's were dropped on entry — see _enter_rendition_mode).
-	_graph_model["comments"] = (delta.get("comments", []) as Array).duplicate(true)
-	_graph_model["groups"] = (delta.get("groups", []) as Array).duplicate(true)
-	# Adopt the rendition's own identity + folder so a re-save overwrites it in place.
-	_journey_id = str(summary.get("journey_id", ""))
-	_journey_name = str(summary.get("name", ""))
-	_journey_author = str(summary.get("author", ""))
-	_journey_desc = str(summary.get("description", ""))
-	_original_journey_folder = folder
-	# Load the rendition's own cover (if it has one) so a re-save preserves it.
-	var rc: String = str(summary.get("cover_path", ""))
-	if rc != "":
-		_cover_path = rc
-		_update_cover_preview()
-	# The rendition's OWN backdrop layers (base layers stay in _base_backdrops as locked context).
-	_map_backdrops = _dup_backdrops(delta.get("map_backdrops", []))
-	_push_backdrops()
-	_refresh_graph()
-	_mark_clean()
-
-
-# Marks rendition mode in the existing TopBar (rather than a floating banner, which overlapped the
-# toolbar): retints the title. Channel overlays are now added inline — click a ghosted base round to open
-# its channel-overlay editor and drop axis/vibe scripts — so there's no separate toolbar button.
-func _show_rendition_banner(base_title: String) -> void:
-	_title_lbl.text = tr("◆ RENDITION — overlaying %s   (dim = locked base)") % base_title
-	_title_lbl.add_theme_color_override("font_color", UITheme.CYAN)
-
-
-# Temporary guard while overlay authoring is built up in steps: block the normal save so it can never
-# re-write the base as a journey. Replaced by the real delta save in a later slice.
-func _show_rendition_save_todo() -> void:
-	var d: AcceptDialog = AcceptDialog.new()
-	d.title = "Rendition Saving — Coming Soon"
-	d.dialog_text = "Overlay authoring is being built in steps. Saving a rendition isn't wired up yet, so nothing was written — your base journey is untouched."
-	d.confirmed.connect(d.queue_free)
-	d.canceled.connect(d.queue_free)
-	add_child(d)
-	d.popup_centered()
+# JourneyData.normalize_node_for_editor over every node of `nodes` ({id: node}), in place.
+static func _normalize_nodes_for_editor(nodes: Dictionary) -> void:
+	for id: Variant in nodes:
+		var node: Variant = nodes[id]
+		if node is Dictionary:
+			JourneyData.normalize_node_for_editor(node)
 
 
 # Graph editor: the selection set changed (click / ctrl/shift-click / marquee / clear / programmatic).
@@ -3931,6 +4582,8 @@ func _on_graph_selection_changed(ids: Array) -> void:
 	_selected_graph_node_ids = ids.duplicate()
 	_selected_graph_node_id = str(ids[0]) if ids.size() == 1 else ""
 	_refresh_arrange_button()
+	# With GraphView.PERF_PROBE on, each of these prints its own "[builder-perf] side panel · …" line,
+	# split by section (BuilderSidePanel._end_panel_build), so the cost is not timed again here.
 	match ids.size():
 		0:
 			_side_renderer.show_journey_info_panel()
@@ -3993,6 +4646,8 @@ func _create_graph_node(type: String, at_world: Variant = null) -> void:
 			+ Vector2(240.0, 0.0)
 		)
 	nodes[node_id] = {"type": type, "data": data, "pos": GraphLayout.snap(pos), "out": out}
+	# Already in its editor's form, so the selection below opens an editor that writes nothing.
+	JourneyData.normalize_node_for_editor(nodes[node_id])
 	if str(_graph_model.get("start", "")) == "":
 		_graph_model["start"] = node_id
 	_graph.select_graph_node(node_id)
@@ -4093,6 +4748,8 @@ func _delete_graph_node(node_id: String) -> void:
 				kept.append(e)
 		(nodes[id] as Dictionary)["out"] = kept
 	_drop_aftercare_links_to(doomed)
+	if doomed.has(_journey_finish_node):
+		_journey_finish_node = ""
 	if doomed.has(str(_graph_model.get("start", ""))):
 		_graph_model["start"] = (nodes.keys()[0] as String) if not nodes.is_empty() else ""
 	_deselect_node()
@@ -4111,10 +4768,7 @@ func _delete_selected_nodes() -> void:
 		return
 	_push_undo()
 	var nodes: Dictionary = _graph_model.get("nodes", {})
-	# Never delete a ghosted base node in rendition mode (they can't be selected either — belt-and-braces).
-	var doomed: Array = _selected_graph_node_ids.filter(
-		func(nid: String) -> bool: return not _rendition_parent_ids.has(nid)
-	)
+	var doomed: Array = _selected_graph_node_ids.duplicate()
 	# A Loop marker can't survive without its partner — pull the other half in too (dedup against the
 	# selection, e.g. when both halves were already marquee-selected).
 	for nid: String in doomed.duplicate():
@@ -4134,6 +4788,8 @@ func _delete_selected_nodes() -> void:
 				kept.append(e)
 		(nodes[id] as Dictionary)["out"] = kept
 	_drop_aftercare_links_to(doomed_set)
+	if doomed_set.has(_journey_finish_node):
+		_journey_finish_node = ""
 	if str(_graph_model.get("start", "")) in doomed:
 		_graph_model["start"] = (nodes.keys()[0] as String) if not nodes.is_empty() else ""
 	_remove_comments_by_index(_graph.get_selected_comments())  # marquee-selected notes go with the nodes
@@ -4175,9 +4831,7 @@ func _snapshot_selection() -> Array:
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var entries: Array = []
 	for id: String in _selected_graph_node_ids:
-		# Never copy/duplicate a ghosted base node (a fork can now be selected to add overlay choices, but
-		# it's still the locked base — copying it would spawn a rogue clone in the overlay).
-		if nodes.has(id) and not _rendition_parent_ids.has(id):
+		if nodes.has(id):
 			entries.append({"id": id, "node": (nodes[id] as Dictionary).duplicate(true)})
 	return entries
 
@@ -4216,6 +4870,8 @@ func _copy_selection() -> void:
 	elif not _selected_graph_node_ids.is_empty():
 		_node_clipboard = _snapshot_selection()
 		_clip_comments = _snapshot_pinned_comments()
+		_clip_default_aftercare = ""
+		_clip_was_cut = false
 		_clip_kind = "nodes"
 		_paste_count = 0
 		_show_status(
@@ -4241,6 +4897,8 @@ func _cut_selection() -> void:
 		var sel_ids: Array = _selected_graph_node_ids.duplicate()
 		_node_clipboard = _snapshot_selection()
 		_clip_comments = _snapshot_pinned_comments()
+		_clip_default_aftercare = _default_aftercare_in_selection()
+		_clip_was_cut = true
 		_clip_kind = "nodes"
 		_paste_count = 0
 		_delete_selected_nodes()  # pushes ONE undo snapshotting the nodes AND their pinned notes
@@ -4259,7 +4917,9 @@ func _paste_clipboard() -> void:
 			_paste_nodes(
 				_node_clipboard,
 				_view_paste_offset(_clip_positions(_node_clipboard)),
-				_clip_comments
+				_clip_comments,
+				_clip_default_aftercare,
+				_clip_was_cut
 			)
 		"comment":
 			var cpos: Vector2 = _clip_comment.get("pos", Vector2.ZERO)
@@ -4277,6 +4937,11 @@ func _duplicate_selection() -> void:
 			)
 	elif not _selected_graph_node_ids.is_empty():
 		_paste_nodes(_snapshot_selection(), PASTE_OFFSET, _snapshot_pinned_comments())
+
+
+# The default aftercare's id when it is among the selected nodes, else "".
+func _default_aftercare_in_selection() -> String:
+	return _journey_finish_node if _selected_graph_node_ids.has(_journey_finish_node) else ""
 
 
 # Top-left positions of a clipboard-shaped node list, used to find the group's bounds for centering.
@@ -4307,18 +4972,35 @@ func _view_paste_offset(positions: Array) -> Vector2:
 # Creates fresh nodes from a clipboard-shaped list, translated by `offset` (view-centred on paste, a
 # small nudge on duplicate). Edges between copied nodes are remapped to the new ids; an edge leaving
 # the copied set is dropped (regular node) or unwired (fork choice, so the fork keeps all its slots).
-# Pushes undo and selects the new nodes.
-func _paste_nodes(entries: Array, offset: Vector2, pinned_comments: Array = []) -> void:
+# A round's own aftercare link, kept on the node beside its edges, comes along the same way
+# (JourneyGraph.pasted_aftercare_link; `after_a_cut` keeps a link to aftercare that was not pasted with
+# it). `default_aftercare` is the id the journey's default aftercare had among the cut nodes ("" when it
+# wasn't): when the journey has no default by now, the pasted copy becomes it. Pushes undo and selects
+# the new nodes.
+func _paste_nodes(
+	entries: Array,
+	offset: Vector2,
+	pinned_comments: Array = [],
+	default_aftercare: String = "",
+	after_a_cut: bool = false
+) -> void:
 	if entries.is_empty():
 		return
 	_push_undo()
 	if not _graph_model.has("nodes"):
 		_graph_model["nodes"] = {}
 	var nodes: Dictionary = _graph_model["nodes"]
-	# Fresh id per copied node, so internal edges can be remapped from old id -> new id.
+	# Fresh id per copied node, so internal edges can be remapped from old id -> new id. A node that was
+	# cut keeps its id when it comes back (JourneyGraph.pasted_node_keeps_its_id): what names it from
+	# outside the graph, a sequel's STARTS FROM row here or in another journey, still finds it.
 	var old_to_new_id: Dictionary = {}
 	for entry: Dictionary in entries:
-		old_to_new_id[str(entry["id"])] = JourneyData.new_node_id()
+		var copied_id: String = str(entry["id"])
+		old_to_new_id[copied_id] = (
+			copied_id
+			if JourneyGraph.pasted_node_keeps_its_id(copied_id, nodes, after_a_cut)
+			else JourneyData.new_node_id()
+		)
 	var pasted_ids: Array = []
 	for entry: Dictionary in entries:
 		var src: Dictionary = entry["node"]
@@ -4352,9 +5034,25 @@ func _paste_nodes(entries: Array, offset: Vector2, pinned_comments: Array = []) 
 			"pos": GraphLayout.snap((src.get("pos", Vector2.ZERO) as Vector2) + offset),
 			"out": out_edges,
 		}
-		if str(_graph_model.get("start", "")) == "":
-			_graph_model["start"] = new_id
+		var aftercare_to: String = JourneyGraph.pasted_aftercare_link(
+			str(src.get(JourneyGraph.AFTERCARE_KEY, "")), old_to_new_id, nodes, after_a_cut
+		)
+		if aftercare_to != "":
+			JourneyGraph.set_aftercare_link(
+				nodes[new_id], aftercare_to, str(src.get(JourneyGraph.AFTERCARE_TEXT_KEY, ""))
+			)
 		pasted_ids.append(new_id)
+
+	if _journey_finish_node == "" and old_to_new_id.has(default_aftercare):
+		_journey_finish_node = str(old_to_new_id[default_aftercare])
+	# A journey with no start (everything was cut) starts at the first pasted node that is not aftercare:
+	# aftercare is where a run ends, never where it begins.
+	if str(_graph_model.get("start", "")) == "":
+		var aftercare: Dictionary = JourneyGraph.aftercare_ids(_graph_model, _journey_finish_node)
+		for pasted_id: String in pasted_ids:
+			if not aftercare.has(pasted_id):
+				_graph_model["start"] = pasted_id
+				break
 
 	# Re-create the notes that were pinned to the copied nodes, re-pinned to the new node ids and offset by
 	# the same amount so each note lands in the same spot beside its (pasted) node.
@@ -4431,42 +5129,6 @@ func _begin_connect_fork_edge(fork_id: String, edge_idx: int) -> void:
 	_side_renderer.show_graph_node_editor(fork_id)
 
 
-# Rendition authoring: appends an OVERLAY choice to a ghosted base fork — an extra option shown only when
-# this rendition is installed. It's an append-anchor ({_anchor}, no `_slot`), unconnected until the author
-# wires it.
-func _add_overlay_fork_choice(fork_id: String) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(fork_id):
-		return
-	var out: Array = (nodes[fork_id] as Dictionary).get("out", [])
-	_push_undo()
-	out.append({"to": "", "name": "", "image_path": "", "_anchor": true})
-	(nodes[fork_id] as Dictionary)["out"] = out
-	_refresh_graph()
-	_side_renderer.show_graph_node_editor(fork_id)
-	_show_status("Overlay choice added — name it, then connect it to a node.", false)
-
-
-# Removes an OVERLAY choice (an append-anchor) from a ghosted base fork. Never touches a base choice or a
-# filled base slot — those are base-owned. Overlay choices always sit AFTER the base's, so removing one
-# can't shift a filled slot's recorded index.
-func _remove_overlay_fork_choice(fork_id: String, edge_idx: int) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(fork_id):
-		return
-	var out: Array = (nodes[fork_id] as Dictionary).get("out", [])
-	if edge_idx < 0 or edge_idx >= out.size():
-		return
-	var edge: Dictionary = out[edge_idx]
-	if not bool(edge.get("_anchor", false)) or edge.has("_slot"):
-		return  # a base choice or a filled base slot — not an overlay choice
-	_push_undo()
-	out.remove_at(edge_idx)  # the choice's image stays pooled until Save prunes it (see the side panel)
-	_refresh_graph()
-	_side_renderer.show_graph_node_editor(fork_id)
-	_show_status("Overlay choice removed.", false)
-
-
 # Completes a click-to-connect: wires the armed source to `target_id` — either a fork choice's
 # out-edge (when _connecting_edge_idx >= 0) or a regular node's single out-edge. Rejects a
 # self-link or anything that would form a cycle (the runtime is a DAG). Re-selects the source.
@@ -4481,12 +5143,6 @@ func _finish_connect(target_id: String) -> void:
 		return
 	if edge_idx == GraphView.AFTERCARE_EDGE_IDX:
 		_finish_aftercare_link(source, target_id)
-		return
-	# Rendition ANCHOR: dragging from a ghosted base node attaches a new overlay path here. It's ADDITIVE
-	# (appended, never replacing the base's own edges) and the base is never re-saved, so it can't be
-	# corrupted. The delta save extracts these `_anchor` edges (later slice).
-	if _rendition_parent_ids.has(source):
-		_finish_anchor(source, target_id, edge_idx)
 		return
 	if target_id == source or not nodes.has(target_id):
 		_show_status("Connect cancelled (can't link a node to itself).", true)
@@ -4520,90 +5176,26 @@ func _finish_connect(target_id: String) -> void:
 	_graph.select_graph_node(source)
 
 
-# Attaches a rendition ANCHOR from a ghosted base node to a NEW overlay node. Additive — the base's own
-# structure is never rewritten on disk. Forms, by where the connect started (`edge_idx`):
-#  • edge_idx < 0 (a node's single out-handle): only a base ENDING may be anchored — a rendition EXTENDS
-#    an ending, never splices into mid-flow. One overlay path per ending, and re-dragging re-points it.
-#  • edge_idx ≥ 0 (a fork choice): if that out-edge is a VIRGIN base slot, FILL it in place (marked `_slot`
-#    so compose fills that reserved choice); if it's already an overlay anchor (an appended overlay choice
-#    or a re-point), just (re)point `to` — it stays an APPEND with no `_slot`, so compose adds an extra
-#    choice. A base-wired choice is off limits.
-# Refuses to anchor onto another base node (you attach overlay content, not re-wire the base) or to loop.
-func _finish_anchor(source: String, target_id: String, edge_idx: int = -1) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(target_id) or _rendition_parent_ids.has(target_id):
-		_show_status("Anchor to a NEW node — not the locked base.", true)
-		return
-	if target_id == source:
-		return
-	if JourneyGraph.reachable_ids(_graph_model, target_id).has(source):
-		_show_status("Can't anchor — that would create a loop.", true)
-		return
-	var crossing: String = _aftercare_crossing_text(source, target_id)
-	if crossing != "":
-		_show_status(crossing, true)
-		return
-	var out: Array = (nodes[source] as Dictionary).get("out", [])
-	# A fork choice handle. Two cases, distinguished by whether this out-edge is already an overlay anchor:
-	#  • a VIRGIN base open slot (not yet an anchor) → fill it IN PLACE and record `_slot` so compose fills
-	#    that exact reserved choice (keeps the fork's choice count).
-	#  • an OVERLAY choice (already `_anchor`: an appended option, or one re-pointed) → just (re)point `to`;
-	#    it stays an APPEND with no `_slot`, so compose adds it as an extra choice.
-	if edge_idx >= 0:
-		if edge_idx >= out.size():
-			return
-		var choice: Dictionary = out[edge_idx]
-		var was_anchor: bool = bool(choice.get("_anchor", false))
-		if str(choice.get("to", "")) != "" and not was_anchor:
-			_show_status("That fork choice is set by the base — pick an open slot.", true)
-			return
-		_push_undo()
-		choice["to"] = target_id
-		choice["_anchor"] = true
-		if not was_anchor:
-			choice["_slot"] = edge_idx  # first-time fill of a base open slot
-		_refresh_graph()
-		_show_status(
-			(
-				"Fork slot filled — this overlay path fills the open choice."
-				if choice.has("_slot")
-				else "Overlay choice connected."
-			),
-			false
-		)
-		return
-	# One overlay path per ending, but reassignable: a drag from an already-anchored ending RE-POINTS its
-	# existing anchor rather than adding a second. A non-anchor (base) edge means it isn't an ending.
-	var anchor_edge: Dictionary = {}
-	for e: Dictionary in out:
-		if bool(e.get("_anchor", false)):
-			anchor_edge = e
-		else:
-			_show_status(
-				"Anchor a base ENDING only — that node already continues in the base.", true
-			)
-			return
-	_push_undo()
-	if anchor_edge.is_empty():
-		out.append({"to": target_id, "_anchor": true})
-		(nodes[source] as Dictionary)["out"] = out
-		_refresh_graph()
-		_show_status("Anchor added — this overlay path attaches after the base node.", false)
-	else:
-		anchor_edge["to"] = target_id  # re-point the existing anchor to the new target
-		_refresh_graph()
-		_show_status("Anchor re-pointed to the new node.", false)
-
-
 # ── Aftercare links (a round's "I came" target) ──────────────────────────────
 
 
-# The nodes the main journey plays ({} without a valid start) — aftercare may not sit among them.
+# The nodes the main journey plays ({} without a valid start) — aftercare may not sit among them. A
+# sequel's STARTS FROM nodes begin it too.
 func _journey_node_ids() -> Dictionary:
-	var start: String = str(_graph_model.get("start", ""))
-	if not (_graph_model.get("nodes", {}) as Dictionary).has(start):
-		return {}
-	return JourneyGraph.reachable_ids(_graph_model, start)
+	return JourneyGraph.journey_ids(_graph_model, _sequel_start_nodes())
+
+
+# The nodes of this journey a continued run can begin at, other than START: the STARTS FROM rows' nodes
+# and every other ending's, those that still exist (JourneySequel.continued_start_nodes; an ending it
+# doesn't continue from has no node). Empty for a journey that continues nothing.
+func _sequel_start_nodes() -> Array:
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var journey_start: String = str(_graph_model.get("start", ""))
+	var starts: Array = []
+	for start: String in JourneySequel.continued_start_nodes(_journey_sequel_link):
+		if nodes.has(start) and start != journey_start:
+			starts.append(start)
+	return starts
 
 
 # Why a regular edge source → target may not be drawn, or "" when it may. Aftercare sequences are the
@@ -4620,17 +5212,14 @@ func _aftercare_crossing_text(source: String, target_id: String) -> String:
 
 # Links `round_id`'s "I came" button to `target_id`, the entry of its own aftercare sequence (a round or
 # storyboard the journey doesn't play). The link offers "I came" in THIS round only — it never turns the
-# button on journey-wide; the journey toggle and the default aftercare do that. On a parent round during
-# rendition authoring the link is this rendition's overlay; the parent's own value is kept (marked) so
-# removing the overlay link restores it.
+# button on journey-wide; the journey toggle and the default aftercare do that.
 func _finish_aftercare_link(round_id: String, target_id: String) -> void:
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var round_node: Dictionary = nodes.get(round_id, {})
 	if str(round_node.get("type", "")) != "round" or target_id == round_id:
 		return
-	var target_type: String = str((nodes.get(target_id, {}) as Dictionary).get("type", ""))
-	if target_type not in ["round", "storyboard"]:
-		_show_status("Aftercare starts with a round or a storyboard.", true)
+	if not JourneyGraph.can_begin_aftercare(nodes.get(target_id, {})):
+		_show_status("Aftercare starts with a round, a storyboard or a silent fork.", true)
 		return
 	if _journey_node_ids().has(target_id):
 		_show_status(
@@ -4640,8 +5229,6 @@ func _finish_aftercare_link(round_id: String, target_id: String) -> void:
 	if str(round_node.get(JourneyGraph.AFTERCARE_KEY, "")) == target_id:
 		return
 	_push_undo()
-	if _rendition_parent_ids.has(round_id):
-		JourneyGraph.mark_parent_aftercare(round_node)
 	# Re-pointing keeps the round's hold text — it's the author's words for this round, not for the target.
 	var text: String = str(round_node.get(JourneyGraph.AFTERCARE_TEXT_KEY, ""))
 	JourneyGraph.set_aftercare_link(round_node, target_id, text)
@@ -4650,16 +5237,10 @@ func _finish_aftercare_link(round_id: String, target_id: String) -> void:
 
 
 # Removes `round_id`'s own aftercare link, so "I came" there falls back to the journey's default (or is no
-# longer offered there, when the journey doesn't turn it on everywhere). On a
-# parent round during rendition authoring only this rendition's overlay link can go (the parent's returns).
+# longer offered there, when the journey doesn't turn it on everywhere).
 func _remove_aftercare_link(round_id: String) -> void:
 	var round_node: Dictionary = (_graph_model.get("nodes", {}) as Dictionary).get(round_id, {})
-	var removable: bool = (
-		round_node.has(JourneyGraph.AFTERCARE_PARENT_MARK)
-		if _rendition_parent_ids.has(round_id)
-		else round_node.has(JourneyGraph.AFTERCARE_KEY)
-	)
-	if not removable:
+	if not round_node.has(JourneyGraph.AFTERCARE_KEY):
 		return
 	_push_undo()
 	JourneyGraph.drop_aftercare_link(round_node)
@@ -4675,17 +5256,11 @@ func _remove_aftercare_link(round_id: String) -> void:
 
 
 # Sets the hold text `round_id`'s own aftercare link brings (blank = the journey's hold text). Typed live
-# from the side panel, so no undo step per keystroke — like the other text fields there. On a ghosted
-# parent round only this rendition's overlay link carries text it may edit.
+# from the side panel, so no undo step per keystroke — like the other text fields there.
 func _set_aftercare_text(round_id: String, text: String) -> void:
 	var round_node: Dictionary = (_graph_model.get("nodes", {}) as Dictionary).get(round_id, {})
 	var to: String = str(round_node.get(JourneyGraph.AFTERCARE_KEY, ""))
 	if to == "":
-		return
-	if (
-		_rendition_parent_ids.has(round_id)
-		and not round_node.has(JourneyGraph.AFTERCARE_PARENT_MARK)
-	):
 		return
 	JourneyGraph.set_aftercare_link(round_node, to, text)
 
@@ -4712,7 +5287,8 @@ func _begin_connect_aftercare(round_id: String) -> void:
 		_connecting_edge_idx = GraphView.AFTERCARE_EDGE_IDX
 		_graph.set_connect_mode(true)
 		_show_status(
-			"Aftercare: click the round or storyboard it starts with (or press Cancel).", false
+			"Aftercare: click the round, storyboard or silent fork it starts with (or press Cancel).",
+			false
 		)
 	_side_renderer.show_graph_node_editor(round_id)
 
@@ -4822,37 +5398,41 @@ func _graph_snapshot() -> Dictionary:
 		"nodes": (_graph_model.get("nodes", {}) as Dictionary).duplicate(true),
 		"comments": (_graph_model.get("comments", []) as Array).duplicate(true),
 		"groups": (_graph_model.get("groups", []) as Array).duplicate(true),
+		# Which node is the default aftercare: deleting, cutting and pasting that node change it.
+		"finish_node": _journey_finish_node,
 	}
 
 
+# Everything the author can change, as one value (BuilderWorkingState): the graph, from the same snapshot
+# the undo stack already trusts, every _journey_* field, gathered by reflection so that a new one is never
+# left out, the cover and the map backdrops. A copy: it stays as it is while the editing goes on.
+func _capture_working_state() -> Dictionary:
+	return BuilderWorkingState.capture(
+		self, _graph_snapshot(), _cover_path, _dup_backdrops(_map_backdrops)
+	)
+
+
 # Everything the author can change, as one comparable string.
-#
-# The _journey_* fields are collected by REFLECTION rather than a hand-written list. There are two
-# dozen of them and every release adds more, and a field left off such a list would make this answer
-# "nothing changed" for an edit that really happened — the one failure here that silently destroys
-# work. The graph comes from the same snapshot the undo stack already trusts.
 func _dirty_signature() -> String:
-	var state: Dictionary = {"graph": _graph_snapshot()}
-	for prop: Dictionary in get_property_list():
-		var prop_name: String = str(prop.get("name", ""))
-		if not prop_name.begins_with("_journey_"):
-			continue
-		var value: Variant = get(prop_name)
-		# A node or resource reference has no stable text form; none of these fields should hold one,
-		# but a future one might, and JSON.stringify would quietly emit null for every such field and
-		# make them all compare equal.
-		if not (value is Object):
-			state[prop_name] = value
-	return JSON.stringify(state)
+	return BuilderWorkingState.signature_of(_capture_working_state())
 
 
 # This is now the state on disk — take it as the baseline the back button compares against.
 func _mark_clean() -> void:
-	_saved_signature = _dirty_signature()
+	_saved_state = _capture_working_state()
+	_saved_signature = BuilderWorkingState.signature_of(_saved_state)
+	_saved_node_hashes = {}
+	var saved_nodes: Dictionary = (_saved_state["graph"] as Dictionary).get("nodes", {})
+	for id: String in saved_nodes:
+		_saved_node_hashes[id] = GraphView.node_content_hash(saved_nodes[id])
+	_show_change_count(0)
+	# Marks on the map are of the work that was unsaved until now.
+	if _change_marks_on and _graph:
+		_refresh_graph()
 
 
 func _has_unsaved_changes() -> bool:
-	# No baseline means nothing was ever loaded or saved, so there is nothing to have diverged from.
+	# No baseline is only the moment before _ready has taken one.
 	return _saved_signature != "" and _dirty_signature() != _saved_signature
 
 
@@ -4863,9 +5443,13 @@ func _push_undo() -> void:
 	if _undo_stack.size() > UNDO_LIMIT:
 		_undo_stack.pop_front()
 	_redo_stack.clear()
-	_audit_result = {}  # structural change → the cached audit no longer matches
-	# The heatmap percentages reference the pre-edit structure — turn it off
-	# quietly (the mutation's own _refresh_graph re-renders without the overlay).
+	_forget_the_audit()  # structural change → the cached audit no longer matches
+
+
+# Drops the cached audit, and the heatmap drawn from it: its percentages are of the journey as it was.
+# The toggle goes off quietly (the caller's own _refresh_graph re-renders without the overlay).
+func _forget_the_audit() -> void:
+	_audit_result = {}
 	if _traffic_btn and _traffic_btn.button_pressed:
 		_traffic_btn.set_pressed_no_signal(false)
 		if _graph:
@@ -4879,31 +5463,19 @@ func _undo() -> void:
 	var snap: Dictionary = _undo_stack.pop_back()
 	_redo_stack.append(_graph_snapshot())
 	_restore_graph_snapshot(snap)
-	# Reversing an EXTRACTION: the extracted nodes are now back in the base, so the rendition written at
-	# extract time is a duplicate — delete it (and its isolated saves). Redo can't recreate that file, so
-	# drop the redo future to avoid a broken re-apply that would lose the nodes.
-	if snap.has("_extract_folder"):
-		_delete_rendition_artifacts(str(snap["_extract_folder"]))
-		_redo_stack.clear()
-		_show_status("Undo — extracted rendition removed.", false)
-	else:
-		_show_status("Undo.", false)
-
-
-# Deletes a rendition's journey folder (by folder name) plus any isolated run-saves/scoreboard it spawned.
-# Used by extract-undo and could back a catalogue delete. Idempotent.
-func _delete_rendition_artifacts(rend_name: String) -> void:
-	var folder_name: String = JourneyData.sanitize_folder_name(rend_name)
-	if folder_name == "":
+	# The step SPLIT INTO A SEQUEL left (_finish_split) puts the nodes back here only: the new journey
+	# stays on disk, and the nodes' files are read from its folder until this journey is saved.
+	var split_into: String = str(snap.get(SPLIT_UNDO_KEY, ""))
+	if split_into != "":
+		_show_status(
+			(
+				'Undo: the split nodes are back. "%s" stays on disk as a journey of its own; save this journey before you delete it, as the nodes\' files are read from it until then.'
+				% split_into
+			),
+			false
+		)
 		return
-	JourneyData.delete_dir_recursive(SettingsService.get_journeys_dir() + "/" + folder_name)
-	# A composed run keys its save/scoreboard under "<base>__rend_<rendition>"; a just-extracted rendition
-	# has never been played, but clean defensively in case it was.
-	var run_key: String = JourneyData.sanitize_folder_name(
-		JourneyData.sanitize_folder_name(str(_journey_name)) + "__rend_" + folder_name
-	)
-	JourneySaveService.delete_save(run_key)
-	ScoreboardService.clear(run_key)
+	_show_status("Undo.", false)
 
 
 # Ctrl+Y / Ctrl+Shift+Z — reapplies the most recently undone structure.
@@ -4928,6 +5500,7 @@ func _restore_graph_snapshot(snap: Dictionary) -> void:
 	_graph_model["nodes"] = (snap.get("nodes", {}) as Dictionary).duplicate(true)
 	_graph_model["comments"] = (snap.get("comments", []) as Array).duplicate(true)
 	_graph_model["groups"] = (snap.get("groups", []) as Array).duplicate(true)
+	_journey_finish_node = str(snap.get("finish_node", _journey_finish_node))
 	# Re-apply the selection, dropping any node the restore removed.
 	var survivors: Array = []
 	for id: String in _selected_graph_node_ids:
@@ -4937,6 +5510,8 @@ func _restore_graph_snapshot(snap: Dictionary) -> void:
 		_deselect_node()
 	else:
 		_graph.set_selection(survivors)
+	# An undo that changes only the default aftercare changes no node: redraw so its 🏁 badge moves.
+	_refresh_graph()
 
 
 # ---------------------------------------------------------------------------
@@ -4954,19 +5529,147 @@ func _show_status(msg: String, is_error: bool) -> void:
 	_status_lbl.visible = true
 
 
+# SAVE JOURNEY and Ctrl+S. With changes since the last save, the author sees them first and confirms
+# (_show_changes_before_a_save); with none, the save runs straight away, as it always did.
 func _on_save_pressed() -> void:
+	_commit_focused_field()
+	var changes: Dictionary = _changes_now()
+	_show_change_count(int(changes["count"]))
+	if JourneyChanges.is_none(changes):
+		_save_now()
+		return
+	# The save's checks first: a journey that fails them gets its list of issues, as before, and is not
+	# also asked to confirm changes it can't save yet. (The save runs them again; they are cheap. Its third
+	# check probes every video, and is left to the save.)
+	_status_lbl.visible = false  # an earlier message is not about this save
+	_drop_badge_caches()
+	if not _validate_presave():
+		return
+	if not _check_animated_images():
+		return
+	_show_changes_before_a_save(changes)
+
+
+# What a save is about to write, with SAVE and CANCEL. Clicking a node's row goes to the node instead,
+# which is a way of cancelling.
+func _show_changes_before_a_save(changes: Dictionary) -> void:
+	var viewport_size: Vector2 = get_viewport_rect().size
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"SAVE THESE CHANGES?",
+		UITheme.CYAN,
+		Vector2i(mini(820, int(viewport_size.x * 0.9)), mini(760, int(viewport_size.y * 0.88)))
+	)
+	var modal: Control = parts["modal"]
+	var vbox: VBoxContainer = parts["vbox"]
+
+	if _original_journey_folder == "":
+		var never_saved: Label = Label.new()
+		never_saved.text = "This journey has not been saved yet, so everything in it is new."
+		UITheme.style_label(never_saved, UITheme.DARK_TEXT, 11, false)
+		vbox.add_child(never_saved)
+	vbox.add_child(_changes_list(changes, _go_to_node_from.bind(modal)))
+	var scores_line: Label = _line_about_scores("Saving")
+	if scores_line != null:
+		vbox.add_child(scores_line)
+
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	button_row.add_theme_constant_override("separation", 12)
+	var cancel_btn: Button = Button.new()
+	cancel_btn.text = "CANCEL"
+	cancel_btn.custom_minimum_size = Vector2(120, 0)
+	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
+	cancel_btn.pressed.connect(modal.queue_free)
+	button_row.add_child(cancel_btn)
+	var save_btn: Button = Button.new()
+	save_btn.text = "SAVE"
+	save_btn.custom_minimum_size = Vector2(160, 0)
+	UITheme.style_button(save_btn, UITheme.CYAN)
+	save_btn.pressed.connect(_save_after_the_list.bind(modal))
+	button_row.add_child(save_btn)
+	vbox.add_child(button_row)
+
+	add_child(modal)
+	save_btn.grab_focus()  # the answer Enter gives
+
+
+func _save_after_the_list(list_modal: Control) -> void:
+	list_modal.queue_free()
+	_save_now()
+
+
+# 🔍 / Ctrl+F: the search list of everything on the canvas (NodeSearch), under the 🔍 button. A few letters
+# and Enter go to the first match.
+func _open_find() -> void:
+	if _graph == null or _find_btn == null:
+		return
+	CatalogPicker.open(
+		_find_btn,
+		NodeSearch.groups_of(_graph_model, _journey_minigames),
+		_go_to_find_result,
+		"Find a node, note or group…",
+		"The canvas is empty."
+	)
+
+
+# A 🔍 FIND result was picked: select it on its own and bring it to the middle of the view.
+func _go_to_find_result(id: Variant) -> void:
+	var target: Dictionary = NodeSearch.target_of(str(id))
+	match str(target.get("kind", "")):
+		"node":
+			var node_id: String = str(target["key"])
+			if not (_graph_model.get("nodes", {}) as Dictionary).has(node_id):
+				return
+			_graph.select_graph_node(node_id)
+			_graph.center_on(node_id)
+		"note":
+			_graph.focus_note(int(target["key"]))
+		"group":
+			_graph.focus_frame(int(target["key"]))
+
+
+# A change list's row was clicked in `list_modal`: the list closes and the map goes to that node.
+func _go_to_node_from(node_id: String, list_modal: Control) -> void:
+	if not (_graph_model.get("nodes", {}) as Dictionary).has(node_id):
+		return
+	list_modal.queue_free()
+	if _graph:
+		_graph.select_graph_node(node_id)
+		_graph.center_on(node_id)
+
+
+# What a save does to the author's own play of this journey, said where a save is confirmed: `doing` is
+# what does it ("Saving", "SAVE & LEAVE"). None for a journey never saved, which has no run or scores yet.
+func _line_about_scores(doing: String) -> Label:
+	if _original_journey_folder == "":
+		return null
+	var line: Label = Label.new()
+	line.text = "%s clears your saved run and scores for this journey." % doing
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+	UITheme.style_label(line, UITheme.AMBER, 12, false)
+	return line
+
+
+# The save itself, with nothing more asked: after the change list was confirmed, from SAVE & LEAVE (whose
+# prompt showed the list), or when nothing changed.
+func _save_now() -> void:
 	# Top-level orchestrator. Each phase is a named helper returning a clear
 	# success/failure signal so the flow reads as a sequence of steps rather
 	# than 250 lines of nested branches. Helpers that fail are responsible for
 	# their own user-facing error modal and any staging cleanup.
+	if _save_btn.disabled:
+		return  # a save is already running: a second one would wipe the folder the first is writing
 	_commit_focused_field()
 	_save_btn.disabled = true
 	_reset_save_state()
-	if not await _do_save():
+	# The save re-points media paths into the journey's pool, so the badges' disk answers are stale
+	# on both sides of it. Dropped after a failed save too: it may have stopped part way.
+	_drop_badge_caches()
+	var saved: bool = await _do_save()
+	_drop_badge_caches()
+	if not saved:
 		_save_btn.disabled = false
-		# A destination queued for AFTER this save (a version switch) must not fire from some later,
-		# unrelated save.
-		_after_save = Callable()
 
 
 # Drops focus from whatever side-panel field holds it so its pending edit commits before the
@@ -4994,9 +5697,47 @@ func _save_and_test_from(item: Dictionary, _arr: Array) -> void:
 	_save_btn.disabled = true
 	_reset_save_state()
 	_pending_test_location = {"node_id": node_id}
-	if not await _do_save():
+	_drop_badge_caches()  # same reason as in _on_save_pressed
+	var saved: bool = await _do_save()
+	_drop_badge_caches()
+	if not saved:
 		_save_btn.disabled = false
 		_pending_test_location = {}
+
+
+# ▶ TEST AS CONTINUED (CONTINUES FROM): saves, then test-plays this journey as a run continued from the
+# earlier journey's `ending`, from the node STARTS FROM names for it, or every other ending's for an
+# ending with no row and for "" (any other ending); START when none. Unlike TEST FROM HERE the counters
+# take their starting values, as in a real continued run; the test seeds stand in for what a finished run
+# would carry over.
+func _save_and_test_as_continued(ending: String) -> void:
+	var start: String = JourneySequel.start_node_for_run(
+		_journey_sequel_link, {"reached_node": ending}, _graph_model.get("nodes", {})
+	)
+	_save_btn.disabled = true
+	_reset_save_state()
+	_pending_test_location = {"node_id": start, "as_a_run": true}
+	_drop_badge_caches()  # same reason as in _on_save_pressed
+	var saved: bool = await _do_save()
+	_drop_badge_caches()
+	if not saved:
+		_save_btn.disabled = false
+		_pending_test_location = {}
+
+
+# The earlier journey's endings, [{id, title, open_choice}], read from `earlier` (one of the sequel
+# candidates) the first time they are asked for; [] for no journey or one that can't be read.
+func _sequel_endings_of(earlier: Dictionary) -> Array:
+	var folder: String = str(earlier.get("folder", ""))
+	if folder == "":
+		return []
+	if folder != _sequel_endings_folder:
+		var journey: Dictionary = JourneyScanner.parse_graph(
+			folder, str(earlier.get("folder_name", ""))
+		)
+		_sequel_endings = JourneySequel.endings_of(journey) if not journey.is_empty() else []
+		_sequel_endings_folder = folder
+	return _sequel_endings
 
 
 # Parses the just-saved journey into the runtime GRAPH, starts it in GameState, and
@@ -5008,6 +5749,7 @@ func _save_and_test_from(item: Dictionary, _arr: Array) -> void:
 # parse_graph keys the runtime graph by those ids, so we seek straight to it.
 func _launch_test_play(paths: Dictionary) -> void:
 	var seek_node: String = str(_pending_test_location.get("node_id", ""))
+	var as_a_run: bool = bool(_pending_test_location.get("as_a_run", false))
 	_pending_test_location = {}
 
 	var folder_name: String = (paths["final_abs_dir"] as String).get_file()
@@ -5018,58 +5760,21 @@ func _launch_test_play(paths: Dictionary) -> void:
 		_save_btn.disabled = false
 		return
 
-	_start_test_play(journey, seek_node, {})
+	_start_test_play(journey, seek_node, as_a_run)
 
 
-# Test-plays a RENDITION after its save. Composes base ⊕ ancestor chain ⊕ this rendition into one
-# play-ready journey — the same path the catalogue uses to play it — so the test exercises exactly
-# what a player would get, anchors and slot-fills included. The return payload re-enters RENDITION
-# editing on exit; the plain journey return would land the author on the base instead.
-func _launch_rendition_test_play(paths: Dictionary) -> void:
-	var seek_node: String = str(_pending_test_location.get("node_id", ""))
-	_pending_test_location = {}
-	var folder_name: String = (paths["final_abs_dir"] as String).get_file()
-	var rendition_folder: String = SettingsService.get_journeys_dir() + "/" + folder_name
-	var chain: Array = _rendition_ancestor_folders.duplicate()
-	chain.append(rendition_folder)
-	var base_name: String = str(
-		_rendition_parent_journey.get("folder_name", _rendition_parent_folder.get_file())
-	)
-	var journey: Dictionary = JourneyScanner.compose_play_journey(
-		_rendition_parent_folder, base_name, chain
-	)
-	if journey.is_empty() or not (journey.get("compose_errors", []) as Array).is_empty():
-		_show_status("Test play failed: the rendition didn't compose cleanly onto its base.", true)
-		_save_btn.disabled = false
-		return
-	_start_test_play(
-		journey,
-		seek_node,
-		{
-			"rendition_parent": _rendition_parent_journey,
-			"rendition_over": _rendition_over_snapshot,
-			# What _load_rendition_delta restores on the way back in, so the rendition's identity and
-			# name survive the round trip instead of coming back blank.
-			"edit_rendition":
-			{
-				"folder": rendition_folder,
-				"journey_id": _journey_id,
-				"name": _journey_name,
-				"author": _journey_author,
-				"description": _journey_desc,
-				"cover_path": _cover_path,
-			},
-		}
-	)
-
-
-# Starts `journey` in GameState, seeks to `seek_node`, and hands off to GameLoop in test mode.
-# `return_rendition` (may be {}) is the rendition-editing handoff GameLoop gives back on exit.
-func _start_test_play(journey: Dictionary, seek_node: String, return_rendition: Dictionary) -> void:
+# Starts `journey` in GameState, seeks to `seek_node`, and hands off to GameLoop in test mode. `as_a_run`
+# begins there as a real continued run does (▶ TEST AS CONTINUED): counters at their starting values, and
+# the test seeds given as what a finished run carries over (JourneySequel.carried_start: only the kinds
+# CARRIES OVER ticks, the score as a bonus), rather than jumping in with raw counters and raw seeds
+# (TEST FROM HERE).
+func _start_test_play(journey: Dictionary, seek_node: String, as_a_run: bool = false) -> void:
 	GameState.StartJourney(journey)
 	# Seek the walker to the selected node (no-op fallback to the start if its id
 	# isn't in the graph). The DAG lets us jump without replaying fork decisions.
-	if seek_node != "":
+	if seek_node != "" and as_a_run:
+		GameState.BeginAtNode(seek_node)
+	elif seek_node != "":
 		GameState.SeekToNode(seek_node)
 
 	# Handshake metas read (and cleared) by GameLoop._ready. The return journey is the
@@ -5077,12 +5782,27 @@ func _start_test_play(journey: Dictionary, seek_node: String, return_rendition: 
 	# catalogue model for legacy journeys, which _load_graph migrates on reload.
 	GameState.set_meta("_test_mode", true)
 	GameState.set_meta("_test_return_journey", journey)
-	GameState.set_meta("_test_return_rendition", return_rendition)
-	GameState.set_meta("_test_seed_score", _test_seed_score)
-	GameState.set_meta("_test_seed_coins", _test_seed_coins)
-	GameState.set_meta("_test_seed_flags", _test_seed_flags)
-	GameState.set_meta("_test_seed_items", _test_seed_items)
-	GameState.set_meta("_test_seed_counters", _test_seed_counters)
+	GameState.set_meta(
+		ForkResolver.TEST_FORKS_TO_PICK_AT_META, BuilderSidePanel.forks_picked_at_in_tests.keys()
+	)
+	if as_a_run:
+		var seeded_run: Dictionary = JourneySequel.finished_run_from_seeds(
+			_test_seed_score,
+			_test_seed_coins,
+			_test_seed_flags,
+			_test_seed_items,
+			_test_seed_counters
+		)
+		GameState.set_meta(
+			"_carried_start",
+			JourneySequel.carried_start(seeded_run, journey.get("sequel_link", {}), journey)
+		)
+	GameState.set_meta("_test_seed_score", 0 if as_a_run else _test_seed_score)
+	GameState.set_meta("_test_seed_coins", 0 if as_a_run else _test_seed_coins)
+	GameState.set_meta("_test_seed_flags", [] if as_a_run else _test_seed_flags)
+	GameState.set_meta("_test_seed_items", [] if as_a_run else _test_seed_items)
+	GameState.set_meta("_test_seed_counters", {} if as_a_run else _test_seed_counters)
+	view_before_the_test = _graph.view_state()
 	Transition.change_scene("res://scenes/game_loop/GameLoop.tscn")
 
 
@@ -5091,10 +5811,13 @@ func _start_test_play(journey: Dictionary, seek_node: String, return_rendition: 
 # returns false has already shown the user a specific error modal. Staging-
 # folder cleanup is centralised here so the per-phase code stays focused on
 # its own responsibility.
-func _do_save() -> bool:
-	# Rendition mode saves an overlay delta to its own folder — never the base — via a separate path.
-	if _rendition_mode:
-		return await _save_rendition()
+# `stay_in_the_builder` (SPLIT INTO A SEQUEL) skips the way back to the catalogue. The paths the builder
+# holds are then of files the save replaced (each save names its pooled files anew), so the caller puts the
+# journey as saved back on screen (_reload_the_saved_journey).
+func _do_save(stay_in_the_builder: bool = false) -> bool:
+	# Kept first: the save rebuilds the journey's whole folder, and one that stops half-way must not take
+	# the work with it. The draft goes only once the save is on disk (below).
+	_keep_draft_if_changed()
 	if not _validate_presave():
 		return false
 	if not _check_animated_images():
@@ -5105,6 +5828,10 @@ func _do_save() -> bool:
 	var paths: Dictionary = _setup_save_folders()
 	var modal: Control = _create_save_progress_modal_if_needed()
 
+	# A journey with no id is given one while its nodes are saved. A save that then fails gives it back:
+	# left on, it would be a difference from the saved journey that the author never made, and that the
+	# change list does not show.
+	var journey_id_before: String = _journey_id
 	var data: Dictionary = await _save_graph_nodes(paths, modal)
 	if modal:
 		modal.queue_free()
@@ -5114,685 +5841,36 @@ func _do_save() -> bool:
 	# already showed its own error modal; we just handle the disk cleanup.
 	if data.is_empty():
 		JourneyData.delete_dir_recursive(paths["abs_dir"])
+		_journey_id = journey_id_before
 		return false
 
 	if not _write_journey_json(paths, data):
 		JourneyData.delete_dir_recursive(paths["abs_dir"])
+		_journey_id = journey_id_before
 		return false
 
-	_swap_staging_into_place(paths)
+	if not _swap_staging_into_place(paths):
+		# The journey is not in its folder, so this is not a save: the draft stays, and the author is told
+		# where the new copy is rather than "Journey saved!".
+		_show_the_save_did_not_land(paths)
+		_journey_id = journey_id_before
+		return false
 	_invalidate_existing_run_saves(paths)
-	_commit_pending_rendition_rewrite()
+	_remove_draft_after_a_save()
+	# The work on screen is the journey on disk now. Taken here, not only on the way back to the catalogue,
+	# so a test play that follows (or fails to start) does not see saved work as unsaved and draft it.
+	_mark_clean()
+	# The journey is now in the folder this save wrote, under its name as saved: a later save in this
+	# session (after a test play that could not start) continues from there.
+	_original_journey_folder = (
+		SettingsService.get_journeys_dir() + "/" + (paths["final_abs_dir"] as String).get_file()
+	)
+	_name_when_opened = _journey_name.strip_edges()
 	if not _pending_test_location.is_empty():
 		_launch_test_play(paths)
-	else:
+	elif not stay_in_the_builder:
 		_finalize_save_success()
 	return true
-
-
-# ── Extract to rendition (feature #3) ─────────────────────────────────────────
-
-
-# Feature #3 entry (from the selection panels): validate the current node selection, then confirm the
-# split. Extraction only makes sense on a SAVED base journey — the overlay needs the base's JourneyId as
-# its parent, and the base folder on disk to pool the extracted media from.
-func _begin_extract_to_rendition() -> void:
-	# From inside a rendition the child overlays THIS rendition: only its own nodes can leave — the
-	# ghosted parent's aren't this rendition's to give away.
-	if _rendition_mode:
-		for id: String in _selected_graph_node_ids:
-			if _rendition_parent_ids.has(id):
-				_show_status(
-					"Only this rendition's own nodes can be extracted — deselect the dimmed base nodes.",
-					true
-				)
-				return
-	if _journey_id.strip_edges() == "" or _original_journey_folder.strip_edges() == "":
-		_show_builder_message(
-			"SAVE FIRST",
-			(
-				"Extraction pulls the selected nodes into a SEPARATE rendition that overlays this %s — so it must be saved first (it becomes the new rendition's parent). Save, then extract."
-				% ("rendition" if _rendition_mode else "journey")
-			)
-		)
-		return
-	var result: Dictionary = JourneyExtract.extract_rendition(
-		_graph_model, _selected_graph_node_ids
-	)
-	var errors: Array = result.get("errors", [])
-	if not errors.is_empty():
-		_show_builder_message("CAN'T EXTRACT", _extract_error_text(errors))
-		return
-	_show_extract_confirm(result, _unique_extract_name())
-
-
-# Names the extracted overlay so its folder can't collide with the base's: "<base> — extract", bumped to
-# "…2", "…3" if that folder already exists.
-func _unique_extract_name() -> String:
-	var base_name: String = _journey_name.strip_edges()
-	if base_name == "":
-		base_name = "Journey"
-	var root: String = SettingsService.get_journeys_dir()
-	var stem: String = base_name + " — extract"
-	var candidate: String = stem
-	var n: int = 2
-	while DirAccess.dir_exists_absolute(
-		ProjectSettings.globalize_path(root + "/" + JourneyData.sanitize_folder_name(candidate))
-	):
-		candidate = "%s %d" % [stem, n]
-		n += 1
-	return candidate
-
-
-# A human message for an extraction JourneyExtract refused.
-func _extract_error_text(errors: Array) -> String:
-	match str((errors[0] as Dictionary).get("kind", "")):
-		"empty_selection":
-			return "Select the nodes you want to pull into a rendition first."
-		"selects_start":
-			return "The selection includes the journey's START node, which can't move to an overlay. Leave the start in the base."
-		"fork_underflow":
-			return "A fork would be left with fewer than 2 choices. Extract the whole fork, or leave it enough choices to stand on its own."
-		"no_anchor":
-			return "Nothing in the rest of the journey leads into the selection, so the rendition would have no attachment point. Select a branch that hangs off the base — not a disconnected island."
-		"missing_node":
-			return "The selection referenced a node that no longer exists. Reselect and try again."
-	return "This selection can't be extracted into a clean rendition."
-
-
-func _show_extract_confirm(result: Dictionary, rend_name: String) -> void:
-	var count: int = (result["rendition"]["nodes"] as Dictionary).size()
-	var parts: Dictionary = UITheme.build_centered_modal(
-		"EXTRACT TO RENDITION", UITheme.CYAN, Vector2i(560, 300)
-	)
-	var modal: Control = parts["modal"]
-	var vbox: VBoxContainer = parts["vbox"]
-	var lbl: Label = Label.new()
-	lbl.text = (
-		'Move %d selected node%s into a new rendition:\n\n"%s"\n\nThe rendition is saved now. This journey keeps the rest — Save it afterwards to finalize the base.'
-		% [count, "s" if count != 1 else "", rend_name]
-	)
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, false)
-	vbox.add_child(lbl)
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
-	vbox.add_child(row)
-	var cancel_btn: Button = Button.new()
-	cancel_btn.text = "CANCEL"
-	cancel_btn.custom_minimum_size = Vector2(140, 0)
-	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
-	cancel_btn.pressed.connect(func() -> void: modal.queue_free())
-	row.add_child(cancel_btn)
-	var go_btn: Button = Button.new()
-	go_btn.text = "⑂ EXTRACT"
-	go_btn.custom_minimum_size = Vector2(180, 0)
-	UITheme.style_button(go_btn, UITheme.CYAN)
-	go_btn.pressed.connect(
-		func() -> void:
-			modal.queue_free()
-			_do_extract(result, rend_name)
-	)
-	row.add_child(go_btn)
-	add_child(modal)
-
-
-# A plain message + OK modal, built dynamically like the other builder dialogs.
-func _show_builder_message(title: String, body: String) -> void:
-	var parts: Dictionary = UITheme.build_centered_modal(
-		title, UITheme.PURPLE_BRIGHT, Vector2i(560, 260)
-	)
-	var modal: Control = parts["modal"]
-	var vbox: VBoxContainer = parts["vbox"]
-	var lbl: Label = Label.new()
-	lbl.text = body
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, false)
-	vbox.add_child(lbl)
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_child(row)
-	var ok_btn: Button = Button.new()
-	ok_btn.text = "OK"
-	ok_btn.custom_minimum_size = Vector2(140, 0)
-	UITheme.style_button(ok_btn, UITheme.PURPLE_MID)
-	ok_btn.pressed.connect(func() -> void: modal.queue_free())
-	row.add_child(ok_btn)
-	add_child(modal)
-
-
-# Writes the extracted rendition to disk, then removes the extracted nodes from the base IN MEMORY (the
-# author Saves to finalize). Temporarily borrows the rendition-authoring state — the FINAL base as the
-# ghosted parent + the extracted nodes + the anchors injected onto the base — to drive _write_rendition_pack,
-# then restores base editing. On failure the base is left exactly as it was.
-func _do_extract(result: Dictionary, rend_name: String) -> void:
-	var base_graph: Dictionary = result["base"]
-	var delta: Dictionary = result["rendition"]
-	var extracted_count: int = (delta["nodes"] as Dictionary).size()
-	# Notes and frames go with the nodes they annotate (JourneyExtract.split_annotations); the rest stay
-	# with the base. Decided against the FULL canvas, before it's swapped for the transient one below.
-	var moved_ids: Dictionary = {}
-	for id: String in delta["nodes"] as Dictionary:
-		moved_ids[id] = true
-	var notes: Dictionary = _split_annotations(moved_ids)
-
-	# The pristine graph (JourneyExtract deep-copies, so _graph_model is untouched) — for undo + the
-	# state we restore afterwards. Extracting from INSIDE a rendition borrows the same machinery: the
-	# child's parent is this rendition, and this rendition's own state comes back untouched below.
-	var snap_graph: Dictionary = _graph_model
-	var snap_id: String = _journey_id
-	var snap_name: String = _journey_name
-	var snap_folder: String = _original_journey_folder
-	var snap_rendition: Dictionary = {
-		"mode": _rendition_mode,
-		"parent_id": _rendition_parent_id,
-		"parent_folder": _rendition_parent_folder,
-		"parent_ids": _rendition_parent_ids,
-		"setting_ids": _rendition_parent_setting_ids,
-		"character_ids": _rendition_parent_character_ids,
-		"minigame_ids": _rendition_parent_minigame_ids,
-		"counter_names": _rendition_parent_counter_names,
-		"flag_names": _rendition_parent_flag_names,
-		"item_images": _rendition_parent_item_images,
-		"slot_fills": _rendition_slot_fills,
-	}
-
-	# Transient rendition-authoring graph: the final base (ghosted parent) + extracted nodes, with the
-	# anchors injected onto the base nodes so _extract_anchors picks them up.
-	var authoring: Dictionary = {}
-	for id: String in base_graph["nodes"] as Dictionary:
-		authoring[id] = (base_graph["nodes"][id] as Dictionary).duplicate(true)
-	for id: String in delta["nodes"] as Dictionary:
-		authoring[id] = (delta["nodes"][id] as Dictionary).duplicate(true)
-	for a: Dictionary in delta["anchors"] as Array:
-		var aid: String = str(a.get("anchor", ""))
-		if not authoring.has(aid):
-			continue
-		var an: Dictionary = authoring[aid]
-		if not an.has("out"):
-			an["out"] = []
-		var edge: Dictionary = (a.get("edge", {}) as Dictionary).duplicate(true)
-		edge["_anchor"] = true
-		var slot: int = int(a.get("slot", -1))
-		if slot >= 0 and slot < (an["out"] as Array).size():
-			# A base fork's open slot this rendition had filled: the child fills the same slot.
-			var choice: Dictionary = (an["out"] as Array)[slot]
-			choice["to"] = str(edge.get("to", ""))
-			choice["_anchor"] = true
-			choice["_slot"] = slot
-		else:
-			(an["out"] as Array).append(edge)
-
-	_reset_save_state()
-	_graph_model = {
-		"start": str(base_graph.get("start", "")),
-		"nodes": authoring,
-		"comments": notes["moved"]["comments"],
-		"groups": notes["moved"]["groups"],
-	}
-	# Base rounds whose aftercare was extracted keep it as the child's overlay link. Extracting from inside
-	# a rendition, that rendition's own links are part of the child's PARENT now — unmark them first so
-	# only the extracted ones save into the child.
-	for id: String in authoring:
-		(authoring[id] as Dictionary).erase(JourneyGraph.AFTERCARE_PARENT_MARK)
-	_apply_overlay_aftercare_links(delta.get("aftercare_links", []))
-	_rendition_mode = true
-	_rendition_parent_id = snap_id
-	_rendition_parent_folder = snap_folder
-	_rendition_parent_ids = {}
-	for id: String in base_graph["nodes"] as Dictionary:
-		_rendition_parent_ids[id] = true
-	# The extracted scenes keep using the base's places and people through the compose union, so none
-	# move: lock them all and the pack writes no Settings / Characters of its own.
-	_rendition_parent_setting_ids = _ids_of(_journey_settings)
-	_rendition_parent_character_ids = _ids_of(_journey_characters)
-	_rendition_parent_minigame_ids = _ids_of(_journey_minigames)
-	_rendition_parent_counter_names = _ids_of(_journey_counters, "name")
-	_rendition_parent_flag_names = _ids_of(_journey_flags, "name")
-	_rendition_parent_item_images = _item_images_of(_journey_items)
-	_rendition_slot_fills = []
-	_journey_id = ""
-	_journey_name = rend_name
-	_original_journey_folder = ""
-
-	var ok: bool = not (await _write_rendition_pack()).is_empty()
-	var child_id: String = _journey_id  # the child's minted id, before this editor's own comes back
-
-	# Restore the editor's own state regardless of outcome — base editing, or this rendition's.
-	_rendition_mode = bool(snap_rendition["mode"])
-	_rendition_parent_ids = snap_rendition["parent_ids"]
-	_rendition_parent_setting_ids = snap_rendition["setting_ids"]
-	_rendition_parent_character_ids = snap_rendition["character_ids"]
-	_rendition_parent_minigame_ids = snap_rendition.get("minigame_ids", {})
-	_rendition_parent_counter_names = snap_rendition.get("counter_names", {})
-	_rendition_parent_flag_names = snap_rendition.get("flag_names", {})
-	_rendition_parent_item_images = snap_rendition.get("item_images", {})
-	_rendition_parent_id = str(snap_rendition["parent_id"])
-	_rendition_parent_folder = str(snap_rendition["parent_folder"])
-	_rendition_slot_fills = snap_rendition["slot_fills"]
-	_journey_id = snap_id
-	_journey_name = snap_name
-	_original_journey_folder = snap_folder
-	if not ok:
-		_graph_model = snap_graph  # write failed / cancelled — base untouched
-		_refresh_graph()
-		return
-	# Apply the base-node removal as an undoable step. Stamp the undo entry with the written rendition's
-	# folder so undoing the extraction also deletes it (the nodes come back to the base, so the rendition
-	# would otherwise be a duplicate) — see _undo.
-	_graph_model = snap_graph
-	_push_undo()
-	if not _undo_stack.is_empty():
-		(_undo_stack[-1] as Dictionary)["_extract_folder"] = rend_name
-	# Reduced base — with the notes and frames that stayed (the others left with the rendition).
-	_graph_model = {
-		"start": str(base_graph.get("start", "")),
-		"nodes": base_graph["nodes"],
-		"comments": notes["kept"]["comments"],
-		"groups": notes["kept"]["groups"],
-	}
-	_graph.clear_graph_selection()
-	_refresh_graph()
-	_build_version_switcher()  # the child is on disk now, so it belongs in the dropdown
-	_offer_open_child(child_id, rend_name)
-	_show_status(
-		(
-			'Extracted %d node%s into rendition "%s". Save this %s to finalize.'
-			% [
-				extracted_count,
-				"s" if extracted_count != 1 else "",
-				rend_name,
-				"rendition" if _rendition_mode else "journey",
-			]
-		),
-		false
-	)
-
-
-# ── Merge an overlay node back into the base (extract recovery) ───────────────
-
-
-# Right-click "Merge into Base" on an overlay node while authoring a rendition: move that node AND its whole
-# overlay branch (every rendition node reachable from it) out of the rendition and into the base in one go.
-# The node must be a BOUNDARY node — one attached directly to the base — so its branch re-attaches to the
-# base through a real anchor edge. Every node keeps its edges intact, so fork default/timeout indices survive
-# the move untouched. Confirms, then hands off to _do_merge_to_base.
-func _begin_merge_to_base(node_id: String) -> void:
-	if not _rendition_mode or _rendition_parent_ids.has(node_id):
-		return
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(node_id):
-		return
-	if _original_journey_folder.strip_edges() == "":
-		_show_builder_message(
-			"SAVE FIRST",
-			"Save this rendition before merging a branch back — the merge rewrites the rendition on disk."
-		)
-		return
-	# The node must be anchored directly to a base node, so its branch has a clean base attachment point.
-	if not _has_base_anchor(node_id):
-		_show_builder_message(
-			"CAN'T MERGE",
-			"This node isn't attached directly to the base. Merge from the node that hangs off the base — it brings this whole branch with it."
-		)
-		return
-	var branch: Dictionary = _collect_overlay_subtree(node_id)
-	var count: int = branch.size()
-	var target: String = (
-		"the parent rendition" if not _rendition_parent_summary.is_empty() else "the base"
-	)
-	var body: String = (
-		"Move this node back into %s?" % target
-		if count <= 1
-		else "Move this node and its whole branch (%d nodes) back into %s?" % [count, target]
-	)
-	_show_builder_confirm(
-		"MERGE INTO PARENT",
-		(
-			body
-			+ (
-				"\n\n%s opens with the branch re-added for you to Save. This rendition keeps the branch until that save lands, so discarding loses nothing."
-				% target.capitalize()
-			)
-		),
-		"⤺ MERGE",
-		func() -> void: _do_merge_to_base(node_id)
-	)
-
-
-# True if a base node anchors `node_id` directly (a base node with an `_anchor` edge pointing at it, or a
-# base round whose overlay aftercare link starts there).
-func _has_base_anchor(node_id: String) -> bool:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for link: Dictionary in _extract_aftercare_links():
-		if str(link["to"]) == node_id:
-			return true
-	for bid: String in _rendition_parent_ids:
-		if not nodes.has(bid):
-			continue
-		for e: Variant in (nodes[bid] as Dictionary).get("out", []):
-			if (
-				e is Dictionary
-				and bool((e as Dictionary).get("_anchor", false))
-				and str((e as Dictionary).get("to", "")) == node_id
-			):
-				return true
-	return false
-
-
-# Every overlay node reachable from `root` (root included), stopping at base nodes. Cycle-safe. These are the
-# rendition nodes that move to the base together as one branch.
-func _collect_overlay_subtree(root: String) -> Dictionary:
-	var seen: Dictionary = {}
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	var stack: Array = [root]
-	while not stack.is_empty():
-		var cur: String = str(stack.pop_back())
-		if seen.has(cur) or not nodes.has(cur) or _rendition_parent_ids.has(cur):
-			continue
-		seen[cur] = true
-		for e: Variant in (nodes[cur] as Dictionary).get("out", []):
-			if e is Dictionary:
-				var to: String = str((e as Dictionary).get("to", ""))
-				if to != "" and not seen.has(to) and not _rendition_parent_ids.has(to):
-					stack.append(to)
-	return seen
-
-
-func _do_merge_to_base(node_id: String) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	if not nodes.has(node_id):
-		return
-	# 1) The whole overlay branch moves to the base. Each node keeps ALL its edges as-is — edges to base
-	#    nodes and edges to other branch nodes are all valid base edges now, so nothing is stripped and fork
-	#    default/timeout indices stay correct.
-	var branch: Dictionary = _collect_overlay_subtree(node_id)
-	var node_injections: Array = []
-	for sid: String in branch:
-		node_injections.append({"id": sid, "node": (nodes[sid] as Dictionary).duplicate(true)})
-
-	# 2) Every base→branch anchor becomes a real base edge that reattaches the branch. A slot anchor fills the
-	#    base fork's open slot in place; everything else appends.
-	var edge_injections: Array = []
-	for bid: String in _rendition_parent_ids:
-		if not nodes.has(bid):
-			continue
-		for e: Variant in (nodes[bid] as Dictionary).get("out", []):
-			if (
-				e is Dictionary
-				and bool((e as Dictionary).get("_anchor", false))
-				and branch.has(str((e as Dictionary).get("to", "")))
-			):
-				var be: Dictionary = (e as Dictionary).duplicate(true)
-				var slot: int = int(be.get("_slot", -1))
-				be.erase("_anchor")
-				be.erase("_slot")
-				edge_injections.append({"anchor": bid, "edge": be, "slot": slot})
-	# Overlay aftercare links onto the branch become the parent's own links the same way.
-	var aftercare_injections: Array = []
-	for link: Dictionary in _extract_aftercare_links():
-		if branch.has(str(link["to"])):
-			aftercare_injections.append(link)
-
-	# 3) What the branch brings along. Settings and characters the rendition added and the branch uses
-	#    move to the base — it would otherwise reference places and people it doesn't have. One that
-	#    another rendition node still uses stays in the rendition as well; the compose union tolerates
-	#    the duplicate (base first). Notes and frames split by the extraction rule.
-	var branch_nodes: Dictionary = {}
-	var rest_nodes: Dictionary = {}
-	for nid: String in nodes:
-		if branch.has(nid):
-			branch_nodes[nid] = nodes[nid]
-		elif not _rendition_parent_ids.has(nid):
-			rest_nodes[nid] = nodes[nid]
-	var settings_move: Dictionary = _entries_moving_with(
-		_rendition_owned_settings(), branch_nodes, rest_nodes, JourneyData.setting_reference_count
-	)
-	var cast_move: Dictionary = _entries_moving_with(
-		_rendition_owned_characters(),
-		branch_nodes,
-		rest_nodes,
-		JourneyData.character_reference_count
-	)
-	var notes: Dictionary = _split_annotations(branch)
-	var remainder: Dictionary = {
-		"drop_setting_ids": settings_move["drop_ids"],
-		"drop_character_ids": cast_move["drop_ids"],
-		"comments": _serialize_comments(notes["kept"]["comments"]),
-		"groups": _serialize_groups(notes["kept"]["groups"]),
-	}
-
-	# 4) The rendition is deliberately NOT rewritten here. It used to be: the branch was cut from the
-	#    rendition's journey.json at this point and then lived only in the parent editor's memory until
-	#    the author saved — so Back → Discard in that window threw away the only copy. The rewrite now
-	#    rides along with the injection and is committed by the parent's save AFTER the parent is
-	#    durably on disk (_commit_pending_rendition_rewrite). Until then the rendition is untouched,
-	#    and discarding the parent genuinely means the merge never happened.
-
-	# 5) Reload the builder editing the IMMEDIATE PARENT — the base, or the rendition this one overlays —
-	#    injecting the branch + its now-real edges (fresh scene, so all rendition chrome resets cleanly).
-	#    The parent is the one ancestor every anchor is guaranteed to reach; merging again from there
-	#    climbs further in safe steps.
-	if _rendition_parent_summary.is_empty():
-		edit_journey = _rendition_parent_journey
-	else:
-		var chain: Array = _rendition_ancestor_folders.duplicate()
-		chain.pop_back()  # the parent's OWN ancestors — it is the last entry of ours
-		var grand: Dictionary = {}
-		for r: Dictionary in _rendition_parent_journey.get("renditions", []):
-			if str(r.get("journey_id", "")) == str(_rendition_parent_summary.get("parent_id", "")):
-				grand = r
-		rendition_parent = _rendition_parent_journey
-		rendition_over = JourneyScanner.rendition_over_handoff(
-			_rendition_parent_journey, chain, grand
-		)
-		edit_rendition = _rendition_parent_summary
-	merge_inject = {
-		"nodes": node_injections,
-		"edges": edge_injections,
-		"aftercare_links": aftercare_injections,
-		"settings": settings_move["entries"],
-		"characters": cast_move["entries"],
-		# A moving mini-game node takes its definition with it, or the base would hold a node pointing
-		# at a game it doesn't have.
-		"minigames": _minigames_used_by(branch_nodes, _rendition_owned_minigames()),
-		"comments": notes["moved"]["comments"],
-		"groups": notes["moved"]["groups"],
-		# What the parent's save cuts from this rendition once it has landed (see above).
-		"rendition_folder": _original_journey_folder,
-		"rendition_branch": branch,
-		"rendition_remainder": remainder,
-	}
-	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
-
-
-# Injects a merged-back branch into the freshly-loaded base graph (consumed by _ready when merge_inject is
-# set): adds every branch node, then reattaches it by writing each base edge onto its source node — a slot
-# edge fills the base fork's open slot in place, others append. The nodes' media paths still point at the
-# rendition folder, so the base Save pools them across.
-func _apply_merge_inject(inj: Dictionary) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for entry: Variant in inj.get("nodes", []):
-		if not (entry is Dictionary):
-			continue
-		var nid: String = str((entry as Dictionary).get("id", ""))
-		if nid == "" or nodes.has(nid):
-			continue
-		nodes[nid] = ((entry as Dictionary).get("node", {}) as Dictionary).duplicate(true)
-	for attach: Variant in inj.get("edges", []):
-		if not (attach is Dictionary):
-			continue
-		var src: String = str((attach as Dictionary).get("anchor", ""))
-		if not nodes.has(src):
-			continue
-		var b: Dictionary = nodes[src]
-		if not b.has("out"):
-			b["out"] = []
-		var out_arr: Array = b["out"]
-		var edge: Dictionary = ((attach as Dictionary).get("edge", {}) as Dictionary).duplicate(
-			true
-		)
-		var slot: int = int((attach as Dictionary).get("slot", -1))
-		if _rendition_mode and _rendition_parent_ids.has(src):
-			# Landing in a parent RENDITION whose ghosted node this attaches to: it stays an anchor of
-			# that rendition, marked the way _load_rendition_delta marks them so its save extracts it.
-			if slot >= 0 and slot < out_arr.size():
-				var choice: Dictionary = out_arr[slot]  # the base's own blank slot — keep its label/art
-				choice["to"] = str(edge.get("to", ""))
-				choice["_anchor"] = true
-				choice["_slot"] = slot
-			else:
-				edge["_anchor"] = true
-				out_arr.append(edge)
-		elif slot >= 0 and slot < out_arr.size():
-			out_arr[slot] = edge  # fill the base fork's open slot in place
-		else:
-			out_arr.append(edge)
-	# Aftercare links onto the branch: plain links in a base, still overlay links (marked) when the
-	# round they sit on is a ghosted node of a parent rendition.
-	for link: Variant in inj.get("aftercare_links", []):
-		if not (link is Dictionary):
-			continue
-		var round_id: String = str((link as Dictionary).get("node", ""))
-		if _rendition_mode and _rendition_parent_ids.has(round_id):
-			_apply_overlay_aftercare_links([link])
-		elif nodes.has(round_id):
-			JourneyGraph.set_aftercare_link(
-				nodes[round_id],
-				str((link as Dictionary).get("to", "")),
-				str((link as Dictionary).get("text", ""))
-			)
-	# The branch's own places, people, notes and frames come with it (see _do_merge_to_base). A setting
-	# or character the base already has by id is the base's — the rendition's copy is dropped.
-	_journey_settings = JourneyData.merge_by_id(_journey_settings, inj.get("settings", []))
-	_journey_characters = JourneyData.merge_by_id(_journey_characters, inj.get("characters", []))
-	_journey_items = JourneyData.merge_by_id(_journey_items, inj.get("items", []))
-	_journey_minigames = JourneyData.merge_by_id(_journey_minigames, inj.get("minigames", []))
-	JourneyRendition.apply_item_images(_journey_items, inj.get("item_images", []))
-	if not _graph_model.has("comments"):
-		_graph_model["comments"] = []
-	(_graph_model["comments"] as Array).append_array(inj.get("comments", []))
-	if not _graph_model.has("groups"):
-		_graph_model["groups"] = []
-	(_graph_model["groups"] as Array).append_array(inj.get("groups", []))
-	# The child rendition still holds this branch on disk. Remember what to cut from it once this
-	# editor's save lands.
-	_pending_rendition_rewrite = {
-		"folder": str(inj.get("rendition_folder", "")),
-		"branch": inj.get("rendition_branch", {}),
-		"remainder": inj.get("rendition_remainder", {}),
-	}
-	_show_status(
-		(
-			"Merged from rendition — Save this %s to finalize. The rendition keeps the branch until then, so discarding loses nothing."
-			% ("rendition" if _rendition_mode else "journey")
-		),
-		false
-	)
-
-
-# Rewrites the rendition's journey.json (at its own folder) without the merged branch — a structural edit
-# only, so no media is re-pooled (the nodes' files linger for the base Save). Removes every branch node and
-# every anchor that attached one; nothing needs re-anchoring because the whole branch moves together. Never
-# deletes the folder even if it empties, so those files survive; an empty rendition can be removed from the
-# catalogue. Returns false on read/parse/write failure (caller leaves everything unchanged).
-# `remainder` (from _do_merge_to_base) is what the rendition keeps of its own settings, cast, notes
-# and frames once the branch has left.
-#
-# `folder` is passed in rather than read from _original_journey_folder because this runs from the
-# PARENT's save, after the builder stopped editing the child.
-func _rewrite_rendition_without_subtree(
-	branch: Dictionary, remainder: Dictionary, folder: String
-) -> bool:
-	if folder == "":
-		return false
-	var json_path: String = folder + "/journey.json"
-	if not FileAccess.file_exists(json_path):
-		return false
-	var rf: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if rf == null:
-		return false
-	var parser: JSON = JSON.new()
-	var ok: int = parser.parse(rf.get_as_text())
-	rf.close()
-	if ok != OK or not (parser.data is Dictionary):
-		return false
-	var data: Dictionary = parser.data
-	var new_nodes: Array = []
-	for n: Variant in data.get("Nodes", []):
-		if n is Dictionary and branch.has(str((n as Dictionary).get("id", ""))):
-			continue
-		new_nodes.append(n)
-	data["Nodes"] = new_nodes
-	# Drop every anchor that attached a branch node (each becomes a real base edge on the injection side).
-	var new_anchors: Array = []
-	for a: Variant in data.get("Anchors", []):
-		var drop: bool = false
-		if a is Dictionary:
-			var edge: Dictionary = (a as Dictionary).get("Edge", {})
-			drop = branch.has(str(edge.get("to", "")))
-		if not drop:
-			new_anchors.append(a)
-	data["Anchors"] = new_anchors
-	# Likewise every aftercare link onto a branch node — the parent now holds it as a plain link.
-	var new_links: Array = []
-	for l: Variant in data.get("AftercareLinks", []):
-		if not (l is Dictionary and branch.has(str((l as Dictionary).get("To", "")))):
-			new_links.append(l)
-	data["AftercareLinks"] = new_links
-	# The branch's own places / people left with it unless another rendition node still uses them; its
-	# notes and frames are replaced by the ones that stayed (decided on the full canvas at merge time).
-	if not remainder.is_empty():
-		data["Settings"] = JourneyData.without_ids(
-			data.get("Settings", []), remainder.get("drop_setting_ids", []), "Id"
-		)
-		data["Characters"] = JourneyData.without_ids(
-			data.get("Characters", []), remainder.get("drop_character_ids", []), "Id"
-		)
-		data["Comments"] = remainder.get("comments", [])
-		data["Groups"] = remainder.get("groups", [])
-	var wf: FileAccess = FileAccess.open(json_path, FileAccess.WRITE)
-	if wf == null:
-		return false
-	wf.store_string(JSON.stringify(data, "\t"))
-	wf.close()
-	return true
-
-
-# Second half of a merge-back, run only once the parent is durably on disk: cuts the merged branch
-# out of the child rendition's journey.json. Ordered AFTER the staging swap on purpose — if this step
-# fails, the branch exists in both parent and child, which an author can tidy by hand. The other
-# order could lose it, which is the bug this replaces.
-func _commit_pending_rendition_rewrite() -> void:
-	if _pending_rendition_rewrite.is_empty():
-		return
-	var folder: String = str(_pending_rendition_rewrite.get("folder", ""))
-	var branch: Dictionary = _pending_rendition_rewrite.get("branch", {})
-	var remainder: Dictionary = _pending_rendition_rewrite.get("remainder", {})
-	_pending_rendition_rewrite = {}
-	if _rewrite_rendition_without_subtree(branch, remainder, folder):
-		return
-	# Not fatal — the parent is saved and holds the branch — but the author has to know the child
-	# still has it too, or the next play of the child shows the branch twice.
-	push_warning(
-		(
-			"JourneyBuilder: merged branch saved, but it could not be removed from the rendition at %s"
-			% folder
-		)
-	)
-	(
-		_pending_save_warnings
-		. append(
-			{
-				"item": "Rendition",
-				"detail":
-				"the merged branch is saved here but couldn't be removed from the rendition, so it now exists in both — delete it from the rendition by hand",
-			}
-		)
-	)
 
 
 # A plain confirm modal (OK / Cancel), built dynamically like the other builder dialogs.
@@ -5831,11 +5909,17 @@ func _show_builder_confirm(title: String, body: String, ok_text: String, on_ok: 
 
 # The confirm dialog's text-entry sibling: same shape, with a field whose contents go to `on_ok`. An
 # empty entry is treated as a cancel, so nothing downstream has to defend against a blank name.
+# `initial_text` starts the field filled, for a name the author will usually keep.
 #
 # A Control modal rather than a Window — the canvas stands its panning down for a focused LineEdit in
 # this viewport (GraphView._text_focused), which a separate window would not report.
 func _show_builder_prompt(
-	title: String, body: String, placeholder: String, ok_text: String, on_ok: Callable
+	title: String,
+	body: String,
+	placeholder: String,
+	ok_text: String,
+	on_ok: Callable,
+	initial_text: String = ""
 ) -> void:
 	var parts: Dictionary = UITheme.build_centered_modal(title, UITheme.CYAN, Vector2i(560, 300))
 	var modal: Control = parts["modal"]
@@ -5850,6 +5934,7 @@ func _show_builder_prompt(
 
 	var edit: LineEdit = LineEdit.new()
 	edit.placeholder_text = placeholder
+	edit.text = initial_text
 	UITheme.style_line_edit(edit)
 	vbox.add_child(edit)
 
@@ -5883,110 +5968,207 @@ func _show_builder_prompt(
 	edit.grab_focus.call_deferred()
 
 
-# A manual rendition Save: write the overlay to disk, then finalize (return to the catalogue) like any
-# other save. Extraction instead calls _write_rendition_pack directly and STAYS in the builder.
-func _save_rendition() -> bool:
-	var paths: Dictionary = await _write_rendition_pack()
-	if paths.is_empty():
-		return false
-	_commit_pending_rendition_rewrite()  # a child's branch merged into this rendition
-	# The same fork the base save takes. This used to finalize unconditionally, so "test from here"
-	# on a rendition saved it and returned to the catalogue — there was no way to test one at all.
-	if not _pending_test_location.is_empty():
-		_launch_rendition_test_play(paths)
-	else:
-		_finalize_save_success()
-	return true
-
-
-# Writes the rendition overlay to disk: pools ONLY the new nodes' media into a fresh rendition folder,
-# extracts the anchor edges from the ghosted base nodes, pools their card images, and writes a
-# Type:"rendition" journey.json (the delta). The base is never touched — its nodes are skipped in pooling
-# and it's never re-written. Mirrors _do_save's staging → write → swap, but assembles a rendition. Does
-# NOT navigate away, so both the manual Save and the extract flow can reuse it.
-func _write_rendition_pack() -> Dictionary:
-	if not _validate_rendition_presave():
-		return {}
-	# The two pre-staging gates the base save runs, which this path never did. Without the transcode
-	# plan no single-segment cut is ever scheduled, so a trimmed round's video was copied at full
-	# length while its funscript was cut — the "renditions don't clip video" reports. Codec-
-	# independent: multi-segment cuts always bake and so looked fine, single trims never did.
-	if not _check_animated_images():
-		return {}
-	if not _build_transcode_plan():
-		return {}
-	var paths: Dictionary = _setup_save_folders()  # folder named after the rendition (_journey_name)
-	var modal: Control = _create_save_progress_modal_if_needed()
-	var pooled: Dictionary = await _pool_graph_nodes(paths, modal, _rendition_parent_ids)  # skip the base
-	if not bool(pooled["ok"]):
-		if modal:
-			modal.queue_free()
-		JourneyData.delete_dir_recursive(paths["abs_dir"])
-		return {}
-	# Overlay anchors: extract them off the ghosted base nodes, then pool any fork-choice card image they
-	# carry — the base fork is skipped by the pool above, so its overlay edges' images are pooled here.
-	var anchors: Array = await _pool_anchor_images(_extract_anchors(), paths, modal)
-	# Only the rendition's OWN places and people are written — the base's it was shown with stay the
-	# base's (additive only). Their media pools into this folder exactly as a base save pools them.
-	var settings: Array = await _pool_settings_for_save(_rendition_owned_settings(), paths, modal)
-	var characters: Array = await _pool_characters_for_save(
-		_rendition_owned_characters(), paths, modal
+# The mini-game library as saved: each game's pictures stored in this save's folder and its paths made
+# journey-relative. A picture is stored still (an animated one keeps its first frame), and one used by several
+# games, or already stored as the journey's cover, is kept once.
+func _store_minigame_images_for_save(library: Array, paths: Dictionary, modal: Control) -> Array:
+	var stored: Dictionary = {}  # the creator's file → its journey-relative path
+	for raw: Variant in library:
+		if not (raw is Dictionary):
+			continue
+		var definition: Dictionary = raw
+		var pictures: Array[String] = MiniGameLibrary.image_paths(definition)
+		for number: int in pictures.size():
+			var source: String = pictures[number]
+			if stored.has(source):
+				continue
+			stored[source] = await _store_journey_image(
+				source,
+				paths["abs_dir"],
+				paths["abs_media_dir"],
+				"game_%s_%d" % [str(definition.get("id", "")), number],
+				paths["copied_images"],
+				GAME_IMAGE_CAP,
+				modal,
+				true
+			)
+	return MiniGameLibrary.library_with_image_paths(
+		library, func(path: String) -> String: return str(stored.get(path, ""))
 	)
-	var items: Array = _pool_items_for_save(_rendition_owned_items(), paths["abs_dir"])
-	var item_images: Array = _rendition_item_image_fills(paths["abs_dir"])
-	if modal:
-		modal.queue_free()
-	if _save_aborted:
-		JourneyData.delete_dir_recursive(paths["abs_dir"])
-		return {}
-
-	var rendition: Dictionary = {
-		"journey_id": _journey_id,  # "" → coerce_rendition mints the overlay's own id
-		"name": paths["journey_name"],
-		"author": _journey_author.strip_edges(),
-		"description": _journey_desc.strip_edges(),
-		"parent_id": _rendition_parent_id,
-		"parent_min_version": "",
-		"nodes": pooled["nodes"],
-		"anchors": anchors,
-		"slot_fills": _pool_slot_fills(paths["abs_dir"]),  # channel scripts pooled after the nodes above
-		"aftercare_links": _extract_aftercare_links(),
-		"settings": settings,
-		"characters": characters,
-		"counters": _rendition_owned_counters(),
-		"flags": _rendition_owned_flags(),
-		"items": items,
-		"minigames": _rendition_owned_minigames(),
-		"item_images": item_images,
-	}
-	var data: Dictionary = JourneyRendition.coerce_rendition(rendition)
-	# The rendition's OWN backdrop layers (pooled into its media/) — the base's stay in the base and are
-	# NOT re-saved here; compose stacks them at play time.
-	data["MapBackdrops"] = _save_map_backdrops(paths["abs_media_dir"], paths["copied_images"])
-	# Its own notes and frames, editor-only like the base's; the base's are never on this canvas.
-	data["Comments"] = _serialize_comments(_graph_model.get("comments", []))
-	data["Groups"] = _serialize_groups(_graph_model.get("groups", []))
-	_journey_id = str(data.get("JourneyId", ""))  # remember the minted id for a re-save
-	if not _write_journey_json(paths, data):
-		JourneyData.delete_dir_recursive(paths["abs_dir"])
-		return {}
-	_swap_staging_into_place(paths)
-	return paths
 
 
-# {id: true} over a list of id-bearing dicts (settings, characters) — or {name: true} for counters,
-# which are keyed by name.
-func _ids_of(list: Array, key: String = "id") -> Dictionary:
-	var ids: Dictionary = {}
-	for e: Variant in list:
-		if e is Dictionary and str((e as Dictionary).get(key, "")) != "":
-			ids[str((e as Dictionary).get(key, ""))] = true
-	return ids
+# The journey's style as saved: its typeface, its panel picture and its own sounds stored in this save's folder,
+# and their paths made journey-relative. The picture is stored still and no larger than STYLE_PICTURE_CAP.
+func _store_style_files_for_save(
+	style: Dictionary, paths: Dictionary, modal: Control
+) -> Dictionary:
+	var normal: Dictionary = JourneyStyle.normalize(style)
+	var picture: String = str(
+		(normal.get(JourneyStyle.PICTURE_KEY, {}) as Dictionary).get("path", "")
+	)
+	var stored: Dictionary = {}  # the creator's file → its journey-relative path
+	for source: String in JourneyStyle.file_paths(normal):
+		if source == picture:
+			stored[source] = await _store_journey_image(
+				source,
+				paths["abs_dir"],
+				paths["abs_media_dir"],
+				"style_picture",
+				paths["copied_images"],
+				STYLE_PICTURE_CAP,
+				modal,
+				true
+			)
+		else:
+			stored[source] = _pool_small_file(source, paths["abs_dir"])
+	return JourneyStyle.with_file_paths(
+		normal, func(path: String) -> String: return str(stored.get(path, ""))
+	)
+
+
+# A style's file that has moved or gone since it was picked, or is of a kind the app can't use. Blocks the save,
+# as a game's missing picture does: storing nothing would quietly drop what the creator chose.
+func _collect_style_file_issues(issues: Array, style: Dictionary) -> void:
+	var normal: Dictionary = JourneyStyle.normalize(style)
+	var problems: Array[Dictionary] = style_file_problems(normal, _save_source_exists)
+	problems.append_array(_own_sounds_that_run_too_long(normal))
+	for problem: Dictionary in problems:
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_MISSING_SOURCE,
+					"item": "Journey style",
+					"detail": problem["detail"],
+					"hint":
+					"Pick the file again in JOURNEY INFO → JOURNEY STYLE → EDIT STYLE, or remove it.",
+				}
+			)
+		)
+
+
+# The style's own sounds that run longer than a sound may, as [{detail}]. They would be left out in play, so the
+# creator is told before the save rather than finding the app's sound where theirs should be.
+func _own_sounds_that_run_too_long(style: Dictionary) -> Array[Dictionary]:
+	var too_long: Array[Dictionary] = []
+	var own_sounds: Dictionary = style.get(JourneyStyle.OWN_SOUNDS_KEY, {})
+	for slot: String in own_sounds:
+		var recording: AudioStream = StyleFiles.sound(str(own_sounds[slot]))
+		if recording != null and recording.get_length() > JourneyStyle.LONGEST_OWN_SOUND_SECS:
+			(
+				too_long
+				. append(
+					{
+						"detail":
+						(
+							"The %s sound runs %.1f seconds; a sound may run %d at most."
+							% [
+								JourneyStyle.SOUND_SLOT_NAMES[slot],
+								recording.get_length(),
+								int(JourneyStyle.LONGEST_OWN_SOUND_SECS),
+							]
+						)
+					}
+				)
+			)
+	return too_long
+
+
+# What is wrong with the files `style` names, as [{detail}]: one that `exists` says is gone, a typeface that
+# isn't a TTF or OTF, or a sound that isn't a WAV, OGG or MP3.
+static func style_file_problems(style: Dictionary, exists: Callable) -> Array[Dictionary]:
+	var problems: Array[Dictionary] = []
+	var font: String = str(style.get(JourneyStyle.FONT_KEY, ""))
+	if font != "" and not font.get_extension().to_lower() in JourneyStyle.FONT_EXTENSIONS:
+		problems.append({"detail": "The typeface must be a TTF or OTF file: %s" % font})
+	var own_sounds: Dictionary = style.get(JourneyStyle.OWN_SOUNDS_KEY, {})
+	for slot: String in own_sounds:
+		var sound: String = str(own_sounds[slot])
+		if not sound.get_extension().to_lower() in JourneyStyle.SOUND_EXTENSIONS:
+			problems.append(
+				{
+					"detail":
+					(
+						"The %s sound must be a WAV, OGG or MP3 file: %s"
+						% [JourneyStyle.SOUND_SLOT_NAMES[slot], sound]
+					)
+				}
+			)
+	for path: String in JourneyStyle.file_paths(style):
+		if not bool(exists.call(path)):
+			problems.append({"detail": "A file no longer exists at: %s" % path})
+	return problems
+
+
+# A game's picture whose file has moved or gone since it was picked. Blocks the save, as a missing item image
+# does: storing nothing would quietly put a built-in shape where the creator meant a picture.
+func _collect_minigame_image_issues(issues: Array, library: Array) -> void:
+	for raw: Variant in library:
+		if not (raw is Dictionary):
+			continue
+		var definition: Dictionary = raw
+		var game_name: String = str(definition.get("name", "")).strip_edges()
+		for picture: String in MiniGameLibrary.image_paths(definition):
+			if _save_source_exists(picture):
+				continue
+			(
+				issues
+				. append(
+					{
+						"cause": CAUSE_MISSING_SOURCE,
+						"item": 'Mini-game "%s"' % (game_name if game_name != "" else "(unnamed)"),
+						"detail": "A picture no longer exists at: %s" % picture,
+						"hint": "Pick the picture again in the game's editor, or remove it.",
+					}
+				)
+			)
+
+
+# The still pictures already in this journey that a game could use, as [{label, path}]: the cover, each cast
+# portrait and each setting's backdrop. Animated ones are left out, because a game shows only stills.
+func journey_images_for_games() -> Array:
+	var images: Array = []
+	if _cover_path != "":
+		images.append({"label": "The cover", "path": _cover_path})
+	for raw: Variant in _journey_characters:
+		if not (raw is Dictionary):
+			continue
+		var character_name: String = str((raw as Dictionary).get("name", "")).strip_edges()
+		for portrait: Variant in (raw as Dictionary).get("portraits", []):
+			if portrait is Dictionary:
+				var portrait_name: String = (
+					str((portrait as Dictionary).get("name", "")).strip_edges()
+				)
+				(
+					images
+					. append(
+						{
+							"label": ("%s — %s" % [character_name, portrait_name]).strip_edges(),
+							"path": str((portrait as Dictionary).get("path", "")),
+						}
+					)
+				)
+	for raw: Variant in _journey_settings:
+		if not (raw is Dictionary):
+			continue
+		var setting_name: String = str((raw as Dictionary).get("name", "")).strip_edges()
+		var backdrops: Array = (raw as Dictionary).get("backgrounds", [])
+		for number: int in backdrops.size():
+			if backdrops[number] is Dictionary:
+				var label: String = setting_name if setting_name != "" else "A setting"
+				if backdrops.size() > 1:
+					label += " (%d)" % (number + 1)
+				images.append(
+					{"label": label, "path": str((backdrops[number] as Dictionary).get("path", ""))}
+				)
+	return images.filter(
+		func(image: Dictionary) -> bool:
+			return str(image["path"]).get_extension().to_lower() in GAME_IMAGE_EXTENSIONS
+	)
 
 
 # Custom items as saved: each icon (and an override's scripts) pooled into `abs_dir`, so the Items
-# block carries relative pooled paths rather than the author's source paths. Shared by the base save
-# and a rendition's (which passes only its own items).
+# block carries relative pooled paths rather than the author's source paths.
 func _pool_items_for_save(items: Array, abs_dir: String) -> Array:
 	var out: Array = []
 	for it: Variant in items:
@@ -5996,450 +6178,14 @@ func _pool_items_for_save(items: Array, abs_dir: String) -> Array:
 		var img_src: String = str(saved_item.get("image", ""))
 		if img_src != "":
 			saved_item["image"] = _pool_small_file(img_src, abs_dir)
+		# The sound an item makes when used travels with the journey like its icon. Left as the author's
+		# own path, it played on the author's computer and nowhere else.
+		var sound_src: String = str(saved_item.get("sound", ""))
+		if sound_src != "":
+			saved_item["sound"] = _pool_small_file(sound_src, abs_dir)
 		if str(saved_item.get("category", "")) == "override":
 			saved_item["scripts"] = _pool_override_scripts(saved_item.get("scripts", {}), abs_dir)
 		out.append(saved_item)
-	return out
-
-
-# {id: image} over a list of items — what the base gave each one, captured as a rendition opens.
-func _item_images_of(items: Array) -> Dictionary:
-	var images: Dictionary = {}
-	for it: Variant in items:
-		if it is Dictionary and str((it as Dictionary).get("id", "")) != "":
-			images[str((it as Dictionary)["id"])] = str((it as Dictionary).get("image", ""))
-	return images
-
-
-# The items a rendition added itself — everything outside the locked base set.
-func _rendition_owned_items() -> Array:
-	var out: Array = []
-	for it: Variant in _journey_items:
-		if (
-			it is Dictionary
-			and not _rendition_parent_item_images.has(str((it as Dictionary).get("id", "")))
-		):
-			out.append(it)
-	return out
-
-
-# The images this rendition gave base items that had none ([{item, path}], pooled into `abs_dir`).
-func _rendition_item_image_fills(abs_dir: String) -> Array:
-	var fills: Array = []
-	for it: Variant in _journey_items:
-		if not (it is Dictionary):
-			continue
-		var item_id: String = str((it as Dictionary).get("id", ""))
-		var image: String = str((it as Dictionary).get("image", ""))
-		if not _rendition_parent_item_images.has(item_id) or image == "":
-			continue
-		if str(_rendition_parent_item_images[item_id]) != "":
-			continue  # the base chose this item's art; a rendition can't replace it
-		fills.append({"item": item_id, "path": _pool_small_file(image, abs_dir)})
-	return fills
-
-
-# Whether `item_id` is the base's while authoring a rendition (locked but for a missing image).
-func is_rendition_base_item(item_id: String) -> bool:
-	return _rendition_mode and _rendition_parent_item_images.has(item_id)
-
-
-# Whether the base gave this item no image, so the rendition may.
-func rendition_base_item_lacks_image(item_id: String) -> bool:
-	return str(_rendition_parent_item_images.get(item_id, "x")) == ""
-
-
-# The settings a rendition added itself — everything outside the locked base set. While editing a
-# base the lock set is empty, so this is simply every setting.
-func _rendition_owned_settings() -> Array:
-	var out: Array = []
-	for s: Variant in _journey_settings:
-		if (
-			s is Dictionary
-			and not _rendition_parent_setting_ids.has(str((s as Dictionary).get("id", "")))
-		):
-			out.append(s)
-	return out
-
-
-# The flags a rendition declared itself — same rule as its counters: it can name a new one, it cannot
-# rewrite the base's, which every other rendition on that base shares.
-func _rendition_owned_flags() -> Array:
-	var out: Array = []
-	for f: Variant in _journey_flags:
-		if (
-			f is Dictionary
-			and not _rendition_parent_flag_names.has(str((f as Dictionary).get("name", "")))
-		):
-			out.append(f)
-	return out
-
-
-# The counters a rendition declared itself. A rendition can give a NEW counter its bounds; it cannot
-# change the base's, which would edit the base through the back door and break every other rendition
-# stacked on it.
-func _rendition_owned_counters() -> Array:
-	var out: Array = []
-	for c: Variant in _journey_counters:
-		if (
-			c is Dictionary
-			and not _rendition_parent_counter_names.has(str((c as Dictionary).get("name", "")))
-		):
-			out.append(c)
-	return out
-
-
-func _rendition_owned_minigames() -> Array:
-	var out: Array = []
-	for definition: Variant in _journey_minigames:
-		if (
-			definition is Dictionary
-			and not _rendition_parent_minigame_ids.has(
-				str((definition as Dictionary).get("id", ""))
-			)
-		):
-			out.append(definition)
-	return out
-
-
-# The definitions in `library` that any mini-game node or boss encounter in `nodes` ({id: node}) plays.
-func _minigames_used_by(nodes: Dictionary, library: Array) -> Array:
-	var used: Dictionary = {}
-	for node: Variant in nodes.values():
-		if not (node is Dictionary):
-			continue
-		var data: Dictionary = (node as Dictionary).get("data", {})
-		if str((node as Dictionary).get("type", "")) == "minigame":
-			used[str(data.get("game", ""))] = true
-		for game: Variant in RoundTimeline.qte_games_on_node(data):
-			used[str(game)] = true
-	return library.filter(
-		func(definition: Dictionary) -> bool: return used.has(str(definition.get("id", "")))
-	)
-
-
-func _rendition_owned_characters() -> Array:
-	var out: Array = []
-	for c: Variant in _journey_characters:
-		if (
-			c is Dictionary
-			and not _rendition_parent_character_ids.has(str((c as Dictionary).get("id", "")))
-		):
-			out.append(c)
-	return out
-
-
-# Of the rendition's own `entries` (settings or characters), those a moving branch uses, and which of
-# them the rendition can let go of because nothing left in it (`rest_nodes`) still uses them.
-# `count_refs` is the matching JourneyData.*_reference_count. Returns {entries: [...], drop_ids: [...]}.
-func _entries_moving_with(
-	entries: Array, branch_nodes: Dictionary, rest_nodes: Dictionary, count_refs: Callable
-) -> Dictionary:
-	var moving: Array = []
-	var drop_ids: Array = []
-	for e: Dictionary in entries:
-		var id: String = str(e.get("id", ""))
-		if int(count_refs.call(branch_nodes, id)) == 0:
-			continue
-		moving.append(e.duplicate(true))
-		if int(count_refs.call(rest_nodes, id)) == 0:
-			drop_ids.append(id)
-	return {"entries": moving, "drop_ids": drop_ids}
-
-
-# The anchors an overlay adds: every `_anchor`-marked out-edge on a ghosted base node, as
-# {anchor: <base id>, edge: {to, …}} with the authoring marker stripped.
-func _extract_anchors() -> Array:
-	var anchors: Array = []
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for id: String in _rendition_parent_ids:
-		if not nodes.has(id):
-			continue
-		for e: Variant in (nodes[id] as Dictionary).get("out", []):
-			if not (e is Dictionary and bool((e as Dictionary).get("_anchor", false))):
-				continue
-			var ed: Dictionary = e
-			if ed.has("_slot"):
-				# Fork open-slot fill: needs a real target (an unfilled slot isn't a real anchor). Carries
-				# only the destination + slot index; the base owns the choice's label/image.
-				if str(ed.get("to", "")) == "":
-					continue
-				anchors.append(
-					{"anchor": id, "edge": {"to": str(ed.get("to", ""))}, "slot": int(ed["_slot"])}
-				)
-			else:
-				# Ending-extend or an overlay fork choice: the full edge travels (its name/image_path are
-				# the rendition's own; the card image is pooled by _pool_anchor_images before writing). An
-				# empty `to` on an overlay fork choice is a valid "ends the run" choice, exactly as in the
-				# base editor — kept, not dropped.
-				var edge: Dictionary = ed.duplicate(true)
-				edge.erase("_anchor")
-				anchors.append({"anchor": id, "edge": edge})
-	return anchors
-
-
-# The aftercare links this rendition set on its parent's rounds — the ones carrying the parent-value
-# mark (see _finish_aftercare_link). Links on the rendition's OWN rounds travel inside its nodes.
-func _extract_aftercare_links() -> Array:
-	var links: Array = []
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for id: String in _rendition_parent_ids:
-		var n: Dictionary = nodes.get(id, {})
-		var to: String = JourneyGraph.aftercare_of(_graph_model, id)
-		if n.has(JourneyGraph.AFTERCARE_PARENT_MARK) and to != "":
-			links.append(
-				{"node": id, "to": to, "text": JourneyGraph.aftercare_text_of(_graph_model, id)}
-			)
-	return links
-
-
-# Marks `links` ([{node, to}]) onto the ghosted parent rounds of a rendition being authored, remembering
-# each parent value so the overlay link can be removed again and is re-extracted on save.
-func _apply_overlay_aftercare_links(links: Array) -> void:
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	for link: Variant in links:
-		if not (link is Dictionary):
-			continue
-		var n: Dictionary = nodes.get(str((link as Dictionary).get("node", "")), {})
-		if n.is_empty():
-			continue
-		JourneyGraph.mark_parent_aftercare(n)
-		JourneyGraph.set_aftercare_link(
-			n, str((link as Dictionary).get("to", "")), str((link as Dictionary).get("text", ""))
-		)
-
-
-# Pools the card image on any overlay fork-choice anchor edge into the rendition's media folder, then
-# rewrites that edge's absolute image_path to the pooled rel. The base fork these choices attach to is
-# skipped by _pool_graph_nodes, so — unlike a native fork's choices — their images are pooled here.
-# Anchors without an image (ending-extends, slot fills) pass through untouched. Sets _save_aborted on a
-# copy failure (the caller wipes staging), mirroring the node pooling.
-func _pool_anchor_images(anchors: Array, paths: Dictionary, modal: Control) -> Array:
-	var abs_dir: String = paths["abs_dir"]
-	var abs_media_dir: String = paths["abs_media_dir"]
-	var copied_images: Dictionary = paths["copied_images"]
-	for ai in anchors.size():
-		var edge: Dictionary = (anchors[ai] as Dictionary).get("edge", {})
-		if str(edge.get("image_path", "")) == "":
-			continue
-		var rel: String = await _store_journey_image(
-			str(edge["image_path"]),
-			abs_dir,
-			abs_media_dir,
-			"anchor_%d_cover" % ai,
-			copied_images,
-			JourneyData.ANIM_CAP_FORK,
-			modal
-		)
-		edge["image_path"] = rel
-		if _save_aborted:
-			break
-	return anchors
-
-
-# Presave for renditions. Requires a name + at least one new node/overlay so an empty rendition can't be
-# saved, then INHERITS the base editor's validation (per-node content + structural checks) via
-# _collect_rendition_presave_issues — a rendition is a distributable journey, so it's held to the same bar.
-func _validate_rendition_presave() -> bool:
-	if _journey_name.strip_edges() == "":
-		_show_status("Name the rendition in the Journey Info panel before saving.", true)
-		return false
-	var new_nodes: int = 0
-	for id: String in _graph_model.get("nodes", {}):
-		if not _rendition_parent_ids.has(id):
-			new_nodes += 1
-	if new_nodes == 0 and _rendition_slot_fills.is_empty():
-		_show_status("Add a new node or a channel overlay before saving.", true)
-		return false
-	var issues: Array = _collect_rendition_presave_issues()
-	if issues.is_empty():
-		return true
-	_show_save_error_modal(
-		"CANNOT SAVE RENDITION",
-		(
-			"Found %d issue%s in this rendition. Fix the items below and try again."
-			% [issues.size(), "s" if issues.size() != 1 else ""]
-		),
-		issues
-	)
-	return false
-
-
-# Inherits the base editor's validation, but SCOPED to the overlay. Per-node content checks run on the
-# rendition's OWN nodes only — the base's media was validated when the base was saved, and re-checking it
-# here is both wrong (they're the base author's files) and fragile: a channel-only overlay adds no nodes,
-# so re-checking the base would block it for a base clip that isn't the rendition's problem. Structural
-# checks run on the whole composed graph, but since the base is a valid DAG, only overlay-introduced
-# problems (unreachable overlay node, dangling/cyclic overlay edge) can surface; no_start is inherited.
-func _collect_rendition_presave_issues() -> Array:
-	var issues: Array = []
-	var nodes: Dictionary = _graph_model.get("nodes", {})
-	var ordinals: Dictionary = JourneyGraph.type_ordinals(nodes)
-	for id: String in nodes:
-		if _rendition_parent_ids.has(id):
-			continue  # ghosted base node — already validated at base save
-		var n: Dictionary = nodes[id]
-		var data: Dictionary = n.get("data", {})
-		var ordinal: int = int(ordinals.get(id, 0))
-		match str(n.get("type", "")):
-			"round":
-				_save_check_round(data, "Round %d" % ordinal, issues)
-				_save_check_encounter(data, "Round %d" % ordinal, issues)
-			"storyboard":
-				_save_check_storyboard(data, "Storyboard %d" % ordinal, issues)
-			"fork":
-				_save_check_fork_graph(n, "Fork %d" % ordinal, issues)
-			"minigame":
-				_save_check_minigame(data, "Mini-game %d" % ordinal, issues)
-		# Any node type can carry a setting, so this sits outside the match.
-		_save_check_settings(
-			n, "%s %d" % [str(n.get("type", "Node")).capitalize(), ordinal], issues
-		)
-	for gi: Dictionary in JourneyGraph.validate_graph(_graph_model, _journey_finish_node):
-		if str(gi.get("kind", "")) == "no_start":
-			continue  # the rendition inherits the base's start through its anchors
-		var m: Dictionary = _structural_issue_to_presave(gi)
-		if not m.is_empty():
-			issues.append(m)
-	return issues
-
-
-# ── Channel overlays (slot-fills on base rounds) ─────────────────────────────
-
-
-# Routes a batch of dropped funscripts onto a ghosted base ROUND's EMPTY channels (the inline replacement
-# for the old CHANNEL OVERLAYS modal — called from the channel-overlay side-panel editor). Each script's
-# axis/vibe is inferred from its filename suffix; an empty slot gets a slot_fill; a slot the base or the
-# rendition already fills is skipped. Refreshes the editor and reports what landed.
-func _route_channel_scripts(round_id: String, paths: PackedStringArray) -> void:
-	var added: Array = []
-	var skipped: int = 0
-	for path: String in paths:
-		var field: String
-		var channel: String
-		var vib: String = ImportScanner.detect_vib_channel(path)
-		if vib != "":
-			field = "vib_scripts"
-			channel = vib
-		else:
-			var axis: String = ImportScanner.detect_funscript_axis(path)
-			if axis == "L0":  # main stroke — the base owns it; not an overlay channel
-				skipped += 1
-				continue
-			field = "axis_scripts"
-			channel = axis
-		if _channel_slot_occupied(round_id, field, channel):
-			skipped += 1
-			continue
-		_rendition_slot_fills.append(
-			{"node": round_id, "field": field, "channel": channel, "path": path}
-		)
-		added.append(channel)
-	_side_renderer.show_graph_node_editor(round_id)
-	if added.is_empty() and skipped == 0:
-		_show_status(
-			"No axis/vibe scripts recognised — check filename suffixes (_L1, _R1, _vib1…).", true
-		)
-	elif added.is_empty():
-		_show_status("Nothing added — those channels are already filled (base or overlay).", true)
-	else:
-		var msg: String = (
-			"Overlaid %d channel%s: %s"
-			% [added.size(), "s" if added.size() != 1 else "", ", ".join(added)]
-		)
-		if skipped > 0:
-			msg += "  ·  %d skipped" % skipped
-		_show_status(msg, false)
-
-
-# True when a base round's channel slot can't take an overlay — the base already fills it, or the rendition
-# already slot-filled it this session.
-func _channel_slot_occupied(round_id: String, field: String, channel: String) -> bool:
-	var data: Dictionary = (_graph_model.get("nodes", {}).get(round_id, {}) as Dictionary).get(
-		"data", {}
-	)
-	if (data.get(field, {}) as Dictionary).has(channel):
-		return true
-	return _find_slot_fill(round_id, field, channel) >= 0
-
-
-# Removes a channel overlay (slot-fill) from a base round and refreshes its editor.
-func _remove_slot_fill(round_id: String, field: String, channel: String) -> void:
-	var idx: int = _find_slot_fill(round_id, field, channel)
-	if idx >= 0:
-		_rendition_slot_fills.remove_at(idx)
-		_side_renderer.show_graph_node_editor(round_id)
-
-
-# Removes ALL channel overlays this rendition added to `round_id` (the "wrong scripts" bulk escape hatch).
-func _clear_round_slot_fills(round_id: String) -> void:
-	var kept: Array = []
-	for sf: Dictionary in _rendition_slot_fills:
-		if str(sf.get("node", "")) != round_id:
-			kept.append(sf)
-	_rendition_slot_fills = kept
-	_side_renderer.show_graph_node_editor(round_id)
-	_show_status("Cleared this round's channel overlays.", false)
-
-
-func _find_slot_fill(round_id: String, field: String, channel: String) -> int:
-	for i: int in _rendition_slot_fills.size():
-		var sf: Dictionary = _rendition_slot_fills[i]
-		if (
-			str(sf.get("node", "")) == round_id
-			and str(sf.get("field", "")) == field
-			and str(sf.get("channel", "")) == channel
-		):
-			return i
-	return -1
-
-
-# Precise single-channel attach (the ＋ on a channel row): a file picker whose result fills that exact
-# channel regardless of the file's name. Refreshes the round's channel-overlay editor.
-func _pick_slot_fill_script(round_id: String, field: String, channel: String) -> void:
-	var dialog: FileDialog = FileDialog.new()
-	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	dialog.access = FileDialog.ACCESS_FILESYSTEM
-	dialog.title = tr("Attach %s Script") % channel
-	dialog.add_filter("*.funscript", "Funscript")
-	SettingsService.remember_browse_dir(dialog)
-	dialog.file_selected.connect(
-		func(path: String) -> void:
-			dialog.queue_free()
-			if not _channel_slot_occupied(round_id, field, channel):
-				_rendition_slot_fills.append(
-					{"node": round_id, "field": field, "channel": channel, "path": path}
-				)
-			_side_renderer.show_graph_node_editor(round_id)
-	)
-	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered_ratio(0.6)
-
-
-# Pools each channel-overlay script into the rendition's content/ (deduped against the nodes already
-# pooled this save) and returns the slot_fills with pooled rel paths for the delta. Call AFTER
-# _pool_graph_nodes so the pool map is live.
-func _pool_slot_fills(abs_dir: String) -> Array:
-	var out: Array = []
-	for sf: Dictionary in _rendition_slot_fills:
-		var src: String = str(sf.get("path", ""))
-		if src == "":
-			continue
-		var rel: String = str(_pool_funscript(src, abs_dir).get("rel", ""))
-		if rel == "":
-			continue
-		(
-			out
-			. append(
-				{
-					"node": str(sf.get("node", "")),
-					"field": str(sf.get("field", "")),
-					"channel": str(sf.get("channel", "")),
-					"path": rel,
-				}
-			)
-		)
 	return out
 
 
@@ -6570,10 +6316,6 @@ func _build_transcode_plan() -> bool:
 		var node: Dictionary = _graph_model["nodes"][nid]
 		if str(node.get("type", "")) != "round":
 			continue
-		# A rendition pools only its own nodes; probing the ghosted base's videos as well would cost the
-		# author a wait for encodes that never run.
-		if _rendition_mode and _rendition_parent_ids.has(nid):
-			continue
 		var data: Dictionary = node.get("data", {})
 		var src: String = str(data.get("video_path", ""))
 		if src != "":
@@ -6690,10 +6432,21 @@ func _build_transcode_plan() -> bool:
 #     final_abs_dir:       String  - OS-absolute final target for the swap
 #     copied_images:       Dict    - dedup map shared with _save_all_items
 #   }
+# The journeys-folder name this journey saves to. A journey saves back to the folder it was opened
+# from, whatever that folder is called: an imported copy's is "… copy", and a name may map to another
+# journey's folder. Only a rename moves it, to a folder named after the new name, where the presave check
+# stops it replacing another journey.
+func _save_folder_name() -> String:
+	var name: String = _journey_name.strip_edges()
+	if _original_journey_folder != "" and name == _name_when_opened:
+		return _original_journey_folder.get_file()
+	return JourneyData.sanitize_folder_name(name)
+
+
 func _setup_save_folders() -> Dictionary:
 	var journey_name: String = _journey_name.strip_edges()
 	var journeys_root: String = SettingsService.get_journeys_dir()
-	var folder_name: String = JourneyData.sanitize_folder_name(journey_name)
+	var folder_name: String = _save_folder_name()
 	var final_journey_dir: String = journeys_root + "/" + folder_name
 	var final_abs_dir: String = ProjectSettings.globalize_path(final_journey_dir)
 
@@ -6766,9 +6519,8 @@ func _create_save_progress_modal_if_needed() -> Control:
 	return modal
 
 
-# Copies this journey's OWN backdrop layers into media/map_<n>.<ext> (static images, deduped) and returns
-# their on-disk meta [{Image, X, Y, Scale, Opacity}]. Base context layers (_base_backdrops) are NOT saved —
-# they live in the base journey. Used by both the base save and the rendition delta save.
+# Copies this journey's backdrop layers into media/map_<n>.<ext> (static images, deduped) and returns
+# their on-disk meta [{Image, X, Y, Scale, Opacity}].
 func _save_map_backdrops(abs_media_dir: String, copied_images: Dictionary) -> Array:
 	var meta: Array = []
 	for i: int in _map_backdrops.size():
@@ -6822,11 +6574,14 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 	# carries a relative pooled path rather than the author's absolute source path.
 	var items_for_save: Array = _pool_items_for_save(_journey_items, abs_dir)
 
-	# Cast and settings pool through the helpers a rendition save shares (it writes only its own).
 	var characters_for_save: Array = await _pool_characters_for_save(
 		_journey_characters, paths, modal
 	)
 	var settings_for_save: Array = await _pool_settings_for_save(_journey_settings, paths, modal)
+	var minigames_for_save: Array = await _store_minigame_images_for_save(
+		_journey_minigames, paths, modal
+	)
+	var style_for_save: Dictionary = await _store_style_files_for_save(_journey_style, paths, modal)
 
 	# The journey's own score — several tracks, shuffled at runtime.
 	var journey_bgm_out: Array = []
@@ -6863,10 +6618,12 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 		"Items": JourneyData.coerce_journey_items(items_for_save),
 		"Characters": JourneyData.coerce_journey_characters(characters_for_save),
 		"Settings": JourneyData.coerce_journey_settings(settings_for_save),
-		"MiniGames": MiniGameLibrary.parse_library(_journey_minigames),
+		"MiniGames": MiniGameLibrary.parse_library(minigames_for_save),
 		"Bgm": journey_bgm_out,
 		"BgmVolume": clampf(_journey_bgm_volume, 0.0, 1.0),
 	}
+	JourneySequel.write_link(result, _journey_sequel_link)
+	_continue_release_history(result, abs_dir, paths["final_abs_dir"])
 	# Identity + version stamps. _journey_id is empty for a new journey (minted here) and carries
 	# the loaded id for an existing one, so re-saving — or renaming — never changes it.
 	JourneyData.stamp_journey_identity(
@@ -6875,20 +6632,26 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 		JourneyData.content_min_version(
 			_kept_wide_codec,
 			JourneyData.graph_has_minigames(_graph_model),
-			JourneyData.graph_needs_newer_build(_graph_model, _journey_minigames)
+			JourneyData.graph_needs_newer_build(_graph_model, _journey_minigames),
+			JourneyData.graph_places_a_game_of(
+				_graph_model, _journey_minigames, MiniGameLibrary.KINDS_FROM_1_0_0
+			),
+			JourneySequel.begins_beyond_start(_journey_sequel_link, _graph_model),
+			JourneySequel.leaves_out_endings(_journey_sequel_link)
 		)
 	)
 	_journey_id = str(result["JourneyId"])
+	# Only written once a style is chosen, so a journey that never picks one saves exactly as before.
+	if not style_for_save.is_empty():
+		result[JourneyStyle.JOURNEY_KEY] = style_for_save
 	result.merge(node_block)  # adds Format, Start, Nodes
 	result["Comments"] = _serialize_comments(_graph_model.get("comments", []))
 	result["Groups"] = _serialize_groups(_graph_model.get("groups", []))
 	# Expected single-playthrough runtime — the balance audit's Monte-Carlo resolves loops (repeat counts),
 	# forks (path selection) and pools (weighted pick) into one number, so the journey previewer can show
 	# "how long it'll take" without re-auditing on the select screen. 0 (→ scanner falls back to the sum)
-	# for an empty/unauditable graph.
-	var audit: Dictionary = _run_audit()
-	var audit_dur: Dictionary = (audit.get("stats", {}) as Dictionary).get("duration_ms", {})
-	result["EstimatedDurationMs"] = int(audit_dur.get("avg", 0))
+	# for an empty/unauditable graph. For a sequel it is the longest of the places a run can begin.
+	result["EstimatedDurationMs"] = _estimated_duration_ms()
 	return result
 
 
@@ -6950,11 +6713,10 @@ func _pool_settings_for_save(settings: Array, paths: Dictionary, modal: Control)
 	return out
 
 
-# Pools every non-skipped node's media into the staging content/media dirs, returning
-# {"ok": bool, "nodes": {id:{type,data,out,pos?}}}. Shared by the journey save and the rendition save
-# (which passes the ghosted base node ids as skip_ids). ok=false ⇒ a transcode/copy failed and the error
+# Pools every node's media into the staging content/media dirs, returning
+# {"ok": bool, "nodes": {id:{type,data,out,pos?}}}. ok=false ⇒ a transcode/copy failed and the error
 # modal was already shown.
-func _pool_graph_nodes(paths: Dictionary, modal: Control, skip_ids: Dictionary = {}) -> Dictionary:
+func _pool_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 	var abs_dir: String = paths["abs_dir"]
 	var abs_media_dir: String = paths["abs_media_dir"]
 	var copied_images: Dictionary = paths["copied_images"]
@@ -6969,13 +6731,11 @@ func _pool_graph_nodes(paths: Dictionary, modal: Control, skip_ids: Dictionary =
 	# Round count drives the transcode modal's "Round x / N" label.
 	var total_rounds: int = 0
 	for id: String in nodes_in:
-		if not skip_ids.has(id) and str((nodes_in[id] as Dictionary).get("type", "")) == "round":
+		if str((nodes_in[id] as Dictionary).get("type", "")) == "round":
 			total_rounds += 1
 	var round_seen: int = 0
 
 	for id: String in nodes_in:
-		if skip_ids.has(id):
-			continue
 		if _save_aborted:
 			break
 		var node: Dictionary = nodes_in[id]
@@ -7000,6 +6760,14 @@ func _pool_graph_nodes(paths: Dictionary, modal: Control, skip_ids: Dictionary =
 				saved_out = await _save_fork_node_edges(
 					node.get("out", []), abs_dir, abs_media_dir, id, copied_images, modal
 				)
+				# Each choice's ONLY WITH A SEQUEL tick, written only when ticked and allowed (read from the
+				# builder's nodes: whether a choice may have it depends on the node it leads to).
+				for ei: int in saved_out.size():
+					(saved_out[ei] as Dictionary).merge(
+						JourneySequel.sequel_tick_on_disk(
+							data_in, (node.get("out", []) as Array)[ei], nodes_in
+						)
+					)
 				# Optional fork audio accent — pooled like the storyboard's, replacing the author's
 				# absolute source path (carried in by coerce's data.duplicate) with the pooled rel.
 				var fork_audio: String = _pool_small_file(str(data_in.get("audio", "")), abs_dir)
@@ -7138,6 +6906,10 @@ func _save_round_node_media(
 		)
 		boss_rel = str(gif["rel"]) if gif["handled"] else _pool_small_file(boss_src, abs_dir)
 	saved_data["boss_image"] = boss_rel
+	# The sound played in place of the video's own: pooled as it is, like every other journey audio clip.
+	saved_data["replacement_audio"] = _pool_small_file(
+		str(saved_data.get("replacement_audio", "")), abs_dir
+	)
 
 	# Boss timeline (the authored encounter): its attack funscripts, cast art and audio cues are the
 	# author's own files, so they pool into content/ like every other round asset and the saved
@@ -7195,6 +6967,12 @@ func _save_round_node_media(
 				# its intro image is pooled like a boss round's.
 				"round_type": str(entry_in.get("round_type", "normal")),
 			}
+			# The encounter's own effects (an effect round's settings, or a boss's forced effects).
+			entry_out.merge(JourneyData.pool_entry_effect_config(entry_in), true)
+			if entry_out.has("replacement_audio"):
+				entry_out["replacement_audio"] = _pool_small_file(
+					str(entry_out["replacement_audio"]), abs_dir
+				)
 			if str(entry_out["round_type"]) == "boss":
 				entry_out["boss_modifiers"] = (
 					(entry_in.get("boss_modifiers", []) as Array).duplicate(true)
@@ -7541,6 +7319,53 @@ func _clean_regular_out(edges: Array) -> Array:
 	return []
 
 
+# Writes the revision this save is into `meta`, and takes the journey's release records across into the
+# staging folder, which would otherwise lose them when it is swapped in. A journey keeps its revision
+# until it has been released; the save after a release moves to the next one (JourneyRelease).
+func _continue_release_history(meta: Dictionary, staging_abs: String, final_abs: String) -> void:
+	var continued_abs: String = _folder_this_save_continues(final_abs)
+	if continued_abs == "":
+		meta[JourneyRelease.REVISION_KEY] = JourneyRelease.FIRST_REVISION
+		return
+	var saved_revision: int = JourneyRelease.revision_in(
+		JourneyScanner._read_raw_json(continued_abs)
+	)
+	JourneyRelease.carry_records(continued_abs, staging_abs)
+	# A copy installed from a package stays an installed copy when it is edited here, but it is marked,
+	# so an update is not laid over the player's edits without a word. Its revision is the author's to
+	# count, so it is written back as it was, even when it had none.
+	var installed: Dictionary = JourneyUpdate.read_installed(continued_abs)
+	if not installed.is_empty():
+		JourneyUpdate.write_installed(staging_abs, JourneyUpdate.marked_edited(installed))
+		meta[JourneyRelease.REVISION_KEY] = saved_revision
+		return
+	meta[JourneyRelease.REVISION_KEY] = JourneyRelease.revision_for_next_save(
+		saved_revision, JourneyRelease.latest_released(continued_abs)
+	)
+
+
+# The folder of the journey this save is a newer state of, or "" when it is a new journey. The id on
+# disk has to be the one being saved: a copy saved under a new id starts its own history.
+#
+# The folder the journey was opened from is looked at first, then the folder this save will replace
+# (`final_abs`): after a rename-and-save the first is gone, and a second save in the same session has to
+# find the journey where the first save put it, or its release records would be lost.
+#
+# A journey from before ids has none in the builder and none on disk; it is still the journey it was
+# opened from, and it may have been exported by an older build, which gave only the PACKAGE an id and
+# wrote a release record here. (A release now writes the id into the journey's own file too.)
+func _folder_this_save_continues(final_abs: String) -> String:
+	if _original_journey_folder.strip_edges() != "":
+		var opened_abs: String = ProjectSettings.globalize_path(_original_journey_folder)
+		var opened_data: Dictionary = JourneyScanner._read_raw_json(opened_abs)
+		if not opened_data.is_empty() and str(opened_data.get("JourneyId", "")) == _journey_id:
+			return opened_abs
+	if _journey_id.strip_edges() == "":
+		return ""
+	var id_in_final: String = str(JourneyScanner._read_raw_json(final_abs).get("JourneyId", ""))
+	return final_abs if id_in_final == _journey_id else ""
+
+
 # Writes journey.json into the staging folder. Returns false (showing the
 # dst_unwritable modal) on I/O failure; the caller is responsible for
 # subsequent cleanup of staging in that case.
@@ -7566,7 +7391,10 @@ func _write_journey_json(paths: Dictionary, data: Dictionary) -> bool:
 # untouched; now we clear the destination (in-place edit) and the old-name
 # folder (journey rename), then rename staging into place. Per-round renames
 # vanish implicitly along with the old folder.
-func _swap_staging_into_place(paths: Dictionary) -> void:
+#
+# False when the staging folder could not be moved into place (a file of the old folder is held open by
+# another program, so it could not be cleared): the new copy is then still in staging.
+func _swap_staging_into_place(paths: Dictionary) -> bool:
 	var abs_dir: String = paths["abs_dir"]
 	var final_abs_dir: String = paths["final_abs_dir"]
 	if DirAccess.dir_exists_absolute(final_abs_dir):
@@ -7575,7 +7403,28 @@ func _swap_staging_into_place(paths: Dictionary) -> void:
 		var old_abs: String = ProjectSettings.globalize_path(_original_journey_folder)
 		if old_abs != final_abs_dir and DirAccess.dir_exists_absolute(old_abs):
 			JourneyData.delete_dir_recursive(old_abs)
-	DirAccess.rename_absolute(abs_dir, final_abs_dir)
+	return DirAccess.rename_absolute(abs_dir, final_abs_dir) == OK
+
+
+# The save wrote everything but could not move it into the journey's folder.
+func _show_the_save_did_not_land(paths: Dictionary) -> void:
+	_show_save_error_modal(
+		"SAVE NOT FINISHED",
+		"The journey was written, but could not be moved into its folder.",
+		[
+			{
+				"cause": CAUSE_DST_UNWRITABLE,
+				"item": "Journey folder",
+				"detail":
+				(
+					"Another program has a file from this journey open, so its folder could not be replaced. The new copy is in the folder %s."
+					% (paths["abs_dir"] as String).get_file()
+				),
+				"hint":
+				"Close anything showing this journey's files (a video player, a folder preview), then save again. Your work is kept as a draft.",
+			}
+		]
+	)
 
 
 # Player run-saves point at a specific sequence snapshot of this journey. As
@@ -7648,12 +7497,625 @@ func _finalize_save_success() -> void:
 
 	_show_status(message, false)
 	await get_tree().create_timer(hold).timeout
-	if _after_save.is_valid():
-		var go: Callable = _after_save
-		_after_save = Callable()
-		go.call()
-		return
 	Transition.change_scene("res://scenes/journey_select/JourneySelect.tscn")
+
+
+# ---------------------------------------------------------------------------
+# SPLIT INTO A SEQUEL (RENDITION_SERIES_DESIGN.md section 5.2)
+# ---------------------------------------------------------------------------
+# Selected nodes become a new journey that continues this one. The checks and both journeys' data are
+# JourneySplit's, worked out from the file on disk. Here: the dialog, then the steps in the owner's order:
+# this journey is saved, the new journey is written from the file just saved, and this journey is saved
+# again without the moved nodes. One undo step puts the nodes back; the new journey stays on disk.
+
+# Marks the undo step a split leaves, and holds the new journey's name for the undo's message.
+const SPLIT_UNDO_KEY: String = "split_into"
+
+
+# Right-click → SELECT EVERYTHING AFTER THIS: the node and every node a run can reach from it. An ordinary
+# selection afterwards, so Ctrl-click adjusts it.
+func _select_everything_after(node_id: String) -> void:
+	var ids: Array = JourneyGraph.reachable_ids(_graph_model, node_id).keys()
+	_graph.set_selection(ids)
+	_show_status(
+		(
+			"Selected %d node%s: this one and everything after it."
+			% [ids.size(), "" if ids.size() == 1 else "s"]
+		),
+		false
+	)
+
+
+# SPLIT INTO A SEQUEL from the panel for several selected nodes: those nodes, and the notes and groups
+# selected with them.
+func _split_selection() -> void:
+	_begin_split(_selected_graph_node_ids.duplicate(), _canvas_picks())
+
+
+# The notes and group frames picked on the canvas with the selected nodes, by their places in the journey's
+# notes and groups: {notes, groups}. A split takes them along with the nodes.
+func _canvas_picks() -> Dictionary:
+	return {"notes": _graph.get_selected_comments(), "groups": _graph.get_selected_frames()}
+
+
+# SPLIT INTO A SEQUEL on the nodes `ids`: the list of what stops it, or the dialog. `canvas_picks` are the
+# unpinned notes and the groups selected with the nodes (_canvas_picks), which go with them.
+func _begin_split(ids: Array, canvas_picks: Dictionary) -> void:
+	if _save_btn.disabled:
+		return  # a save is running
+	_commit_focused_field()
+	var refusals: Array = JourneySplit.check(
+		_graph_model, ids, _journey_finish_node, _journey_sequel_link
+	)
+	if not refusals.is_empty():
+		_show_split_refused(refusals)
+		return
+	_show_split_dialog(ids, canvas_picks, JourneySplit.plan_of(_graph_model, ids))
+
+
+func _show_split_refused(refusals: Array) -> void:
+	_show_save_error_modal(
+		"CAN'T SPLIT INTO A SEQUEL",
+		"These stop the split. Nothing was changed.",
+		JourneySplit.refusal_rows(refusals, _graph_model.get("nodes", {}), _journey_minigames)
+	)
+
+
+# What the split will do, shown before anything changes: the new journey's name (editable), its START when
+# more than one node leads into the selection, how many nodes move, each hand-off card and ending it makes
+# here, and the installed sequels that lose an ending. Then SPLIT and CANCEL.
+func _show_split_dialog(ids: Array, canvas_picks: Dictionary, plan: Dictionary) -> void:
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var viewport_size: Vector2 = get_viewport_rect().size
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"SPLIT INTO A SEQUEL",
+		UITheme.CYAN,
+		Vector2i(mini(780, int(viewport_size.x * 0.9)), mini(720, int(viewport_size.y * 0.88)))
+	)
+	var modal: Control = parts["modal"]
+	var vbox: VBoxContainer = parts["vbox"]
+
+	vbox.add_child(_split_dialog_heading("NEW JOURNEY'S NAME"))
+	var name_edit: LineEdit = LineEdit.new()
+	name_edit.text = JourneySplit.default_name(_journey_name)
+	UITheme.style_line_edit(name_edit)
+	vbox.add_child(name_edit)
+
+	var start_choices: Array = plan["start_choices"]
+	var start_pick: OptionButton = null
+	if start_choices.size() > 1:
+		vbox.add_child(_split_dialog_heading("THE NEW JOURNEY'S START"))
+		start_pick = OptionButton.new()
+		for start_id: Variant in start_choices:
+			start_pick.add_item(
+				JourneyData.graph_node_label(nodes, str(start_id), _journey_minigames)
+			)
+		UITheme.style_option_button(start_pick)
+		vbox.add_child(start_pick)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+	var list: VBoxContainer = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	scroll.add_child(list)
+	_fill_split_summary(list, ids, plan)
+
+	var problem_lbl: Label = _split_dialog_line("", UITheme.ERROR_SOFT)
+	problem_lbl.visible = false
+	vbox.add_child(problem_lbl)
+
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	button_row.add_theme_constant_override("separation", 12)
+	var cancel_btn: Button = Button.new()
+	cancel_btn.text = "CANCEL"
+	cancel_btn.custom_minimum_size = Vector2(120, 0)
+	UITheme.style_button(cancel_btn, UITheme.PURPLE_MID)
+	cancel_btn.pressed.connect(modal.queue_free)
+	button_row.add_child(cancel_btn)
+	var split_btn: Button = Button.new()
+	split_btn.text = "SPLIT"
+	split_btn.custom_minimum_size = Vector2(160, 0)
+	UITheme.style_button(split_btn, UITheme.CYAN)
+	split_btn.pressed.connect(
+		_on_split_confirmed.bind(
+			modal, name_edit, start_pick, problem_lbl, ids, canvas_picks, start_choices
+		)
+	)
+	button_row.add_child(split_btn)
+	vbox.add_child(button_row)
+
+	add_child(modal)
+	name_edit.grab_focus()
+
+
+# The split dialog's list: how many nodes move, the hand-off cards and endings it makes here, the installed
+# sequels that lose an ending, and what happens on SPLIT.
+func _fill_split_summary(list: VBoxContainer, ids: Array, plan: Dictionary) -> void:
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	var moving: int = (plan["moving"] as Array).size()
+	(
+		list
+		. add_child(
+			_split_dialog_line(
+				(
+					"%d node%s move%s into the new journey. It continues this one, carries over everything (coins, score, items, flags, counters) and goes straight on from each ending below, and from no other ending."
+					% [moving, "" if moving == 1 else "s", "s" if moving == 1 else ""]
+				),
+				UITheme.WHITE_SOFT
+			)
+		)
+	)
+	var hand_offs: Array = plan["hand_offs"]
+	if not hand_offs.is_empty():
+		list.add_child(_split_dialog_heading("HAND-OFF CARDS MADE HERE"))
+		(
+			list
+			. add_child(
+				_split_dialog_line(
+					'Each choice below now leads to a storyboard "Continues in <new journey> — <choice>" in this journey, which ends the run. Edit its words afterwards.',
+					UITheme.TEXT_HINT
+				)
+			)
+		)
+		for hand_off: Dictionary in hand_offs:
+			(
+				list
+				. add_child(
+					_split_dialog_line(
+						(
+							"•  %s  ⇒  %s"
+							% [
+								JourneySplit.describe_hand_off(hand_off, nodes, _journey_minigames),
+								JourneyData.graph_node_label(
+									nodes, str(hand_off["entry"]), _journey_minigames
+								),
+							]
+						),
+						UITheme.PURPLE_BRIGHT
+					)
+				)
+			)
+	var endings: Array = plan["endings"]
+	if not endings.is_empty():
+		list.add_child(_split_dialog_heading("ENDINGS MADE HERE"))
+		list.add_child(
+			_split_dialog_line(
+				"These nodes lose their way into the moved nodes, so each ends the run here.",
+				UITheme.TEXT_HINT
+			)
+		)
+		for ending: Dictionary in endings:
+			(
+				list
+				. add_child(
+					_split_dialog_line(
+						(
+							"•  %s  ⇒  %s"
+							% [
+								JourneyData.graph_node_label(
+									nodes, str(ending["node"]), _journey_minigames
+								),
+								JourneyData.graph_node_label(
+									nodes, str(ending["entry"]), _journey_minigames
+								),
+							]
+						),
+						UITheme.PURPLE_BRIGHT
+					)
+				)
+			)
+	var losing: Array = JourneySplit.sequels_losing_endings(
+		_installed_sequels_of_this_journey(), _moving_endings(ids)
+	)
+	if not losing.is_empty():
+		list.add_child(_split_dialog_heading("INSTALLED SEQUELS THAT LOSE AN ENDING"))
+		for sequel: Dictionary in losing:
+			(
+				list
+				. add_child(
+					_split_dialog_line(
+						(
+							'⚠  "%s" continues from %s, which moves into the new journey. It will no longer continue from there.'
+							% [
+								str(sequel["name"]),
+								", ".join(PackedStringArray(sequel["endings"])),
+							]
+						),
+						UITheme.AMBER
+					)
+				)
+			)
+	if _journey_finish_node != "" and _moves_rounds_using_default_aftercare(ids):
+		(
+			list
+			. add_child(
+				_split_dialog_line(
+					"⚠  This journey's default aftercare stays here. Moved rounds without an aftercare link of their own won't offer \"I came\" in the new journey until you set a default aftercare there.",
+					UITheme.AMBER
+				)
+			)
+		)
+	list.add_child(_split_dialog_heading("ON SPLIT"))
+	(
+		list
+		. add_child(
+			_split_dialog_line(
+				"This journey is saved first, with any unsaved work. Then the new journey is written beside it, and this journey is saved again without the moved nodes. Ctrl+Z puts the nodes back here; the new journey stays on disk.",
+				UITheme.WHITE_SOFT
+			)
+		)
+	)
+	var scores_line: Label = _line_about_scores("Splitting")
+	if scores_line != null:
+		list.add_child(scores_line)
+
+
+func _split_dialog_heading(text: String) -> Label:
+	var heading: Label = Label.new()
+	heading.text = text
+	UITheme.style_label(heading, UITheme.CYAN, 12, true)
+	return heading
+
+
+func _split_dialog_line(text: String, colour: Color) -> Label:
+	var line: Label = Label.new()
+	line.text = text
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.custom_minimum_size = Vector2(120, 0)  # a wrapping Label needs a width, or grows very tall
+	UITheme.style_label(line, colour, 12, false)
+	return line
+
+
+# The endings of this journey (JourneySequel.endings_of) among the nodes `ids`.
+func _moving_endings(ids: Array) -> Array:
+	var selected: Dictionary = JourneySplit.selected_set(_graph_model, ids)
+	var journey: Dictionary = {
+		"start": str(_graph_model.get("start", "")),
+		"nodes": _graph_model.get("nodes", {}),
+		"minigames": _journey_minigames,
+		"sequel_link": _journey_sequel_link,
+	}
+	var moving: Array = []
+	for ending: Dictionary in JourneySequel.endings_of(journey):
+		if selected.has(str(ending["id"])):
+			moving.append(ending)
+	return moving
+
+
+# Every installed journey that continues this one, as [{name, sequel_link}]; none for a journey never
+# saved, which nothing can continue yet.
+func _installed_sequels_of_this_journey() -> Array:
+	var sequels: Array = []
+	if _journey_id.strip_edges() == "":
+		return sequels
+	var journeys_dir: String = SettingsService.get_journeys_dir()
+	for folder_name: String in DirAccess.get_directories_at(journeys_dir):
+		if folder_name.begins_with("."):
+			continue  # a staging folder left by an interrupted save or import
+		var journey_data: Dictionary = JourneyScanner._read_raw_json(
+			journeys_dir.path_join(folder_name)
+		)
+		if journey_data.is_empty() or JourneyRendition.is_rendition(journey_data):
+			continue
+		var link: Dictionary = JourneySequel.parse_link(journey_data)
+		if JourneySequel.continues(link, str(journey_data.get("JourneyId", "")), _journey_id):
+			sequels.append(
+				{"name": str(journey_data.get("Name", folder_name)), "sequel_link": link}
+			)
+	return sequels
+
+
+# Whether the nodes `ids` hold a round with no aftercare link of its own, which offers "I came" through the
+# journey's default aftercare.
+func _moves_rounds_using_default_aftercare(ids: Array) -> bool:
+	for id: Variant in ids:
+		if (
+			str(JourneyGraph.node(_graph_model, str(id)).get("type", "")) == "round"
+			and JourneyGraph.aftercare_of(_graph_model, str(id)) == ""
+		):
+			return true
+	return false
+
+
+# Why the new journey can't be called `new_name`, or "" when it can.
+func _split_name_problem(new_name: String) -> String:
+	if new_name == "":
+		return "Give the new journey a name."
+	if new_name == _journey_name.strip_edges():
+		return "The new journey needs a name of its own."
+	var folder_name: String = JourneyData.sanitize_folder_name(new_name)
+	if folder_name == _save_folder_name():
+		return "That name would save into this journey's own folder. Pick another."
+	var folder_abs: String = ProjectSettings.globalize_path(
+		SettingsService.get_journeys_dir() + "/" + folder_name
+	)
+	if DirAccess.dir_exists_absolute(folder_abs):
+		return "A journey folder named %s already exists. Pick another name." % folder_name
+	return ""
+
+
+func _on_split_confirmed(
+	modal: Control,
+	name_edit: LineEdit,
+	start_pick: OptionButton,
+	problem_lbl: Label,
+	ids: Array,
+	canvas_picks: Dictionary,
+	start_choices: Array
+) -> void:
+	var new_name: String = name_edit.text.strip_edges()
+	var problem: String = _split_name_problem(new_name)
+	if problem != "":
+		problem_lbl.text = problem
+		problem_lbl.visible = true
+		return
+	var start: String = str(ids[0])
+	if start_pick != null and start_pick.selected >= 0:
+		start = str(start_choices[start_pick.selected])
+	elif not start_choices.is_empty():
+		start = str(start_choices[0])
+	modal.queue_free()
+	_run_split(ids, canvas_picks, start, new_name)
+
+
+# The split, step by step. A step that fails stops it and says what is where: before the new journey is
+# written nothing is split, and this journey is at most saved.
+func _run_split(ids: Array, canvas_picks: Dictionary, start: String, new_name: String) -> void:
+	if _save_btn.disabled:
+		return
+	_save_btn.disabled = true
+	_reset_save_state()
+	# 1. This journey as it is now, unsaved work included, with the save's own dialogs and progress. It
+	# stays open: the steps below go on from it.
+	_drop_badge_caches()
+	var saved: bool = await _do_save(true)
+	_drop_badge_caches()
+	if not saved:
+		_save_btn.disabled = false
+		_show_status("Nothing was split: this journey has to be saved first.", true)
+		return
+	# Up until the split is done, so nothing is edited in between.
+	var progress: Control = _create_split_progress_modal()
+	add_child(progress)
+	var problem: String = ""
+	if not _reload_the_saved_journey():
+		problem = "This journey was saved, but could not be read back, so nothing was split. Open it again from the catalogue."
+	else:
+		problem = await _split_the_saved_journey(ids, canvas_picks, start, new_name, progress)
+	progress.queue_free()
+	_save_btn.disabled = false
+	if problem != "":
+		_show_save_error_modal(
+			"SPLIT NOT FINISHED",
+			"The split stopped part way.",
+			[
+				{
+					"cause": "split",
+					"item": "Split into a sequel",
+					"detail": problem,
+					"hint": "",
+				}
+			]
+		)
+
+
+# Steps 2 and 3, from this journey as just saved and read back: the new journey is built from the saved
+# file (JourneySplit) and written beside it, then this journey's file is written again without the moved
+# nodes. Returns "" when both are on disk, else what went wrong.
+func _split_the_saved_journey(
+	ids: Array, canvas_picks: Dictionary, start: String, new_name: String, progress: Control
+) -> String:
+	var folder: String = _original_journey_folder
+	var saved_data: Dictionary = JourneyScanner._read_raw_json(folder)
+	if saved_data.is_empty():
+		return "This journey was saved, but its file could not be read back. Nothing was split."
+	match JourneySplit.can_split_journey(saved_data):
+		JourneySplit.REFUSED_LOCKED:
+			return "A locked journey can't be split. It is saved; nothing was split."
+		JourneySplit.REFUSED_RENDITION:
+			return "An old rendition can't be split. Convert it first. Nothing was split."
+		JourneySplit.REFUSED_OLD_FORMAT:
+			return "This journey was saved in an old format that can't be split. Nothing was split."
+	var graph: Dictionary = JourneyGraph.from_json(saved_data.duplicate(true))
+	var saved_default_aftercare: String = (
+		str(saved_data.get("FinishNode", "")) if bool(saved_data.get("AllowFinish", false)) else ""
+	)
+	if not (
+		JourneySplit
+		. check(graph, ids, saved_default_aftercare, JourneySequel.parse_link(saved_data))
+		. is_empty()
+	):
+		return "As saved, the selection can no longer be split. This journey is saved; nothing was split. Select the nodes again and split again."
+	var plan: Dictionary = JourneySplit.plan_of(graph, ids)
+	var start_choices: Array = plan["start_choices"]
+	if not start_choices.has(start) and not start_choices.is_empty():
+		start = str(start_choices[0])
+	var notes: Array = canvas_picks.get("notes", [])
+	var groups: Array = canvas_picks.get("groups", [])
+	var sequel: Dictionary = JourneySplit.sequel_journey(
+		saved_data, ids, notes, plan, start, JourneyData.new_journey_id(), new_name, groups
+	)
+	var remainder: Dictionary = JourneySplit.journey_without(
+		saved_data, ids, notes, plan, new_name, groups
+	)
+	var folder_files: Array = _files_in_journey_folder(folder)
+
+	# 2. The new journey.
+	_update_modal_label(progress, 'Writing "%s"…' % new_name)
+	var sequel_folder_name: String = JourneyData.sanitize_folder_name(new_name)
+	var not_written: String = await _write_split_sequel(
+		sequel,
+		RenditionConverter.copies_a_journey_names(folder_files, sequel),
+		folder,
+		sequel_folder_name,
+		progress
+	)
+	if not_written != "":
+		return "%s This journey is saved as it was; nothing was split." % not_written
+
+	# 3. This journey again, without the moved nodes. The undo step is the journey as it was saved a moment
+	# ago, whose paths are good, except that the moved nodes' files are now read from the new journey's
+	# folder: below, they leave this one.
+	_update_modal_label(progress, "Saving this journey again…")
+	var sequel_folder: String = SettingsService.get_journeys_dir() + "/" + sequel_folder_name
+	var before_split: Dictionary = _graph_snapshot()
+	var nodes_before: Dictionary = before_split["nodes"]
+	for id: Variant in ids:
+		if nodes_before.has(str(id)):
+			nodes_before[str(id)] = JourneySplit.repointed(
+				nodes_before[str(id)], folder, sequel_folder
+			)
+	before_split[SPLIT_UNDO_KEY] = new_name
+	if not JourneySeal.write_file(folder + "/journey.json", remainder):
+		return (
+			'The new journey "%s" was written, but this journey could not be saved again without the moved nodes, so both hold them now. Delete them from one of the two.'
+			% new_name
+		)
+	# What only the moved nodes named is in the new journey now. Left here, a release of this journey, which
+	# packs its whole folder, would carry it.
+	var folder_abs: String = ProjectSettings.globalize_path(folder)
+	for file_name: String in JourneySplit.files_left_behind(
+		folder_files, saved_data, remainder, sequel
+	):
+		DirAccess.remove_absolute(folder_abs.path_join(file_name))
+	if not _reload_the_saved_journey():
+		return (
+			'The new journey "%s" is written and this journey is saved without the moved nodes, but it could not be read back. Open it again from the catalogue.'
+			% new_name
+		)
+	_finish_split(remainder, before_split, plan, new_name)
+	return ""
+
+
+# The files in the content/ and media/ folders of the journey in `folder`, in the shape RenditionConverter
+# plans copies in ([{layer, from, to}]), each keeping its name.
+func _files_in_journey_folder(folder: String) -> Array:
+	var folder_abs: String = ProjectSettings.globalize_path(folder)
+	var entries: Array = []
+	JourneyPackager._collect_dir(folder_abs, "content", entries)
+	JourneyPackager._collect_dir(folder_abs, "media", entries)
+	var files: Array = []
+	for entry: Dictionary in entries:
+		files.append({"layer": 0, "from": str(entry["rel"]), "to": str(entry["rel"])})
+	return files
+
+
+# Writes the new journey `sequel` (its journey.json data) into the journeys folder as `folder_name`, with
+# the files `copies` from `from_folder` (video hard-linked where the drive allows, as the converter does).
+# It is built aside under the name a save of it would use, so an interrupted split is offered for
+# clean-up like an interrupted save (_find_stale_staging_folders), and moved into place only when whole.
+# Returns "" once it is in place, else what went wrong.
+func _write_split_sequel(
+	sequel: Dictionary, copies: Array, from_folder: String, folder_name: String, progress: Control
+) -> String:
+	var journeys_root: String = SettingsService.get_journeys_dir()
+	var final_abs: String = ProjectSettings.globalize_path(journeys_root + "/" + folder_name)
+	if DirAccess.dir_exists_absolute(final_abs):
+		return "A journey folder named %s already exists." % folder_name
+	var staging_abs: String = ProjectSettings.globalize_path(
+		journeys_root + "/.~save_" + folder_name
+	)
+	if DirAccess.dir_exists_absolute(staging_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+	DirAccess.make_dir_recursive_absolute(staging_abs)
+	var bar: ProgressBar = progress.find_child("Bar", true, false) as ProgressBar
+	var not_copied: String = await RenditionConverter.copy_files_into(
+		copies, [from_folder], staging_abs, _show_split_progress.bind(bar)
+	)
+	if not_copied != "":
+		return "Could not copy %s into the new journey (drive full?)." % not_copied
+	if not JourneySeal.write_file(staging_abs.path_join("journey.json"), sequel):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return "The new journey's file could not be written."
+	if not JourneyPackager._swap_into_place(staging_abs, final_abs):
+		JourneyData.delete_dir_recursive(staging_abs)
+		return "The new journey's folder could not be created."
+	return ""
+
+
+func _show_split_progress(fraction: float, bar: ProgressBar) -> void:
+	if bar != null:
+		bar.value = fraction
+
+
+func _create_split_progress_modal() -> Control:
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"SPLITTING INTO A SEQUEL", UITheme.CYAN, Vector2i(520, 200)
+	)
+	var vbox: VBoxContainer = parts["vbox"]
+	var step_lbl: Label = Label.new()
+	step_lbl.name = "RoundLabel"  # the name _update_modal_label looks for
+	UITheme.style_label(step_lbl, UITheme.WHITE_SOFT, 13, false)
+	step_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(step_lbl)
+	var bar: ProgressBar = ProgressBar.new()
+	bar.name = "Bar"
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 14)
+	vbox.add_child(bar)
+	return parts["modal"]
+
+
+# Puts this journey as it is saved back on screen, in place. After a save that stays in the builder the
+# paths it held are of files that save replaced, and the undo history is of them too, so it goes.
+func _reload_the_saved_journey() -> bool:
+	var folder: String = _original_journey_folder
+	var journey: Dictionary = JourneyScanner.parse_graph(folder, folder.get_file())
+	if journey.is_empty():
+		return false
+	_deselect_node()
+	_load_graph(journey)
+	_name_when_opened = _journey_name.strip_edges()
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_forget_the_audit()
+	_drop_badge_caches()
+	# The earlier journey's candidates and endings are read again when next asked for.
+	_sequel_candidates_read = false
+	_sequel_endings_folder = ""
+	_refresh_graph()
+	_side_renderer.show_journey_info_panel()
+	return true
+
+
+# The split is on disk and this journey is back on screen without the moved nodes: its saved length is
+# worked out again, `before_split` becomes the one undo step, and the hand-off cards and new endings are
+# selected so the author sees them.
+func _finish_split(
+	remainder: Dictionary, before_split: Dictionary, plan: Dictionary, new_name: String
+) -> void:
+	# The length saved a moment ago was of the journey with the moved nodes.
+	remainder["EstimatedDurationMs"] = _estimated_duration_ms()
+	JourneySeal.write_file(_original_journey_folder + "/journey.json", remainder)
+	_undo_stack.append(before_split)
+	_redo_stack.clear()
+	var made_here: Array = []
+	for hand_off: Dictionary in plan["hand_offs"]:
+		made_here.append(str(hand_off["id"]))
+	for ending: Dictionary in plan["endings"]:
+		made_here.append(str(ending["node"]))
+	_graph.set_selection(made_here)
+	_show_status(
+		(
+			'Split: "%s" is a new journey of %d node%s that continues this one. This journey is saved with %d hand-off card%s and %d new ending%s (selected). Ctrl+Z puts the nodes back here.'
+			% [
+				new_name,
+				(plan["moving"] as Array).size(),
+				"" if (plan["moving"] as Array).size() == 1 else "s",
+				(plan["hand_offs"] as Array).size(),
+				"" if (plan["hand_offs"] as Array).size() == 1 else "s",
+				(plan["endings"] as Array).size(),
+				"" if (plan["endings"] as Array).size() == 1 else "s",
+			]
+		),
+		false
+	)
 
 
 # ---------------------------------------------------------------------------
@@ -8277,15 +8739,42 @@ func _delete_stale_vib_files(dir_path: String, ch_key: String, keep_filename: St
 
 # Returns true if the given source-file path exists on disk. Used by validation
 # instead of FileAccess.file_exists so user:// paths and absolute paths both work.
+#
+# Two callers share these checkers. The SAVE (_collect_presave_issues) always asks the disk. The LIVE
+# BADGE pass (_compute_node_warnings, every canvas layout) answers from _badge_exists_cache while
+# _badge_pass_active is set — see _drop_badge_caches for when that cache is thrown away.
 func _save_source_exists(path: String) -> bool:
 	if path == "":
 		return false
-	return FileAccess.file_exists(ProjectSettings.globalize_path(path))
+	if not _badge_pass_active:
+		return FileAccess.file_exists(ProjectSettings.globalize_path(path))
+	if not _badge_exists_cache.has(path):
+		_badge_exists_cache[path] = FileAccess.file_exists(ProjectSettings.globalize_path(path))
+	return _badge_exists_cache[path]
+
+
+# Forgets every cached answer the live badges rely on, so the next layout asks the disk again. Called
+# when the app regains focus (files may have been moved in Explorer meanwhile) and around a save (which
+# re-points media paths into the journey's pool). Bumping the generation also invalidates the reused
+# warnings in _compute_node_warnings, whose signature includes it.
+func _drop_badge_caches() -> void:
+	_badge_exists_cache.clear()
+	_badge_cache_generation += 1
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_drop_badge_caches()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		# The window is closing with the builder open: the work is kept as a draft, not lost.
+		if is_node_ready():
+			_keep_draft_if_changed()
 
 
 # Returns an Array of SaveError dicts for all problems found in the graph. An empty array
 # means the journey is safe to save.
 func _collect_presave_issues() -> Array:
+	_badge_pass_active = false  # belt and braces: a save is never answered from the badge cache
 	return _collect_presave_issues_graph()
 
 
@@ -8307,11 +8796,12 @@ func _collect_journey_meta_issues(issues: Array) -> void:
 			)
 		)
 	else:
-		# Rename-collision guard. If the sanitized name maps to a folder that
-		# already exists AND it's not the journey we're editing, the swap at
-		# the end of save would wipe that other journey's data. Refuse here.
-		var sanitized_jn: String = JourneyData.sanitize_folder_name(jn)
-		var target_journey_dir: String = SettingsService.get_journeys_dir() + "/" + sanitized_jn
+		# Rename-collision guard. If the folder this save goes to already exists AND it's not the
+		# journey we're editing, the swap at the end of save would wipe that other journey's data.
+		# Refuse here. (Unrenamed, a journey saves to its own folder: _save_folder_name.)
+		var target_journey_dir: String = (
+			SettingsService.get_journeys_dir() + "/" + _save_folder_name()
+		)
 		var target_abs: String = ProjectSettings.globalize_path(target_journey_dir)
 		var original_abs: String = ""
 		if _original_journey_folder != "":
@@ -8525,6 +9015,8 @@ func _collect_settings_library_issues(issues: Array) -> void:
 func _collect_presave_issues_graph() -> Array:
 	var issues: Array = []
 	_collect_settings_library_issues(issues)
+	_collect_minigame_image_issues(issues, _journey_minigames)
+	_collect_style_file_issues(issues, _journey_style)
 	_collect_journey_meta_issues(issues)
 
 	var nodes: Dictionary = _graph_model.get("nodes", {})
@@ -8577,11 +9069,15 @@ func _collect_presave_issues_graph() -> Array:
 		for k: int in range(before, issues.size()):
 			(issues[k] as Dictionary)["node_id"] = id
 
+	_collect_sequel_start_issues(issues, nodes)
+
 	# Structural graph validation (L4): block on graphs the runtime can't cleanly play — a missing
 	# start, an edge to a deleted node, a cycle (the DAG walk would loop forever), or an unreachable
 	# node. Unreachable nodes block so a saved journey never carries media that's never played (a
 	# storage concern): the author must wire the orphan into the flow or delete it before saving.
-	for gi: Dictionary in JourneyGraph.validate_graph(_graph_model, _journey_finish_node):
+	for gi: Dictionary in JourneyGraph.validate_graph(
+		_graph_model, _journey_finish_node, _sequel_start_nodes()
+	):
 		var m: Dictionary = _structural_issue_to_presave(gi)
 		if not m.is_empty():
 			# validate_graph carries the offending node's id (empty for no_start) — thread it
@@ -8593,8 +9089,30 @@ func _collect_presave_issues_graph() -> Array:
 	return issues
 
 
-# Maps one JourneyGraph.validate_graph issue to a presave-issue dict (shared by the base + rendition
-# collectors). Returns {} for an unknown kind.
+# A STARTS FROM row whose node was deleted: runs continued from that ending start at START instead, which
+# the author should hear about. A warning, not a block: the journey still plays.
+func _collect_sequel_start_issues(issues: Array, nodes: Dictionary) -> void:
+	for row: Dictionary in JourneySequel.rows_without_their_start(_journey_sequel_link, nodes):
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_SEQUEL_START_GONE,
+					"item": "Starts from",
+					"detail":
+					(
+						'The node a run continued from "%s" starts at is gone, so it starts at START.'
+						% JourneySequel.row_label(row)
+					),
+					"hint":
+					"Pick another node under STARTS FROM in the journey's info, or clear the row.",
+					"warn_only": true,
+				}
+			)
+		)
+
+
+# Maps one JourneyGraph.validate_graph issue to a presave-issue dict. Returns {} for an unknown kind.
 func _structural_issue_to_presave(gi: Dictionary) -> Dictionary:
 	match str(gi.get("kind", "")):
 		"no_start":
@@ -8680,40 +9198,6 @@ func _graph_issue_label(node_id: String) -> String:
 		"loop_end":
 			return "A Loop End"
 	return "A node"
-
-
-# Boss ENCOUNTER validation, run through the timeline's own validate() — the same call that drives the
-# encounter editor's warnings, so what the editor flags is exactly what blocks the save rather than two
-# rules drifting apart.
-#
-# The round's LENGTH is passed when known. An unsaved round has none, and validate() then skips the
-# checks that need it (overlapping attacks, events past the end) while still catching the content
-# problems — an attack with no funscript, an empty cue, an effect window applying nothing. Guessing a
-# length would produce confident, wrong complaints.
-func _save_check_encounter(data: Dictionary, ctx: String, issues: Array) -> void:
-	# Only a BOSS round plays its encounter (GameLoop._load_round_timeline), so a timeline left behind on
-	# a round switched back to normal/effect is dormant data — it must not block the save.
-	if str(data.get("round_type", "normal")) != "boss":
-		return
-	var raw: Variant = data.get("timeline", {})
-	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
-		return
-	var length_ms: int = int(data.get("length_ms", 0))
-	var found: Array = RoundTimeline.validate(raw as Dictionary, length_ms)
-	found.append_array(RoundTimeline.qte_issues(raw as Dictionary, _journey_minigames, length_ms))
-	for issue: Dictionary in found:
-		(
-			issues
-			. append(
-				{
-					"cause": CAUSE_ENCOUNTER_INVALID,
-					"item": "%s — encounter" % ctx,
-					"detail": str(issue.get("message", "")),
-					"hint":
-					"Open the round's BUILD ENCOUNTER editor; the block is highlighted there.",
-				}
-			)
-		)
 
 
 # Graph fork authoring checks (3c-ii): a fork's choices are its out-edges. Mirrors the tree's
@@ -8935,6 +9419,7 @@ func _save_check_fork_graph(node: Dictionary, ctx: String, issues: Array) -> voi
 					}
 				)
 			)
+	_save_check_sequel_ticks(node, ctx, issues)
 	for ei in edges.size():
 		# A missing choice image used to slip through presave and fail deep inside the save instead,
 		# as a file-copy abort carrying no node — so the error row couldn't navigate to the fork.
@@ -8967,6 +9452,45 @@ func _save_check_fork_graph(node: Dictionary, ctx: String, issues: Array) -> voi
 			)
 
 
+# The fork's ONLY WITH A SEQUEL THAT CONTINUES FROM HERE ticks (SERIES_DESIGN.md section 3.9.3). A player
+# without the sequel must have a choice left to pick, so a fork with every choice ticked can't be saved. A
+# ticked timeout choice saves with a warning: for that player the timer takes another choice at random.
+func _save_check_sequel_ticks(node: Dictionary, ctx: String, issues: Array) -> void:
+	var fork_data: Dictionary = node.get("data", {})
+	var edges: Array = node.get("out", [])
+	var nodes: Dictionary = _graph_model.get("nodes", {})
+	if JourneySequel.every_choice_needs_sequel(fork_data, edges, nodes):
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_FORK_UNDERFILLED,
+					"item": ctx,
+					"detail":
+					"Every choice is ticked ONLY WITH A SEQUEL THAT CONTINUES FROM HERE, so a player without the sequel would have nothing to pick.",
+					"hint": "Untick at least one choice, so every player has a way on.",
+				}
+			)
+		)
+	elif JourneySequel.timeout_choice_needs_sequel(fork_data, edges, nodes):
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_FORK_UNDERFILLED,
+					"item": ctx,
+					"detail":
+					(
+						"The auto-advance timeout takes Choice %d, which is only offered with a sequel installed. A player without the sequel gets a random choice instead."
+						% (int(fork_data.get("timeout_path", -1)) + 1)
+					),
+					"hint": "Pick another choice under ON AUTO-ADVANCE TIMEOUT.",
+					"warn_only": true,
+				}
+			)
+		)
+
+
 func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> void:
 	var name: String = (round_data.get("name", "") as String).strip_edges()
 	var label: String = '%s "%s"' % [ctx, name] if name != "" else ctx
@@ -8976,11 +9500,9 @@ func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> vo
 	# duration proxy; an out-point past the end is fine (ffmpeg stops at the end). Only the
 	# first offender is reported — a ×30 repeat of a bad window would emit thirty copies.
 	var segments: Array = JourneyData.normalize_segments(round_data)
-	var fs_len: int = int(
-		JourneyData.read_funscript_stats(str(round_data.get("funscript_path", ""))).get(
-			"length_ms", 0
-		)
-	)
+	# Read on first need: the funscript is only consulted for a segment that starts past 0, and most
+	# rounds have none — this also runs for every round on every canvas layout (the live badges).
+	var fs_len: int = -1
 	for i: int in segments.size():
 		var seg: Dictionary = segments[i]
 		var s_in: int = int(seg.get("in_ms", 0))
@@ -9003,6 +9525,12 @@ func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> vo
 				)
 			)
 			break
+		if s_in > 0 and fs_len < 0:
+			fs_len = int(
+				JourneyData.read_funscript_stats(str(round_data.get("funscript_path", ""))).get(
+					"length_ms", 0
+				)
+			)
 		if s_in > 0 and fs_len > 0 and s_in >= fs_len:
 			(
 				issues
@@ -9042,6 +9570,8 @@ func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> vo
 	if str(round_data.get("round_type", "normal")) == "pool":
 		_save_check_pool_entries(round_data, label, issues)
 		return
+
+	_save_check_encounter(round_data, label, issues)
 
 	# Required: funscript.
 	var fs: String = round_data.get("funscript_path", "")
@@ -9123,6 +9653,22 @@ func _save_check_round(round_data: Dictionary, ctx: String, issues: Array) -> vo
 				)
 			)
 
+	# The sound that replaces the video's own.
+	var replacement_audio: String = str(round_data.get("replacement_audio", ""))
+	if replacement_audio != "" and not _save_source_exists(replacement_audio):
+		(
+			issues
+			. append(
+				{
+					"cause": CAUSE_MISSING_SOURCE,
+					"item": label,
+					"detail": "Replacement audio no longer exists at: %s" % replacement_audio,
+					"hint":
+					"Re-drag the audio file under NON-GAMEPLAY MODIFIERS, or remove it there.",
+				}
+			)
+		)
+
 	# Boss intro image.
 	var boss_image: String = round_data.get("boss_image", "")
 	if boss_image != "" and not _save_source_exists(boss_image):
@@ -9174,6 +9720,52 @@ func _save_check_pool_entries(round_data: Dictionary, label: String, issues: Arr
 		)
 		_save_check_pool_source(str(e.get("video_path", "")), "video", elabel, issues)
 		_save_check_pool_source(str(e.get("funscript_path", "")), "funscript", elabel, issues)
+		_save_check_encounter(e, elabel, issues)
+
+
+# The boss encounter editor's own checks (RoundTimeline.validate and qte_issues), so an author who has
+# closed the editor still hears about them. One warning per encounter, naming the first problem and how
+# many there are: each block in the editor carries its own ⚠ with the full list. Warnings only, since
+# every one of them still plays, just not as the author meant.
+#
+# Checked against the length the encounter was last saved for (built_for_ms), because probing the video
+# here would run on every canvas layout. An encounter with no length on record skips the checks that
+# need one (overlaps, events past the end), as the editor itself does without a clip.
+func _save_check_encounter(round_data: Dictionary, label: String, issues: Array) -> void:
+	if str(round_data.get("round_type", "normal")) != "boss":
+		return
+	var raw: Variant = round_data.get("timeline", {})
+	if not (raw is Dictionary):
+		return
+	var timeline: Dictionary = raw
+	if (
+		(timeline.get("events", []) as Array).is_empty()
+		and (timeline.get("segments", []) as Array).is_empty()
+	):
+		return
+	var length_ms: int = maxi(0, int(timeline.get("built_for_ms", 0)))
+	var found: Array = RoundTimeline.validate(timeline, length_ms)
+	found.append_array(RoundTimeline.qte_issues(timeline, _journey_minigames, length_ms))
+	if found.is_empty():
+		return
+	var first: String = str((found[0] as Dictionary).get("message", ""))
+	var detail: String = (
+		"Its boss fight has a problem: %s" % first
+		if found.size() == 1
+		else "Its boss fight has %d problems. The first: %s" % [found.size(), first]
+	)
+	(
+		issues
+		. append(
+			{
+				"cause": CAUSE_ENCOUNTER_ISSUE,
+				"item": label,
+				"detail": detail,
+				"hint": "Open ◆ EDIT BOSS FIGHT: each block marked ⚠ says what is wrong with it.",
+				"warn_only": true,
+			}
+		)
+	)
 
 
 # Flags a single required encounter source (video / funscript): absent, or set but
@@ -9396,7 +9988,14 @@ func _save_check_minigame(data: Dictionary, ctx: String, issues: Array) -> void:
 	elif definition.is_empty():
 		detail = "Plays a game that is no longer in the journey's mini-game library."
 	elif not MiniGameLibrary.HOST_NODE in MiniGameLibrary.KIND_HOSTS[definition["kind"]]:
-		detail = "Plays a game that only runs during a boss encounter, not between rounds."
+		detail = "Plays a game that only runs during a boss fight, not between rounds."
+	var hint: String = "Pick a game for this node in its side panel, or delete the node."
+	if detail == "" and MiniGameLibrary.lacks_its_picture(definition):
+		detail = "Plays a Slide Puzzle that has no picture to cut into tiles."
+		hint = "Add a PICTURE in the game's editor (JOURNEY INFO → MANAGE MINI-GAMES)."
+	if detail == "" and MiniGameLibrary.has_nothing_to_ask(definition):
+		detail = "Plays a Quiz with no question that can be asked."
+		hint = "Write a question with at least two answers in the game's editor (JOURNEY INFO → MANAGE MINI-GAMES)."
 	if detail != "":
 		(
 			issues
@@ -9405,7 +10004,7 @@ func _save_check_minigame(data: Dictionary, ctx: String, issues: Array) -> void:
 					"cause": CAUSE_MINIGAME_INVALID,
 					"item": ctx,
 					"detail": detail,
-					"hint": "Pick a game for this node in its side panel, or delete the node.",
+					"hint": hint,
 				}
 			)
 		)

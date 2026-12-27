@@ -224,6 +224,12 @@ public partial class FunscriptPlayer : Node
     private const double OscillateTickIntervalMs = 100.0;
     private const double OscillateSendStep = 0.01;
     private const double OscillateMaxChangePerSec = 1.5;
+    // A beat (a note in Echo): stroke-driven channels jump to this share of full speed until the beat is over,
+    // and drop back as sharply. A beat that eased in and out would be a swell, not a beat.
+    // How hard a game's beat drives a device that has a level and no position (an oscillator, a vibrator).
+    private const double GameBeatFraction = 0.85;
+    private ulong _gameBeatUntilMs = 0;
+    private bool _oscWasOnBeat = false;
     private const double ActivityDecayHalfLifeMs = 2000.0;
     private bool _outputResolved = false;
     private int _rangeMin = 0;
@@ -245,6 +251,17 @@ public partial class FunscriptPlayer : Node
     private bool _fillerGoingToLo = false; // false = first command goes to hi
     private double _fillerVibTickMs = 0.0;
     private const double FillerVibTickIntervalMs = 50.0;
+
+    // Secondary axes a mini-game has asked to go with the filler's stroke (SetFillerFollower): where each is when
+    // the stroke is at its bottom, halfway up, at its top and halfway down, in the 0-100 space scripts use.
+    private readonly System.Collections.Generic.Dictionary<string, (double Bottom, double Rising, double Top, double Falling)>
+        _fillerFollowers =
+            new System.Collections.Generic.Dictionary<string, (double Bottom, double Rising, double Top, double Falling)>();
+    // The half stroke under way: how long it was sent to take, and whether its followers have been sent on from its
+    // middle to its end. Kept apart from _fillerHalfCycleMs, which a game may change mid-stroke (a red light), so
+    // the followers still finish with the stroke that was already sent.
+    private double _fillerStrokeUnderWayMs = 0.0;
+    private bool _fillerFollowersPastMiddle = false;
 
     // Ease-in state — blends output from neutral (50) toward the script position
     // at the start of each round, journey, or resume-from-pause. Timed in PLAYED time, not on the
@@ -1437,10 +1454,34 @@ public partial class FunscriptPlayer : Node
         _fillerElapsedMs = 0.0;
         _fillerGoingToLo = false; // first stroke goes to hi, then alternates
         _fillerVibTickMs = 0.0;
+        _fillerFollowers.Clear(); // a new stroke never inherits another's followers
         _fillerActive = true;
         ResolveOutput();
         SendRestimManualState();
         _SendFillerCommand(); // fire immediately so there's no leading silence
+    }
+
+    // Moves the stroke itself for a mini-game's tap, over `durationMs`: `position` is 0-100 of the player's own
+    // stroke range. For a filler at rest (lo == hi), whose own commands only say "stay"; a filler that is stroking
+    // would overrule it at its next half cycle. Linear strokers only, serial or Buttplug.
+    public void MoveFillerStroke(int position, int durationMs)
+    {
+        if (!_fillerActive || _playing)
+            return;
+        double target = _rangeMin + (_rangeMax - _rangeMin) * Math.Clamp(position, 0, 100) / 100.0;
+        uint dur = (uint)Math.Max(1, durationMs);
+        if (_strokeBackend == StrokeBackend.Serial)
+        {
+            var serial = _serial;
+            if (serial != null && serial.SerialConnected)
+                serial.SendLinear(dur, target / 100.0);
+        }
+        else if (_strokeBackend == StrokeBackend.Buttplug)
+        {
+            var bp = _buttplug;
+            if (bp != null && bp.BpConnected && _strokeDeviceIndex >= 0)
+                bp.SendLinear(_strokeDeviceIndex, dur, target / 100.0);
+        }
     }
 
     // Moves one secondary axis for a mini-game, over `durationMs`. Serial only, like all synthesised motion: restim
@@ -1459,9 +1500,57 @@ public partial class FunscriptPlayer : Node
         _synthesisedDriving.Add(axis);  // so EaseToNeutral brings it home
     }
 
+    // Makes one secondary axis go with the filler's stroke for a mini-game, until the filler stops. It is given a
+    // place for the stroke's bottom, halfway up, its top and halfway down, and moves from each to the next in step
+    // with the stroke, so it can go straight with it or curve around it. Meant for a full stroke; call it as the
+    // stroke starts, and the axis joins the half stroke under way. Serial only, like MoveGameAxis.
+    public void SetFillerFollower(string axis, double atBottom, double halfwayUp, double atTop, double halfwayDown)
+    {
+        _fillerFollowers[axis] = (atBottom, halfwayUp, atTop, halfwayDown);
+        if (_fillerActive)
+            SendFillerFollowers();
+    }
+
+    // Leaves the following axes where they are, free for a movement of their own.
+    public void ClearFillerFollowers() => _fillerFollowers.Clear();
+
+    // The place a following axis is heading for: the middle of the half stroke under way, or its end once the
+    // middle has passed. Pure — public for the gdUnit suite, like AutoTwistStep.
+    public double FillerFollowerTarget(
+        bool strokeGoingDown, bool pastMiddle, double atBottom, double halfwayUp, double atTop, double halfwayDown)
+    {
+        if (pastMiddle)
+            return strokeGoingDown ? atBottom : atTop;
+        return strokeGoingDown ? halfwayDown : halfwayUp;
+    }
+
+    // Sends every following axis on to its next place, to arrive there when the stroke does.
+    private void SendFillerFollowers()
+    {
+        if (_fillerFollowers.Count == 0 || _playing)
+            return;
+        var serial = _serial;
+        if (serial == null || !serial.SerialConnected)
+            return;
+        double arriveAtMs = _fillerFollowersPastMiddle ? _fillerStrokeUnderWayMs : _fillerStrokeUnderWayMs / 2.0;
+        uint durationMs = (uint)Math.Max(1.0, arriveAtMs - _fillerElapsedMs);
+        foreach (var follower in _fillerFollowers)
+        {
+            string axis = follower.Key;
+            double scriptPos = FillerFollowerTarget(
+                _fillerGoingToLo, _fillerFollowersPastMiddle,
+                follower.Value.Bottom, follower.Value.Rising, follower.Value.Top, follower.Value.Falling);
+            (int axisMin, int axisMax) = GetAxisRange(axis);
+            double pos = SecondaryAxisOutput(scriptPos, axisMin, axisMax, 1.0);
+            serial.SendAxis(axis, durationMs, pos / 100.0);
+            _synthesisedDriving.Add(axis);  // so EaseToNeutral brings it home
+        }
+    }
+
     // Stop the filler and ease the device back to neutral.
     public void StopFiller()
     {
+        _fillerFollowers.Clear();
         if (!_fillerActive) return;
         _fillerActive = false;
         EaseToNeutral();
@@ -1718,8 +1807,17 @@ public partial class FunscriptPlayer : Node
             if (_fillerElapsedMs >= _fillerHalfCycleMs)
             {
                 _fillerElapsedMs -= _fillerHalfCycleMs;
+                // More than a whole half stroke behind (a stroke taken up again after a rest): begin this one
+                // afresh rather than turn round again on each of the next frames to catch up.
+                if (_fillerElapsedMs >= _fillerHalfCycleMs)
+                    _fillerElapsedMs = 0.0;
                 _fillerGoingToLo = !_fillerGoingToLo;
                 _SendFillerCommand();
+            }
+            else if (!_fillerFollowersPastMiddle && _fillerElapsedMs >= _fillerStrokeUnderWayMs / 2.0)
+            {
+                _fillerFollowersPastMiddle = true;
+                SendFillerFollowers();
             }
 
             // Vibrators can't interpolate — update mapped actuators frequently with a triangle wave.
@@ -1773,6 +1871,19 @@ public partial class FunscriptPlayer : Node
         }
     }
 
+    /// One beat, lasting `lastsMs`, on the devices that have a level and no position: the oscillating
+    /// devices that follow the stroke, and every vibrator. A mini-game's note, for devices that can't
+    /// answer a single stroke. Only while a game's stroke runs between rounds.
+    public void BeatLevelDevices(int lastsMs)
+    {
+        if (!_fillerActive || _playing || (_oscRoutes.Count == 0 && _vibeRoutes.Count == 0))
+            return;
+        _gameBeatUntilMs = Time.GetTicksMsec() + (ulong)Math.Max(1, lastsMs);
+        // On the next frame, not up to a tick later.
+        _oscTickMs = OscillateTickIntervalMs;
+        _fillerVibTickMs = FillerVibTickIntervalMs;
+    }
+
     // Eases each oscillate channel toward the speed its source asks for and sends it when it moved.
     // Nothing runs while playback is stopped or paused, except a storyboard's filler stroke.
     private void TickOscillate(double dtSec)
@@ -1782,6 +1893,11 @@ public partial class FunscriptPlayer : Node
             return;
         bool running = _playing || _fillerActive;
         double strokeFraction = OscillateStrokeFraction();
+        bool onBeat = _fillerActive && !_playing && Time.GetTicksMsec() < _gameBeatUntilMs;
+        bool beatJustEnded = _oscWasOnBeat && !onBeat;
+        _oscWasOnBeat = onBeat;
+        if (onBeat)
+            strokeFraction = GameBeatFraction;
         for (int i = 0; i < _oscRoutes.Count; i++)
         {
             var route = _oscRoutes[i];
@@ -1792,7 +1908,9 @@ public partial class FunscriptPlayer : Node
                 _ => strokeFraction,
             };
             double target = running ? OscillateSpeed(fraction, route.Min, route.Max) : 0.0;
-            double speed = OscillateEase(_oscSpeed[i], target, dtSec);
+            bool followsTheStroke = route.Source != "vibe1" && route.Source != "vibe2";
+            bool sharp = followsTheStroke && (onBeat || beatJustEnded);
+            double speed = sharp ? target : OscillateEase(_oscSpeed[i], target, dtSec);
             _oscSpeed[i] = speed;
             bool stopping = speed <= 0.0 && _oscSent[i] != 0.0;
             if (stopping || Math.Abs(speed - _oscSent[i]) >= OscillateSendStep)
@@ -2050,6 +2168,10 @@ public partial class FunscriptPlayer : Node
             if (bp != null && bp.BpConnected && _strokeDeviceIndex >= 0)
                 bp.SendLinear(_strokeDeviceIndex, dur, target / 100.0);
         }
+
+        _fillerStrokeUnderWayMs = dur;
+        _fillerFollowersPastMiddle = false;
+        SendFillerFollowers();
     }
 
     // Compute current triangle-wave intensity for a vibrator and send it.
@@ -2065,9 +2187,20 @@ public partial class FunscriptPlayer : Node
         var bp = _buttplug;
         if (bp == null || !bp.BpConnected)
             return;
-        double intensity = Math.Clamp(pos / 100.0 * _vibeIntensity, 0.0, 1.0);
+        double level = Time.GetTicksMsec() < _gameBeatUntilMs ? GameBeatFraction : pos / 100.0;
+        double intensity = Math.Clamp(level * _vibeIntensity, 0.0, 1.0);
         foreach (var route in _vibeRoutes)
             bp.SendVibrateChannel(route.Index, route.Channel, intensity);
+    }
+
+    // The devices changed while a round plays (an Intiface device came back, perhaps under another
+    // number, or left): the routing is worked out again now, where it otherwise waits for the next pause
+    // or round. Nothing to do while nothing plays: the next Play resolves it anyway.
+    public void ResolveOutputAgain()
+    {
+        _outputResolved = false;
+        if (_playing)
+            ResolveOutput();
     }
 
     private void ResolveOutput()

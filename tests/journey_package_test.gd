@@ -81,7 +81,9 @@ func test_manifest_round_trip() -> void:
 
 
 func test_manifest_rejects_newer_format() -> void:
-	var m := JourneyPackage.parse_manifest({"PackageFormat": JourneyPackage.PACKAGE_FORMAT + 1})
+	var m := JourneyPackage.parse_manifest(
+		{"PackageFormat": JourneyPackage.NEWEST_READABLE_FORMAT + 1}
+	)
 	assert_bool(m["ok"]).is_false()
 	assert_str(str(m["error"])).is_equal("newer_format")
 
@@ -99,22 +101,16 @@ func test_node_counts() -> void:
 	assert_int(int(c["shops"])).is_equal(1)
 
 
-# A rendition journey.json packages with Type "rendition" and carries its ParentId through the manifest.
-func test_rendition_manifest_carries_parent() -> void:
-	var rend := {
-		"Type": "rendition",
-		"JourneyId": "j_r",
-		"ParentId": "j_base",
-		"Name": "Overlay",
-		"Nodes": []
-	}
-	var m := JourneyPackage.parse_manifest(JourneyPackage.build_manifest(rend, [], ""))
-	assert_str(str(m["type"])).is_equal("rendition")
-	assert_str(str(m["parent_id"])).is_equal("j_base")
-	# A plain journey manifest reports the default type and a blank parent.
+# A package made from a rendition by an older version says so in its Type, which is what the import
+# refuses it by.
+func test_an_old_rendition_package_is_told_by_its_type() -> void:
+	var old_package := JourneyPackage.parse_manifest({"PackageFormat": 1, "Type": "rendition"})
+	assert_bool(old_package["ok"]).is_true()
+	assert_str(str(old_package["type"])).is_equal("rendition")
+	# A journey's manifest says "journey", and so does one that says nothing.
 	var mj := JourneyPackage.parse_manifest(JourneyPackage.build_manifest(_demo_journey(), [], ""))
 	assert_str(str(mj["type"])).is_equal("journey")
-	assert_str(str(mj["parent_id"])).is_equal("")
+	assert_str(str(JourneyPackage.parse_manifest({"PackageFormat": 1})["type"])).is_equal("journey")
 
 
 # ── Slot id ──────────────────────────────────────────────────────────────────
@@ -229,6 +225,191 @@ func test_enumerate_rendition_overlay_assets() -> void:
 	assert_str(str(pack_of["content/fill__eeeeeeeeeeeeeeee.mp4"])).is_equal("free")
 
 
+# A split export packs only the files listed here, so a map backdrop that is not listed is left out of
+# both packs. A layer stores its file's bare name; the file is in media/.
+func test_map_backdrops_are_listed_as_the_authors_art() -> void:
+	var journey := {
+		"MapBackdrops":
+		[
+			{"Image": "map_1.png", "X": 0.0, "Y": 0.0, "Scale": 1.0, "Opacity": 0.6, "Rot": 0.0},
+			{"Image": "map_2.jpg"},
+			{"Image": ""},  # a layer with no picture has no file
+		]
+	}
+	var role_of: Dictionary = {}
+	var pack_of: Dictionary = {}
+	for a: Dictionary in JourneyPackage.enumerate_assets(journey):
+		role_of[a["rel"]] = a["role"]
+		pack_of[a["rel"]] = a["pack"]
+	assert_array(role_of.keys()).contains_exactly_in_any_order(
+		["media/map_1.png", "media/map_2.jpg"]
+	)
+	assert_str(str(role_of["media/map_1.png"])).is_equal(JourneyPackage.ROLE_IMAGE)
+	assert_str(str(pack_of["media/map_1.png"])).is_equal("paid")
+
+
+# A rendition's picture for a base item that has none is the rendition's own file.
+func test_a_renditions_item_pictures_are_listed() -> void:
+	var rendition := {
+		"Type": "rendition",
+		"ItemImages": [{"Item": "it_ammo", "Path": "content/ammo__%s.png" % FP_A}],
+	}
+	var assets := JourneyPackage.enumerate_assets(rendition)
+	assert_int(assets.size()).is_equal(1)
+	assert_str(str((assets[0] as Dictionary)["rel"])).is_equal("content/ammo__%s.png" % FP_A)
+	assert_str(str((assets[0] as Dictionary)["role"])).is_equal(JourneyPackage.ROLE_IMAGE)
+
+
+# Every file a saved journey refers to must be in the list, whatever key holds it: a split export ships
+# nothing else. The journey below has a file on every surface that can carry one; when a new surface is
+# added, add it here, and this fails until enumerate_assets lists it.
+func test_every_file_a_saved_journey_refers_to_is_listed() -> void:
+	var journey := _journey_with_a_file_everywhere()
+	var listed: Dictionary = {}
+	for a: Dictionary in JourneyPackage.enumerate_assets(journey):
+		listed[a["rel"]] = true
+	var referred_to: Array = []
+	_collect_file_references(journey, referred_to)
+	assert_int(referred_to.size()).is_greater(20)  # the search itself found the journey's files
+	for rel: String in referred_to:
+		assert_bool(listed.has(rel)).override_failure_message("not listed: " + rel).is_true()
+	assert_bool(listed.has("media/map_1.png")).is_true()  # stored as a bare name, so not found above
+
+
+# Every text value anywhere in the journey that is a path into its content/ or media/ folder.
+func _collect_file_references(value: Variant, found: Array) -> void:
+	if value is String:
+		var text: String = value
+		if (text.begins_with("content/") or text.begins_with("media/")) and not found.has(text):
+			found.append(text)
+	elif value is Array:
+		for element: Variant in value:
+			_collect_file_references(element, found)
+	elif value is Dictionary:
+		for key: Variant in value:
+			_collect_file_references((value as Dictionary)[key], found)
+
+
+# A boss round's timeline with a file on each surface it has: an attack's scripts, a cued picture, a
+# cued sound and its music.
+func _timeline_with_files(tag: String) -> Dictionary:
+	return {
+		"events":
+		[
+			{
+				"track": "attack",
+				"scripts":
+				{
+					"main": "content/%s_attack__1a1a1a1a1a1a1a1a.funscript" % tag,
+					"axes": {"R0": "content/%s_attack__2b2b2b2b2b2b2b2b.funscript" % tag},
+					"vibes": {"0": "content/%s_attack__3c3c3c3c3c3c3c3c.funscript" % tag},
+				},
+			},
+			{"track": "cast", "image": "content/%s_cast__4d4d4d4d4d4d4d4d.png" % tag},
+			{"track": "audio", "clip": "content/%s_cue__5e5e5e5e5e5e5e5e.ogg" % tag},
+		],
+		"bgm": {"clip": "content/%s_bgm__6f6f6f6f6f6f6f6f.ogg" % tag},
+	}
+
+
+func _journey_with_a_file_everywhere() -> Dictionary:
+	var journey := _demo_journey()
+	# An override item takes the device over with scripts of its own, and any item can have a sound.
+	var items: Array = journey.get("Items", [])
+	(
+		items
+		. append(
+			{
+				"Id": "itm_takeover",
+				"Category": "override",
+				"Sound": "content/itemsound__7a7a7a7a7a7a7a7a.ogg",
+				"Scripts":
+				{
+					"Main": "content/takeover__8b8b8b8b8b8b8b8b.funscript",
+					"Axes": {"R0": "content/takeover__9c9c9c9c9c9c9c9c.funscript"},
+					"Vibes": {"0": "content/takeover__0d0d0d0d0d0d0d0d.funscript"},
+				},
+			}
+		)
+	)
+	journey["Items"] = items
+	var nodes: Array = journey["Nodes"]
+	(
+		nodes
+		. append_array(
+			[
+				{
+					"id": "boss",
+					"type": "round",
+					"data":
+					{
+						"estim_scripts": {"A": "content/boss_estim__7f7f7f7f7f7f7f7f.funscript"},
+						"timeline": _timeline_with_files("boss"),
+						"pool_entries": [{"timeline": _timeline_with_files("poolboss")}],
+					},
+				},
+				{
+					"id": "pool",
+					"type": "round",
+					"data":
+					{
+						"vib_scripts": {"V0": "content/vib__4444444444444444.funscript"},
+						"pool_entries":
+						[
+							{
+								"video_path": "content/pool__5555555555555555.mp4",
+								"funscript_path": "content/pool__6666666666666666.funscript",
+								"boss_image": "content/poolboss__7777777777777777.png",
+								"axis_scripts": {"R0": "content/pool__8888888888888888.funscript"},
+								"vib_scripts": {"V0": "content/pool__9999999999999999.funscript"},
+							}
+						],
+					},
+				},
+				{
+					"id": "fork_scene",
+					"type": "fork",
+					"data":
+					{"image": "media/fork_bg.png", "bgm": "content/forkbgm__abababababababab.ogg"},
+					"out": [],
+				},
+				{
+					"id": "shop_scene",
+					"type": "shop",
+					"data":
+					{"image": "media/shop_bg.png", "bgm": "content/shopbgm__cdcdcdcdcdcdcdcd.ogg"},
+				},
+				{
+					"id": "checkpoint_scene",
+					"type": "checkpoint",
+					"data":
+					{"image": "media/checkpoint_bg.png", "bgm": "content/cp__efefefefefefefef.ogg"},
+				},
+				{
+					"id": "minigame_scene",
+					"type": "minigame",
+					"data":
+					{"image": "media/minigame_bg.png", "bgm": "content/mg__0101010101010101.ogg"},
+				},
+			]
+		)
+	)
+	journey["MiniGames"] = [
+		MiniGameLibrary.normalize_definition(
+			{"id": "mg_pairs", "kind": MemoryPairsGame.KIND, "faces": ["media/game_mg_pairs_0.png"]}
+		)
+	]
+	journey["Settings"] = [
+		{
+			"Backgrounds": [{"Path": "content/place__2323232323232323.png"}],
+			"Bgm": "content/placebgm__4545454545454545.ogg",
+		}
+	]
+	journey["Bgm"] = ["content/score__6767676767676767.ogg"]
+	journey["MapBackdrops"] = [{"Image": "map_1.png"}]
+	return journey
+
+
 func test_cover_is_free() -> void:
 	var assets := JourneyPackage.enumerate_assets(_demo_journey(), "media/cover.png")
 	var found := assets.filter(func(a: Dictionary) -> bool: return a["rel"] == "media/cover.png")
@@ -289,7 +470,124 @@ func test_partition_and_paid_pack_clean() -> void:
 	assert_bool(JourneyPackage.paid_pack_is_clean(assets)).is_false()
 
 
+# ── Import order ─────────────────────────────────────────────────────────────
+
+
+func _chosen(path: String, manifest: Dictionary) -> Dictionary:
+	return {"path": path, "manifest": manifest}
+
+
+# Picked in the worst order: each file needs the ones that must come before it.
+func test_files_chosen_together_are_imported_in_the_order_they_depend_on() -> void:
+	var files: Array = [
+		_chosen("video.fhj", {"ok": true, "pack": "video", "revision": 1}),
+		_chosen("update_3.fhj", {"ok": true, "pack": "scripts", "update_from": 1, "revision": 3}),
+		_chosen("update_2.fhj", {"ok": true, "pack": "scripts", "update_from": 1, "revision": 2}),
+		_chosen("old_rendition.fhj", {"ok": true, "pack": "full", "type": "rendition"}),
+		_chosen("scripts.fhj", {"ok": true, "pack": "scripts", "revision": 1}),
+	]
+	assert_array(JourneyPackage.import_order(files)).is_equal(
+		["scripts.fhj", "old_rendition.fhj", "update_2.fhj", "update_3.fhj", "video.fhj"]
+	)
+
+
+# A zip has no manifest and an unreadable file has a failed one; both go first, in the order given.
+func test_files_with_no_manifest_go_first_and_keep_their_order() -> void:
+	var files: Array = [
+		_chosen("video.fhj", {"ok": true, "pack": "video"}),
+		_chosen("old.zip", {}),
+		_chosen("broken.fhj", {"ok": false, "error": "not_a_package"}),
+	]
+	assert_array(JourneyPackage.import_order(files)).is_equal(
+		["old.zip", "broken.fhj", "video.fhj"]
+	)
+	assert_array(JourneyPackage.import_order([])).is_empty()
+
+
 # ── Import dedupe ────────────────────────────────────────────────────────────
+
+
+# A package's index says where each file sits. An entry pointing outside the stored files is a damaged
+# or hostile package, and must be refused before anything is read by it.
+func test_index_entries_inside_the_stored_files_are_accepted() -> void:
+	var files: Array = [
+		{"name": "journey.json", "offset": 12, "size": 100},
+		{"name": "content/a.mp4", "offset": 112, "size": 888},
+	]
+	assert_bool(JourneyPackager.index_entries_are_in_range(files, 1000)).is_true()
+	# JSON gives whole numbers back as floats.
+	var from_json: Array = [{"name": "journey.json", "offset": 12.0, "size": 100.0}]
+	assert_bool(JourneyPackager.index_entries_are_in_range(from_json, 1000)).is_true()
+	assert_bool(JourneyPackager.index_entries_are_in_range([], 1000)).is_true()
+
+
+func test_index_entries_outside_the_stored_files_are_refused() -> void:
+	var past_the_end: Array = [{"name": "a", "offset": 900, "size": 101}]
+	assert_bool(JourneyPackager.index_entries_are_in_range(past_the_end, 1000)).is_false()
+	var huge: Array = [{"name": "a", "offset": 0, "size": 9000000000000}]
+	assert_bool(JourneyPackager.index_entries_are_in_range(huge, 1000)).is_false()
+	var negative: Array = [{"name": "a", "offset": -5, "size": 10}]
+	assert_bool(JourneyPackager.index_entries_are_in_range(negative, 1000)).is_false()
+	# Two numbers so large that added together they would wrap round to a small one.
+	var wrapping: Array = [
+		{"name": "a", "offset": 4611686018427387904, "size": 4611686018427387904}
+	]
+	assert_bool(JourneyPackager.index_entries_are_in_range(wrapping, 1000)).is_false()
+
+
+func test_a_malformed_index_is_refused() -> void:
+	assert_bool(JourneyPackager.index_entries_are_in_range("not a list", 1000)).is_false()
+	assert_bool(JourneyPackager.index_entries_are_in_range(["not an entry"], 1000)).is_false()
+	var no_size: Array = [{"name": "a", "offset": 0}]
+	assert_bool(JourneyPackager.index_entries_are_in_range(no_size, 1000)).is_false()
+	var no_name: Array = [{"offset": 0, "size": 1}]
+	assert_bool(JourneyPackager.index_entries_are_in_range(no_name, 1000)).is_false()
+	var size_as_text: Array = [{"name": "a", "offset": 0, "size": "10"}]
+	assert_bool(JourneyPackager.index_entries_are_in_range(size_as_text, 1000)).is_false()
+
+
+# A master backup restores a journey as its maker's own, so only a journey made here has one.
+func test_only_a_journey_made_here_has_a_master_backup() -> void:
+	assert_str(JourneyPackager.master_backup_refusal(JourneyUpdate.ORIGIN_MASTER)).is_empty()
+	assert_str(JourneyPackager.master_backup_refusal(JourneyUpdate.ORIGIN_INSTALLED)).contains(
+		"installed from a package"
+	)
+	# From before revisions, nothing says whose the journey is: it is not backed up as a master until
+	# a save in the builder has made it one.
+	assert_str(JourneyPackager.master_backup_refusal(JourneyUpdate.ORIGIN_UNKNOWN)).contains(
+		"Save it in the builder once"
+	)
+
+
+# A journey's folder zipped on one computer carries that computer's release records and installed
+# record. They are not the journey: a copy installed from the zip leaves them out.
+func test_a_zip_installs_the_journey_but_not_the_zipping_computers_records() -> void:
+	for kept: String in [
+		"journey.json",
+		"content/clip__0123456789abcdef.mp4",
+		"media/cover.png",
+		"media/releases_poster.png",
+	]:
+		(
+			assert_bool(JourneyPackager.is_installed_from_a_zip(kept))
+			. override_failure_message(kept)
+			. is_true()
+		)
+	for left_out: String in ["releases/1.json", "releases/choices.json", "installed.json"]:
+		(
+			assert_bool(JourneyPackager.is_installed_from_a_zip(left_out))
+			. override_failure_message(left_out)
+			. is_false()
+		)
+
+
+# A journey imported as a copy is named so its card can be told from the original's.
+func test_a_copy_is_named_as_a_copy() -> void:
+	assert_str(JourneyPackager.copy_name("Ice Age")).is_equal("Ice Age (copy)")
+	assert_str(JourneyPackager.copy_name("  Ice Age  ")).is_equal("Ice Age (copy)")
+	assert_str(JourneyPackager.copy_name("")).is_equal("Journey (copy)")
+	# A package made from a copy: imported as a copy again, it isn't "(copy) (copy)".
+	assert_str(JourneyPackager.copy_name("Ice Age (copy)")).is_equal("Ice Age (copy)")
 
 
 func test_find_id_collision() -> void:

@@ -1,5 +1,708 @@
 # Changelog
 
+## v1.0.0
+
+### ◆ Mini-games
+
+- **Journey styles: a look and sound of your journey's own.** **JOURNEY INFO → JOURNEY STYLE → EDIT STYLE** sets it.
+  Every screen inside a journey takes it: storyboards, forks, shops, checkpoints, the inventory, the round's own
+  display, the map, mini-games and the end screen. A journey's **detail page** in the journey list is drawn in its
+  style too, so a player sees its look before they play. Styles never change what a colour or a sound means: good
+  and bad colours stay the player's colour mode's, and a Safe-Cracker's click still rises as the dial warms.
+  Players can turn every journey's style off with **OPTIONS → GENERAL → ACCESSIBILITY → JOURNEY STYLES**, and
+  mid-journey it takes effect at once. A journey with no style looks and sounds exactly as before, and an older
+  FHJ plays a styled journey with the app's own look.
+- **What each screen takes from a style.** The storyboard's bar floats in the style's frame, and SKIP and MAP
+  become small panels of it. A fork's title sits on a header panel, and its cards are cut to the frame with their
+  words on the style's surface. The shop's panel and item cards and the checkpoint's card are the style's, and so
+  are controls arranged on a backdrop, unless you gave a slot colours of its own. The inventory stays a drawer,
+  and its item cards take the frame and answer the pointer as the style's buttons do, each keeping the colour of
+  its class. During a round the HUD bar, its buttons and progress, the effect chips, toasts, gain pops, the
+  reveal, encounter and boss intro cards, the beat bar's track and hit line, and the finish button take the
+  style, with every meaning colour kept. The player's map sits in a panel of the style, its nodes on cards of
+  it, with each kind of node keeping its own colour. The end screen's panel, words, buttons, route and confetti
+  are the style's too: a style that throws hearts rains hearts.
+- **Eighteen presets, and seven parts to mix.** The presets are **The app's own**, **Stone**, **Brass**, **Neon**,
+  **Paper**, **Glass**, **Gothic**, **Horror**, **Girly**, **Cyberpunk**, **Noir**, **Vaporwave**, **Tavern**,
+  **Sci-fi console**, **Pastel**, **Royal**, **Ocean** and **Winter**. Each is a palette, a material, a panel
+  frame, a kind of particle, a voice for the built-in sounds, a transition and a button feel. **Custom** lets you
+  mix the seven, or pick **Your own colours**: a surface, an edge, an accent and a glow, with the text kept
+  readable on whatever you choose. A sample beside the picker shows the style: click it for its burst and its
+  sounds, and **TRY THIS BUTTON** is a real button in the style.
+  - **Materials** (12): **Flat**, **Rough**, **Bevelled**, **Glowing**, **Drawn**, **Glossy**, **Brushed**,
+    **Hatched**, **Halftone**, **Outline**, **Banded** and **Frosted**.
+  - **Panel frames** (13): **Plain**, **Notched**, **Double line**, **Corner brackets**, **Thin**, **Ornate**,
+    **Rounded**, **Bevelled**, **Stitched**, **Riveted**, **Chamfered**, **Banner** and **Pill**.
+  - **Particles** (18): **Sparks**, **Shards**, **Motes**, **Petals**, **Bubbles**, **Embers**, **Ash**,
+    **Drips**, **Hearts**, **Glitch**, **Snow**, **Rain**, **Confetti**, **Stars**, **Smoke**, **Feathers**,
+    **Fireflies** and **Lightning**. Every kind has a shape and a way of moving of its own.
+  - **Sounds** (12 voices for the built-in sounds): **The app's own**, **Low**, **Bright**, **Square**, **Soft**,
+	**High**, **Music box**, **Bells**, **Arcade**, **Wooden**, **Organ** and **Pluck**. A voice changes a
+	sound's pitch and how it starts, fades and rings, never what it means.
+- **Transitions between nodes are part of a style.** Under a style, the cover between two nodes takes the style's
+  deep surface instead of black, and the **TRANSITION** part picks how it closes and opens. There are 24 kinds:
+  **Fade**; **Wipe from the left**, **Wipe from the right**, **Wipe down**, **Wipe up**, **Diagonal wipe**,
+  **Curtain**, **Barn door**, **Blinds**, **Upright blinds**, **Clock sweep** and **Page turn**, which cross the
+  screen; **Iris**, **Diamond iris**, **Star iris** and **Heart iris**, which close on its centre; and
+  **Dissolve**, **Checkerboard**, **Ink bleed**, **Drip**, **Scanlines**, **Glitch blocks**, **Shatter** and
+  **Burn**, which break it up. Every kind but Fade makes a sound as the screen closes and a softer one as it
+  opens, in the style's voice, under the game-sounds switch and volume. Each preset has a kind: Stone fade, Brass
+  clock sweep, Neon scanlines, Paper page turn, Glass shatter, Gothic burn, Horror drip, Girly heart iris,
+  Cyberpunk glitch blocks, Noir blinds, Vaporwave diagonal wipe, Tavern barn door, Sci-fi console upright
+  blinds, Pastel diamond iris, Royal curtain, Ocean wipe up and Winter dissolve. **▶ PLAY THE TRANSITION** in the
+  style editor shows and sounds it. The timing is the same for every kind. Under every kind but Fade the clip's
+  picture stays lit, so the kind is the only effect on screen. The same cover closes over
+  the last node and opens on the end screen, where there used to be a plain black fade and a spinner. A journey
+  with no style fades through black, in silence, exactly as before.
+- **Button feel is part of a style.** **BUTTON FEEL** picks how a button answers the pointer: **Tint** (the
+  app's own), **Glow**, **Lift**, **Underline**, **Invert**, **Heavy edge**, **Ghost**, **Grow**, **Tab** or
+  **Soften**. Each preset has one: Lift for Stone, Brass, Girly, Tavern and Pastel; Glow for Neon, Glass,
+  Vaporwave, Royal and Ocean; Underline for Paper, Gothic, Sci-fi console and Winter; Invert for Horror,
+  Cyberpunk and Noir. It reaches every styled button, the HUD bar's, a storyboard's SKIP and MAP and the
+  inventory's item cards included. A journey with no style keeps Tint.
+- **A style can carry files of your own.** A **typeface** (TTF or OTF) for headings: tick **ALSO USE FOR STORY
+  TEXT** and it carries storyboard lines, descriptions and a mini-game's own text too, and a player can keep
+  story text in the app's font with **OPTIONS → GENERAL → ACCESSIBILITY → STORY TEXT IN JOURNEY FONTS**. A
+  **panel picture** behind every panel, tiled or stretched and as faint as you set it. And **YOUR OWN SOUNDS** in
+  nine slots (click, hover, story line, confirm, back, win, lose, tick, transition), each with a level: 100%
+  plays it as recorded, lower is quieter, and it goes up to 200%. A recording in the transition slot is heard
+  under a Fade too. The files are saved, loaded, packaged and checked with the journey like its other art.
+- **A place can have a look.** A **setting** can take a **LOOK** of its own for every screen in that place.
+- **Shell Game, a new game between rounds.** One card is marked, every card turns face down, and they swap places.
+  The player picks where the marked card ended up, once a round: click a card, or use **←** **→** and **E** or
+  **Enter**. Creators set **ROUNDS**, **CARDS**, **SWAPS** and **SWAP TIME**, can have two pairs swap at once, and
+  can use **GETS HARDER** to quicken the swaps towards the last round. The game is fair: the card is where the swaps
+  carried it, and swapping cards pass on separate arcs in plain sight. The editor says how long the game takes and
+  how often a player who only guesses would still pass. It is drawn in the journey's style, has its own
+  **WORDS** and character moments, and the player's assist slows the swaps. On a device, each swap is a half stroke
+  at the swap's pace, and on a serial multi-axis device sway and roll follow the marked card through the swaps, then
+  centre for the pick. A journey that places one needs FHJ 1.0.0.
+- **Echo, a new game between rounds.** A rhythm plays on a pulsing pad, and the player taps it back with **E**,
+  **Enter** or a click. Only the gaps between taps are scored, so a late start or late-arriving sound costs nothing
+  and one slip doesn't spoil the rest. Rhythms are drawn at random from **BEATS**, **TEMPO** and **FEEL**, and can
+  grow by a beat each round, or you can **record your own**: up to ten, tapped in and played back in the editor,
+  one per round. **REPLAYS** lets the player hear a rhythm again with **R**, **TOLERANCE** sets how strict it is,
+  and **KEEP THE BEATS ON SCREEN** turns it from a memory game into a reading one. The node's music drops low while
+  a rhythm plays and is tapped back. On a device each note is the bottom of a stroke that rises and falls evenly
+  between two notes, so a longer gap is a longer stroke, with a twist flick on a serial multi-axis device, and the
+  player's own taps are felt the same way. A journey that places one needs FHJ 1.0.0.
+- **Memory Pairs, a new game between rounds.** Cards lie face down, and the player turns two at a time to find the
+  matches, with a click or the arrow keys and **E** or **Enter**. Only an avoidable mistake costs score: a miss
+  when the first card's partner had already been seen, or when both cards had. A blind guess that fails is free. Creators set **PAIRS**
+  (up to 12), a **TIME LIMIT**, **SHOW ALL FIRST**, how long a **FAILED PAIR STAYS UP** and the **MISTAKES
+  ALLOWED**. The faces are twelve built-in shapes drawn in the journey's style, so it needs no pictures. On a
+  device the stroke quickens as pairs are found, and a serial multi-axis device leans toward each card turned. A
+  journey that places one needs FHJ 1.0.0.
+- **Quiz, a new game between rounds.** Write up to ten questions, each with two to four answers. A **scored**
+  question has one right answer; an **ask** has none, and each of its answers can set a flag or change a counter,
+  so a later fork can turn on what the player said. A question can show a **PICTURE**, questions can be shuffled
+  or drawn at random, and scored ones can have a **TIME LIMIT**. Players answer with a click, 1–4, or the arrow
+  keys; a right answer gets a tick and a wrong one a cross. On a device the stroke quickens as the time runs
+  down. A journey that places one needs FHJ 1.0.0.
+- **Red Light, Green Light, a new game between rounds.** Hold to move along a track while the light is green, and
+  let go before it turns red. Being caught costs ground, by a **SETBACK** you choose, and play goes on. Creators
+  set the **TRACK**, the **TIME LIMIT**, how long greens and reds last, the **GRACE**, an optional **WARNING**
+  light and whether the lights quicken near the finish, and can give two pictures of a **WATCHER**. The light is
+  a shape and a word as well as a colour. Reaching the finish scores 100% less 10 for each catch; running out of
+  time scores half the share covered. On a device it strokes on green and is still on red, and on a serial
+  multi-axis device the tilt and the surge scoop with the stroke. Needs FHJ 1.0.0.
+- **Slide Puzzle, a new game between rounds.** Your picture is cut into tiles with one gap and scrambled, and the
+  player slides it back together with a click or the arrow keys. Every start can be solved. Creators pick the
+  **PICTURE** (uploaded, or the journey's cover, a cast portrait or a setting's backdrop), a **BOARD** of 8, 11 or
+  15 tiles, how far to **SCRAMBLE** it and a **TIME LIMIT**, and can number the tiles or hide the finished
+  picture. It is all or nothing: solved is 100%, so a new one starts with **Fail** and **Solved** tiers. With the
+  player's **MINI-GAME ASSIST** on, any two tiles can be swapped. On a device the stroke lengthens as tiles come
+  home, and a serial multi-axis device leans the way each tile slides. A journey that places one needs FHJ 1.0.0.
+- **Your own pictures on Memory Pairs' cards.** **CARD PICTURES** takes up to twelve, each in place of one built-in
+  shape: upload files, or pick from the journey's own cover, cast portraits and settings' backdrops. Pictures are
+  shown still and cropped to the card. They are saved with the journey's other art and travel with an exported
+  package.
+- **One button for a new mini-game.** The library and the mini-game node each have a single **＋ NEW MINI-GAME** /
+  **＋ NEW GAME** button in place of one per game. What the game is, is picked under **GAME TYPE** at the top of its
+  editor, and can be changed later: the name, framing, style, attempts and character are kept, and switching back
+  restores the settings a type was left with.
+- **Games in your own words.** Every game has a **WORDS** section: rename its callouts, the names of its things and
+  what its buttons say, so a trap can be a **CURSE** and **BANK** can be **FLEE**. Words are always shown in capitals
+  and can't outgrow the place they are drawn in. What tells the player how the app works (**SCORE**, **TIME'S UP**,
+  the controls) stays as it is. Once a word is changed, a Double or Nothing's or Push Your Luck's rules use your
+  words too.
+- **A game's character can speak.** Each of the character's moments takes up to three lines, which take turns. They
+  show in a strip under the game with the character's name, stay long enough to read, and never hold the game up.
+- **Plain looks that take the whole style.** Each game gains a look that isn't any particular object, listed below,
+  and new games start on it. The drawn looks (the safe, the bottle, the chips, the prize wheel and the rest) keep
+  their own colours under a style, and only their panel, buttons, bursts and sounds change.
+- **Hold & Release has a plain Column container, and new games start on it.** It isn't any particular object, so it
+  suits any journey. Games made before this version keep the container they had, and an older FHJ shows a Column as
+  a Tube.
+- **Push Your Luck has a plain Tokens stack, and new games start on it.** Plain pieces in the game's accent colour,
+  for journeys where casino chips, coins or blocks don't fit. Games made before this version keep the stack they had,
+  and an older FHJ shows Tokens as Casino chips.
+- **Double or Nothing has a plain Ring, and new games start on it.** A new **WHEEL** setting picks between the
+  **Ring**, plain arcs for journeys where a prize wheel doesn't fit, and the **Prize wheel** it has always had. The
+  odds and the spin are the same on both. Games made before this version keep the Prize wheel.
+- **Safe-Cracker has a plain Rings lock, and new games start on it.** A ring of arcs surrounds the dial, one for each
+  number, and an arc fills as its number opens. Games made before this version keep the lock they had, and an older
+  FHJ shows Rings as a Safe.
+
+### ◆ Sharing
+
+- **Journeys have revisions.** FHJ now counts the releases of a journey. A new journey is revision 1, releasing
+  writes the current revision, and your first save in the builder after a release starts the next one. A release
+  can carry two optional things: a **label** players see in place of the number ("1.2", "Halloween update") and
+  one line on **what changed**.
+- **The import preview says which revision a file is.** It shows the author's label, or "revision 3", and their
+  line on what changed. When you already have the journey it adds *You have 1.1. This is 1.3.*, and warns you when
+  the file is older than your copy. A journey's page shows its revision beside the author's name; your own
+  journeys add *(not released yet)* once you have saved since the last release.
+- **Updating a journey keeps your progress.** Importing a newer file over your copy used to clear your saved run
+  and your high scores every time. Your high scores are now kept, and your saved run is kept when the place it
+  stood at is still in the journey. An author whose scoring changed can tick **Reset players' saved runs and
+  high scores with this revision** on the release screen; the import preview warns you before that happens. Files
+  made before this version still clear both.
+- **Update files.** An update file is a small `.fhj` holding the new journey and only the files that changed. On
+  the release screen, **Update file** offers **Also for players on revision N or later** for each earlier release
+  in the same format: you pick the oldest revision the update should work for. Players on that revision or any
+  later one import it with **⬇ IMPORT** like any other file. An update is refused, with the reason, when the copy
+  is too old, already up to date, was edited in the builder, or isn't installed. A failed or interrupted update
+  leaves the installed journey as it was. An FHJ older than 1.0.0 refuses update files outright.
+- **A journey can continue another.** **JOURNEY INFO → ⏭ CONTINUES FROM** makes a journey a sequel: pick the
+  earlier journey and tick what a finished run of it brings along (coins, score, items, flags, counters). A
+  sequel is a journey of its own, plays without the earlier one installed, and each one's page names the other. A
+  locked journey can't be continued.
+- **▶ CONTINUE TO, straight from the end screen.** Play a journey to its end and, when a sequel to it is
+  installed, the end screen offers **▶ CONTINUE TO** and its name above **RETURN TO CATALOGUE**. One click starts
+  the sequel with what you finished with. The earlier journey needs no change for this. A run ended early with
+  "I came" doesn't offer it. Up to three installed sequels each get a button; one that needs a newer FHJ gets
+  none.
+- **A sequel can go straight on.** **GO STRAIGHT ON from the earlier journey's ending** in **⏭ CONTINUES FROM** takes
+  a player who finishes the earlier journey straight into the sequel, as into a next node: the cover closes over the
+  last node and opens on the sequel's first, with no end screen between. The earlier journey's score is recorded.
+  With a run saved in the sequel, the end screen shows instead and **▶ CONTINUE TO** asks before replacing it.
+  With two installed sequels that both go straight on, the end screen offers each: the app doesn't pick.
+- **The end screen of a continued run shows the whole run.** The round list has a heading for each part of the
+  series you went through with its rounds under it, the rounds, actions and time add up every part, and a tab
+  above the map shows your route through each part. Before, it showed only the last part.
+- **A journey and its sequels share one card.** The catalogue shows a series as one card, tagged with how many parts
+  it has, and its page has a tab for each part under the title (**✓** finished, **▶** ready to continue into; ← / →
+  step between them); each part shows its own cover, PLAY, scores and buttons. Two sequels of one part sit
+  side by side. The card's rounds and length are those of the longest way through the series. A search or
+  tag matching any part shows the series and opens it on that part. An earlier journey that is not installed is
+  named in plain text on its sequel's page.
+- **▶ CONTINUE FROM.** Once you have finished the earlier journey, its sequel's page offers **▶ CONTINUE FROM**
+  beside **▶ PLAY**. It starts the sequel with what its author chose to carry over. A flag or counter
+  arrives when the sequel declares one of the same name, a built-in item always, a custom item when the sequel has
+  the same one. Your finished run is not used up, and **▶ PLAY** still starts fresh. Deleting the earlier journey
+  removes its finished run. A continued run is marked **CONTINUED** on the scoreboard.
+- **Delete a journey with its sequels.** Deleting a journey that has sequels lists them and asks: **DELETE**
+  keeps them, **DELETE WITH SEQUELS** deletes them too, with every later part (Part 3 with Part 2) and their
+  saved runs, scores and drafts.
+- **A sequel can start where the earlier journey ended.** **STARTS FROM** in **⏭ CONTINUES FROM** lists the
+  earlier journey's endings, each with a dropdown of the sequel's nodes: a run continued from that ending begins
+  there (**▶ CONTINUE TO**, **GO STRAIGHT ON** and **▶ CONTINUE FROM** alike), and is tagged **⏭ START** on the
+  canvas. START is the default, and **▶ PLAY** always starts at START. The earlier journey needs no change. A node picked there counts as a way into the
+  journey, so a branch only a continued run reaches can be saved. Counters take their starting values, then the
+  carried ones replace them. An older FHJ starts at START; a sequel with a start that START doesn't lead to
+  asks for FHJ 1.0.0. A row still finds its ending by name when the earlier journey re-made that node.
+- **Saving warns about a STARTS FROM row whose node was deleted** (runs continued from that ending start at
+  START). A node that is cut and pasted back keeps its place in STARTS FROM, here and in any sequel that
+  names it as an ending: a cut node now comes back as the same node, not a copy.
+- **▶ TEST AS CONTINUED** in **⏭ CONTINUES FROM** saves and plays a sequel as a run continued from a picked ending,
+  with the TEST FROM HERE seeds standing in for the finished run, carried as a real one is (only the kinds
+  ticked under CARRIES OVER).
+- **A sequel can leave out endings it doesn't continue from, and STARTS FROM lists only exceptions.** **All
+  endings** sets what every ending does: START, a node, or **Doesn't continue**; it also covers endings a later
+  update of the earlier journey adds. **ADD AN ENDING** lists one ending with its own dropdown and ✕, so a
+  sequel that follows 3 of 50 endings lists 3, not 50. Every STARTS FROM picker opens a list with a search box:
+  type part of an ending's or a node's name and press Enter, so a node among hundreds is quick to find (clicking
+  the picker again closes the list, as do the builder's effect and modifier pickers now). A fork's
+  choice that ends the run is shown by its own name. A run that ended where the sequel doesn't continue gets no **▶ CONTINUE TO** for it, doesn't **GO STRAIGHT ON** into
+  it, and the sequel's page shows no **▶ CONTINUE FROM**, with a line under **▶ PLAY** saying why; the series
+  tab's ▶ mark follows the same rule. Two sequels that go straight on from different endings each take their own.
+  **▶ TEST AS CONTINUED** offers only the endings the sequel continues from. Sequels saved before this continue
+  from every ending, as before. A sequel that leaves an ending out asks for FHJ 1.0.0.
+- **⚖ AUDIT can audit a continued run.** In a sequel with STARTS FROM nodes, **A RUN THAT BEGINS AT** in the
+  report picks START or a ⏭ node; the heatmap and ON ARRIVAL follow it.
+- A series card says which part matched a search or filter when it isn't the first (**MATCH: PART 2**), and
+  the catalogue's count is of cards. A sequel whose earlier journey isn't installed counts as Part 2.
+- **ACTIONS is for one run**: the run with the most rounds, like ROUNDS. It was every round added up.
+- A sequel's page no longer names the earlier journey's endings while that journey has mystery preview on
+  and you haven't finished it.
+- **The journey page's cover fills its frame**, cropped at the edges, rather than sitting in dark bars.
+- A sequel's page lists what a continued run plays from each **STARTS FROM** node under its own heading
+  (**⏭ CONTINUED FROM: …**), numbered from the top. Those rounds were listed last, numbered from 100000.
+  ROUNDS and the length on its card and page are those of the longest run, wherever it begins (the length
+  after the sequel is next saved in the builder).
+- A finished run now always records the node it ended on. It was left empty when a journey ended on a storyboard,
+  a shop, a checkpoint or a fork choice leading nowhere.
+- **⧉ COPY ITS FLAGS, COUNTERS, ITEMS** in **⏭ CONTINUES FROM** adds the earlier journey's flags, counters and
+  custom items to a sequel, so they can be carried over.
+- **Split a journey into a sequel.** Select nodes in the builder and press **⏭ SPLIT INTO A SEQUEL** (in the side
+  panel, or on a node's right-click menu): they become a new journey that continues this one. A fork choice that
+  led into them now leads to a hand-off storyboard, *Continues in <new journey> — <choice>*, that ends the run;
+  any other node that led into them becomes an ending. The new journey continues from each of those, at the node
+  it led to, from no other ending, carries everything over and goes straight on. It declares all of this journey's
+  flags, counters and items, and the places, cast and mini-games its nodes use. Its canvas is moved so it opens
+  on its START, with the nodes, notes, groups and map backdrops kept as they were laid out. A dialog shows all
+  of this before anything changes, with the installed sequels that lose an ending. The split saves this journey first, writes
+  the new one, and saves this one again; **Ctrl+Z** puts the nodes back, and the new journey stays on disk. A
+  selection that leads back out, cuts a loop or an aftercare sequence in two, or holds START, the default
+  aftercare or a node this journey's own STARTS FROM names is refused, with each node listed. Right-click a node
+  → **SELECT EVERYTHING AFTER THIS** selects it and everything it leads to.
+- **A fork choice only for players who have the sequel.** On a Player Choice fork, a choice that ends the run
+  (connected to nothing, or leading straight to a node with no way on, such as a split's hand-off card) can be
+  ticked **ONLY WITH A SEQUEL THAT CONTINUES FROM HERE**. It is offered only when an installed sequel this FHJ can
+  play continues from the ending it leads to; the earlier journey never names the sequel. For everyone else it is
+  **Hidden** (the default: not on the fork, the map or the journey's ROUNDS list) or **Locked, with a line**
+  (dimmed, 🔒 and your words, *Continues in a part you don't have* when left empty; the ROUNDS list marks it
+  🔒 NEEDS THE SEQUEL). It is checked once as a run starts or resumes, and test play checks the same way. The
+  auto-advance timer never takes it, a fork can't have every choice ticked, and saving warns when the timeout
+  choice is ticked. The canvas marks a ticked choice with ⏭; **⚖ AUDIT** and the
+  heatmap count it as available, with one line saying so. An older FHJ shows it as an ordinary choice.
+- **Updates for split releases.** A split release with an update file writes a paid scripts update and, when
+  scene video or the cover changed, a free video update. Scene video still can't go into the paid file.
+- **A video pack no longer has to match the scripts pack's revision.** Videos are matched to the journey by their
+  contents, not their file names, so a video pack from an earlier revision fills a newer one, and FHJ says how many
+  videos are still missing when some changed. A video pack is never added to a journey you made on this computer.
+- **Import several files at once.** **⬇ IMPORT** takes any number of files and orders them itself: the journey or
+  scripts pack, then updates from oldest to newest, then video.
+- **Your own journeys can't be overwritten by a package.** Importing a file of a journey you made on this computer
+  now offers **IMPORT AS COPY** only. For a journey last saved before 1.0.0 FHJ can't tell whose it is, so it still
+  offers OVERWRITE, with a warning. Overwriting a copy you edited in the builder warns you too. An older `.zip`
+  journey has the same guard: it offers **IMPORT AS COPY** only.
+- **Exporting a journey you installed and then edited asks whose it is.** **AN UPDATE TO THE ORIGINAL** is for its
+  author: it keeps its identity and moves to its next revision. **MY OWN JOURNEY** makes it a new journey with an
+  identity of its own, starting at revision 1.
+- FHJ keeps a record of each release in a `releases` folder inside your journey's folder. It is never put into a
+  file players get. Journeys and files from before this version have no revision and work as before.
+- **Renditions are retired.** Updates and sequels do their job with ordinary journeys. A rendition can no longer
+  be made, played, edited, imported or exported: **＋ RENDITION**, the **VERSION** picker and **RESUME PART 2**
+  are gone from a journey's page, and **EXTRACT TO RENDITION**, **MERGE INTO BASE** and the version dropdown
+  are gone from the builder. Importing a rendition file says so.
+- **A rendition you still have installed can be converted into an ordinary journey.** Its base journey's page
+  lists it with **⇄ CONVERT** and a 🗑 delete button. A rendition that only carries on from the base's endings
+  becomes a **sequel** you continue into with **▶ CONTINUE FROM**; any other becomes a **merged journey**, the
+  base and the rendition as one standalone journey, which keeps the rendition's high scores. The base is not
+  changed, and FHJ offers to remove the rendition afterwards. A rendition's saved run is not carried over. The
+  new journey is locked when the base or the rendition was, and a merged journey has the base's look.
+- **Converting a rendition built on another rendition no longer doubles its choices.** A link the rendition
+  below had already added, copied into the one above, is added once.
+- **One release screen.** **⬆ EXPORT** on a journey now opens a single screen in place of the chain of dialogs:
+  the revision's label and note, the format, the lock and its password, what a split sells, and the update file.
+  **RELEASE ▸** asks for a folder and writes every file of the release into it under plain names, such as
+  `My Journey r2.fhj` and `My Journey r1 to r2 (update).fhj`. The full files and the update are written together.
+  If the folder already holds files of those names, FHJ asks before replacing them.
+- **The screen remembers.** Your choices for a journey are kept for its next release, the lock password included
+  (as a scrambled check, never the password), so every release unlocks with the same password.
+- **A list of what will happen, before it happens.** The release screen shows every file it will write with its
+  size, how many files changed since the last release, any file the journey names that is missing, that the paid
+  half of a split holds no scene video, and a warning when the revision was already released.
+- **Builder notes stay with you.** Canvas comments and group frames are no longer put into the files you release,
+  unless you tick **Keep builder notes**. Your own journey keeps them.
+- **Master backup.** **EXPORT MASTER BACKUP…** on the release screen writes one unlocked file with everything in
+  the journey's folder, builder notes and release history included. Importing it on another computer gives you
+  your own editable journey there. Keep it private. It is offered only for a journey you made, not for one you
+  installed from a package.
+- **A locked journey is now sealed.** The lock used to be one line in a text file that anyone could delete. A
+  locked export now stores the journey's structure sealed: it can't be opened or edited as text, and a sealed
+  file that was altered is refused, with a message to import the journey again. Scripts and video stay ordinary
+  files. The import preview says when a package is locked. FHJ is open source, so this deters editing and is not
+  copy protection.
+- **An author's password for a locked export.** When you lock an export you may set a password. Anyone who knows
+  it presses **🔒 LOCKED** on the journey's page (it stands where **✎ EDIT JOURNEY** normally is), types it, and
+  their copy becomes an ordinary editable journey. Leave it empty and nobody can unlock a copy; your own copy
+  stays editable as always.
+- The scripts pack of a split export is sealed too, and an update is locked whenever a release it updates was. A
+  locked package needs FHJ 1.0.0 or newer; an older version refuses to import it. A journey locked by an older
+  version keeps working as it did.
+
+### ◆ Builder
+
+- **A Random fork can become the player's choice.** On a Random fork, **PLAYER CHOOSES AFTER … VISITS** lets the
+  fork roll on a player's first runs and hands them the pick from then on. A visit is one run that reached the
+  fork: a loop back to it, or a run resumed from a save, is still one. A returning player sees the cards with
+  **> CHOOSE**, the map button, and **ROLL FOR ME** for the old roll with the same weights. Players aren't told
+  by the fork screen, so say it in your own text if you want them to know. **Clear Run History** on a journey's
+  page starts the count again. Test plays count nothing: **LET ME CHOOSE IN TESTS** on the fork shows the
+  choice in a test play and isn't saved with the journey. Not for silent forks. An older FHJ ignores the
+  setting and always rolls.
+- **Ctrl-click a note to add it to the selection.** Ctrl-click toggles a sticky note in or out of the selection
+  and Shift-click adds it, as on a node, keeping the selected nodes; Ctrl-clicking a node keeps the selected
+  notes. Before, Ctrl-click on a note dropped the selection and opened the note. Notes picked this way move,
+  delete and split with the nodes.
+- **Aftercare can start with a silent fork.** An "I came" link, and the journey's default aftercare, used to
+  accept only a round or a storyboard as the first node. A fork set to SILENT (NO FORK SCREEN) is accepted
+  too, so the aftercare played can depend on the run: a counter, a flag or an item. A journey that loops can
+  tell one story the first time through and another on later laps.
+- **Groups can be picked into the selection.** Ctrl-click or Shift-click a group's header, or drag a selection
+  box around the whole group, and it is selected with the nodes (a bright border). **⏭ SPLIT INTO A SEQUEL**
+  takes a picked group along, even one with no moved node inside it.
+- **A selection box can reach past the screen.** Drag the box to an edge of the canvas, or past it, and the view
+  scrolls that way, faster the further out. The box stays anchored where you started it, also when you scroll
+  with the wheel, the middle button or the keys while dragging.
+- **Drafts: unfinished work is kept.** The builder keeps your work as a draft by itself every minute, when you
+  leave, and when the window closes. **SAVE DRAFT** (Ctrl+Shift+S) keeps it now and stays in the builder. A
+  draft is not checked, copied or converted, so a half-built journey can be kept, and the saved journey, its
+  saved run and its scores are untouched. **✎ EDIT JOURNEY** on a journey that has a draft asks **OPEN DRAFT**
+  or **OPEN SAVED**; opening the saved journey keeps the draft as a backup. A save that succeeds removes the
+  draft. **< BACK** with unsaved changes now offers **KEEP DRAFT & LEAVE**, **SAVE & LEAVE** and **DISCARD
+  CHANGES**. A draft points at your source files where they are: move one and it shows as missing.
+  A journey never saved shows in the catalogue as a **DRAFT** card (**CONTINUE EDITING**, **DELETE DRAFT**),
+  counted apart in the header; a saved journey with a draft is marked **DRAFT**. **EARLIER DRAFTS** lists up
+  to three older copies of the work, and **OPEN** on one makes it the draft. **DELETE DRAFT** is on a draft's
+  card and in the prompt **✎ EDIT JOURNEY** shows for a journey with a draft. Deleting a journey deletes its
+  draft.
+
+- **CHANGES: see what you changed before you save.** The button in the builder's top bar counts your changes since
+  the last save and lists them: nodes **ADDED**, **CHANGED** (with what changed in each: name, video, script,
+  connections…) and **REMOVED**, and the journey's own settings. Click a node's row to go to it. **MARK THEM ON
+  THE MAP** puts ＋ on new nodes and ● on changed ones. A node that only moved is not a change. **SAVE JOURNEY**
+  shows the same list first, with **SAVE** and **CANCEL**, when anything changed, and says that saving clears
+  your saved run and scores; **< BACK**'s prompt lists the changes too. Test plays save without asking.
+- **🔍 Find (Ctrl + F).** The new 🔍 beside **⊡ FIT** lists every node, note and group, under its kind, and
+  goes to the one you pick. It finds them by name and by what's inside: fork choices, storyboard lines, media
+  file names, and the flags and counters a node uses. A match that isn't in the name shows under it, and
+  **Enter** goes to the first match.
+- **Encounter problems are named when you save.** What the encounter editor marks with ⚠ (an attack with no
+  script, overlapping attacks, a QTE with no game, a branch with no events…) used to show only while that
+  editor was open. Now the round gets a ⚠ on the canvas too, and saving names it with the first problem and
+  how many there are. They are warnings: the journey still saves.
+- **A boss's timeline is now called its BOSS FIGHT.** "Encounter" meant two things: the random pick of a pool
+  round, and a boss's authored fight. It keeps the first meaning only. The boss side now reads **BOSS FIGHT
+  TIMELINE (OPTIONAL)**, **◆ BUILD BOSS FIGHT**, **◆ EDIT BOSS FIGHT (N)**, **⚙ BOSS FIGHT** and **SAVE BOSS
+  FIGHT**, and the save warnings say *Its boss fight has a problem*. Nothing saved changes.
+- **The builder says up front when saving needs ffmpeg.** Opening it without ffmpeg (with Auto-Transcode on)
+  shows a strip along the bottom of the canvas with **⚙ OPTIONS** and the way to **⭳ GET FFMPEG**, instead of
+  the first save failing. **✕** hides it; it goes by itself once ffmpeg is found. The randomizer shows the same
+  note, since preparing a run needs ffmpeg too.
+- **Pool rounds and boss fights show on the canvas.** A pool round reads 🎲 *ENCOUNTER POOL · N*, with *· ⚔* when
+  a boss can be rolled, and a boss with a boss fight built reads *BOSS FIGHT*. The player's map still shows a pool
+  as a plain round.
+- **A pool's WEIGHT shows the chance it gives**, *≈ 25%* beside each encounter, updated on every row as you change
+  any weight, with a tooltip saying what weight does.
+- **Opening a journey or a draft frames it**, as **⊡ FIT** does, instead of leaving it off-centre at the side
+  panel's edge. Coming back from a test play puts the canvas back where you left it: the same pan and zoom,
+  with the same nodes selected.
+- **The boss fight's health bar says what TIME and SCORE mean.** A line under **Health bar follows** reads *A
+  countdown. This fight cannot be won or lost.* or *The player empties it by scoring. Winning, attempts and
+  healing apply.* On TIME, the settings that only a SCORE fight uses (**Score to defeat** and **USE**,
+  **Attempts**, both healing settings, **SKIP AHEAD ON WIN**, the win's flag and blocks) are greyed out rather
+  than hidden, and keep their values.
+- **Boss Health Left in a rule reads what the bar shows.** On a TIME bar that is the clip's progress, as the
+  boss fight's preview already tested it; the round itself used to read score against the target there. A TIME
+  bar no longer heals or shows RECOVERING while paused.
+
+### ◆ A new front door
+
+- **A new icon and an opening.** The icon is a fork inside a gem: the branching route, and where it leads.
+  While the app starts it shows the fork on black; the gem then closes around it and the title fades in. The
+  gem drops onto a script line with a low boom and rides it, a bass note for each action it passes climbing
+  the scale, until the line turns out to be the main menu's route and the gem stops on START on a chord. It
+  takes about four and a half seconds, any key or click skips it, and it plays once per launch. Its music
+  follows the UI sounds switch and volume.
+- **A new main menu.** The journey you last played is on the front: its cover whole on the right, a blurred
+  copy of it behind, and **▶ CONTINUE** when it has a saved run or **▶ PLAY AGAIN** when it does not. Both
+  open that journey's page. **START**, **RANDOMIZE**,
+  **BUILD JOURNEY**, **OPTIONS** and **QUIT** are stops on a route along the bottom, and the gem slides along
+  it to the one in use. Point at a stop or at its name to pick it, and the menu ticks each time the choice
+  moves. ← and → move along the route, ↑ reaches the big button and ↓ comes back. With nothing played yet, or a journey
+  with no cover, the menu is plain.
+- **OPTIONS → GENERAL → COVER ON THE MAIN MENU** turns the cover off, for a main menu that shows no cover art.
+- The main menu's backdrop moves slowly: the blurred cover drifts, soft lights wander over it and specks of
+  light rise. It never follows the music. **OPTIONS → GENERAL → MENU MOTION** turns it off, and the
+  **High contrast** colour mode keeps the menu still.
+- Titles, headings and buttons are set in Exo 2 (SIL Open Font License). Body text and hints keep the app font,
+  and a journey's own style still brings its own typeface.
+- **The journey list is tidier.** Every card is the same height, a long name is cut with "…" (hover to read it
+  whole), and a journey with no cover shows the gem instead of a lone letter. Difficulty is a row of buttons
+  under the header instead of a list, the sort sits beside it, and the soft glow of the main menu replaces the
+  drifting dots.
+- **A journey's page fills the window.** It reads like the main menu: the cover blurred behind, the cover whole
+  in a card on the left, the name large to its right with one solid PLAY (or RESUME) button. The rounds and
+  your high scores share the lower part of the page under two tabs, **ROUNDS** and **HIGH SCORES**. **< BACK**
+  or Esc returns to the list, and Esc on the list returns to the main menu. A journey with a style of its own still shows its page in that style, and HIGH
+  CONTRAST keeps the page on plain black.
+- **Options uses the whole window.** The five tabs run down the left side, and ↑ / ↓ open each one as you
+  reach it. The settings sit in one wide, flat panel.
+- **The randomizer is two panels and a footer.** The clip library and the settings each sit in a panel of
+  their own, an empty library shows a clear "drop videos or folders here" area, and **⚡ GENERATE** is the one
+  solid button, in a footer that stays in view with the last message beside it.
+- **The builder's top bar is grouped.** Its buttons are in three groups (view, tools, file) with a thin rule
+  between them, and they are plain words: **SAVE JOURNEY** is the one solid button. TRAFFIC and ± STATE are
+  outlined while they are switched on, and the time the draft was last kept sits beside the screen's name.
+- **A quieter bar during a round.** The round's progress is a thin line across the whole screen on top of the
+  bar. The round's number and name sit on the left, and coins, score and the timer sit together in larger
+  figures. Every button has the same rank, and **< MENU** is plain words.
+- **Storyboards fade into the picture.** The text band at the bottom melts into the scene instead of ending in
+  a line, and **MAP** and **SKIP** sit on dark plates so they read on any picture.
+- **Fork cards are tidier.** A choice's name, text and round count sit at the bottom left of its picture. The
+  card you are on has a heavy frame and the solid **CHOOSE** button, and a click anywhere on a card takes it.
+- **The shop is a full page.** It has the same header as every other screen, with your coins in it. The price
+  is on each item's button (**BUY · ♦ 30**). What you can't afford steps back and says how much you are short
+  (**♦ 60 · 15 SHORT**). **CONTINUE** stays in view in a footer, beside a count of what you can afford.
+- **The end screen is a page, not a box.** The score is the one large thing; rounds, actions and time are
+  tiles; the round list and your route each sit in a plain panel.
+- **A journey's style picks the layout of its shop and end screen.** The style editor has a new choice under
+  any style, **SHOP AND END SCREEN**: **Whole page** (the new layouts, in the style's colours, frames and
+  buttons) or **Framed panel** (one panel in the middle of the screen, inside the style's frame). Each preset
+  starts with the one that suits it. A journey styled before 1.0 keeps its framed panel until its author
+  changes it, so nothing already published changes its look. The editor's shop and end screen previews show
+  the layout picked.
+- **The small panels during play match the rest.** The map viewer has the same header as every other screen,
+  with **✕ CLOSE** in plain words. The inventory and quick settings drawers have a thin edge, heading letters
+  and a quiet **✕**. The pause card, the hold-to-exit card and every pop-up dialog in the app have the same
+  rounded corners, thin edge and heading letters. At a checkpoint, **▶ CONTINUE** is the solid button.
+- **Boss rounds and the cards before a round match too.** The boss intro, the **ENCOUNTER!** card and an
+  effect round's card have the same rounded corners and heading letters, and so do a boss's name and phase
+  over her health bar. When a device drops, the message sits in a card of its own, so it reads over a bright
+  picture, and **RESUME NOW** is the solid button.
+- **Mini-games, toasts and effect chips match as well.** A mini-game plays in the same flat panel, with its name
+  in the heading font and START, KEEP THIS RESULT and CONTINUE as the one solid button. A game with a colour of
+  its own keeps that colour. A toast is a dark card inside an amber line, and effect chips have rounded ends.
+- **The builder's journey panel has tabs.** With nothing picked, JOURNEY INFO is split into JOURNEY, STATE
+  (counters and flags) and LIBRARY (items, mini-games, style, music, settings and cast), so each is a short
+  list. Picking a node shows its editor as before.
+- **Options rows are shorter.** Every ON/OFF box is a switch. A short explanation sits on the same line as its
+  switch, a sound's volume sits at the end of that sound's row, RESOLUTION follows FULLSCREEN, and OPEN
+  JOURNEYS FOLDER ends the STORAGE LOCATION row. MY DEVICES ticks keep their buttons.
+- **A node's panel in the builder is shorter and easier to scan.** The node's kind and name stay at the top
+  while you scroll, with **▶ TEST** (save and play from this node) and a **⋯** menu for DUPLICATE and DELETE
+  NODE. Where the node leads, **🔗 CONNECT TO…** and **✂** (disconnect) stay at the bottom. Each section
+  (EXTRA AXES, REWARDS, BOSS ROUND, TEMPLATES and the rest) has its name on a filled band that says what it holds while
+  it is closed, an open section's contents sit in a box under its band, and BOSS ROUND, EFFECT ROUND, POOL and DEVICE FILLER carry their switch on that row in place of the
+  USE THIS row inside. Storyboard lines and pool encounters open one at a time; a closed one is a single row
+  (a line's speaker and first words, an encounter's name, clip length and chance), and **╋ INSERT LINE** sits
+  above and below the open line and after the last one. Removing a file is a small **✕** beside its field,
+  every on/off is the same switch, and the buttons in the panel are one colour. A round's EXTRA AXES and
+  VIBRATOR SCRIPTS sit straight under its FUNSCRIPT, with PREVIEW & CUT and SEGMENTS after them. A storyboard
+  line's DIALOGUE box grows with its text, up to twelve lines, so a few sentences are read without scrolling.
+  **╋ INSERT LINE** is easier to see, and the builder's scroll bars are slim and purple.
+- **Results read over a bright video.** A Quick-Time Event's result and the reward line under it have a dark
+  outline, and a boss fight's **VICTORY** or **DEFEATED** under the health bar is twice the size it was.
+- A journey with a style of its own keeps its framed text box on storyboards, and its own map frame, drawer
+  and checkpoint card.
+
+### ◆ Playing
+
+- **Pausing shows a card with the keys that work in this round**, low on the left, gone on resume. Its title
+  reads **PAUSED · SCORE DRAINING** while the pause is taking points, so the drain is no longer a surprise. Pauses
+  the game makes itself show nothing. The HUD's **PAUSE**, **INVENTORY**, **OPTIONS** and **MENU** buttons name
+  their keys when hovered.
+- **The boss intro card only states rules that hold.** **NO ITEMS** shows only when items really are locked,
+  **FORCED MODIFIERS** only when the boss has some, and the line goes when neither applies. A fight that can be
+  won or lost says how: *EMPTY THE BAR TO WIN · 3 ATTEMPTS*.
+- **A boss fight with no ending of its own says VICTORY or DEFEATED.** A SCORE fight whose ending has no cast or
+  audio blocks shows the banner under the health bar, held longer than a phase banner, and so does **ATTEMPT N**
+  on a replay. Endings with blocks play as before.
+- **An empty catalogue says where journeys come from**: **⬇ IMPORT**, the **Get More Journeys** card, or **BUILD
+  JOURNEY** on the main menu. A filter that matches nothing still says so.
+- **A first run with no device set up asks once** whether to **CONNECT A DEVICE** (Options opens on
+  **CONNECTION**) or **PLAY WITHOUT**. It never asks again, and a stroker that is set up but not connected still
+  gets its own warning.
+- **The attempt pips under a boss's health bar are labelled ATTEMPTS**, and a TIME bar, which never replays, no
+  longer shows pips for an attempts value left over from SCORE.
+- **The "⚔ ENCOUNTER!" card names the encounter** it rolled, when its author gave it a name: the name fades in
+  under the heading before the card clears. Unnamed encounters, and names that are only the video's file name,
+  play the card as before.
+- **Screens read and behave more alike.** The randomizer's back buttons read **< BACK** like every other
+  screen's, and the HUD's pause button always reads **⏸ PAUSE**. The last grey system dialogs (continuing into a
+  sequel over a saved run, the randomizer's save preset, clear library and missing Stash clips, moving the
+  journeys folder, saving a round template) are now the app's own dialogs. The main menu opens with **START**
+  focused, so Enter starts and the arrow keys move without a Tab first. On **OPTIONS → GENERAL** the
+  **FULLSCREEN** switch sits in the same column as the others. The journey list's dialog titles are in capitals, as everywhere else. On **DEVICES** a device that could be the stroker
+  offers **USE AS STROKER**. On **TIMING** each delay slider marks 0 ms, and **◎ CALIBRATE SYNC** is the page's
+  main button. The journey list explains **ACTIONS** and the scoreboard's marks (**CONTINUED**, **ASSISTED**,
+  **↺ RESTARTED**, **✗ ROUND n/m**) when hovered, and the boss fight editor calls a phase a phase throughout.
+- **A dialog that deletes something starts on its safe button**, so a stray Enter does nothing: starting a
+  sequel over a saved run, clearing the randomizer's library, and removing clips missing from Stash. The
+  scoreboard's **⊘ NO STROKER** mark explains itself when hovered, and **RESOLUTION** sits in the same column
+  as the other settings.
+- **The journey style editor's END SCREEN preview is laid out as the real end screen**: the final score and
+  high score, the run's totals, the round breakdown and the button on the left, the route on the right, in
+  the app's own colours when the journey has no style.
+- **Options shows a creator's settings apart from a player's.** **ANIMATED BUILDER BACKGROUND** moved from
+  DISPLAY to its own **JOURNEY BUILDER** section at the bottom of **GENERAL**, above **TRANSCODING**.
+- **MULTI-AXIS follows Your device.** A stroke-only device shows just the **Your device** row; picking OSR2,
+  OSR2 + twist or SR6 shows the range sliders for the axes that device has, and **Auto Twist** when it has a
+  twist. Saved ranges are kept.
+- **The randomizer's switches are in capitals** (**CUT INTO PARTS**, **ONE CLIP PER VIDEO**, **INCLUDE
+  VIBRATOR-ONLY CLIPS**, **BOSS FINALE**, **INTENSITY BUILD-UP**), and the preset row's **DEL** reads **DELETE**.
+
+### ◆ Devices
+
+- **The Handy connection key is hidden as you type it**, like the Autoblow device token.
+- **A stroker that drops between rounds is waited for too.** On a storyboard, in a shop, at a fork or in a
+  mini-game, the same card appears and the screen waits where it is until the device is back.
+- **FHJ notices when a device drops, for every kind of device.** The banner now names the device and says what to
+  check: the device itself, Intiface, or your network. Before, a Handy or an Autoblow that dropped mid-round was
+  never noticed, and the banner only looked at serial and Intiface devices.
+- **The round pauses when your stroker disconnects.** A card says which device dropped and what to check. The
+  pause costs no score and a boss does not heal during it. FHJ keeps trying to reconnect the device, and when
+  it is back the card counts 3-2-1 and the round carries on (**RESUME NOW** skips the count); **PLAY ON WITHOUT
+  IT** carries on with no stroker; **RESTART ROUND** plays the round again exactly as it began (same clip and twists,
+  coins and items as they were, its score taken back); **OPTIONS** opens the connection settings. **OPTIONS → DEVICE ROUTING → IF THE
+  STROKER DISCONNECTS → Keep playing** turns the pause off.
+- **A run with rounds played on without the stroker is marked ⊘ NO STROKER**, with how many, on its end screen
+  and on the journey's scoreboard. It counts a round once, whether you chose PLAY ON WITHOUT IT or switched the
+  pause off in Options.
+- **A run that restarted a round is marked ↺ RESTARTED**, with how many, on its end screen and on the journey's
+  scoreboard, beside ASSISTED and CONTINUED. The end screen's round list marks the round that was restarted with ↺ RESTARTED,
+  and the run's record keeps which rounds they were. A Save & Quit keeps the count. Each run on the scoreboard now also
+  keeps the app version and the journey's revision it was played on. Older runs read as before.
+- **A Handy that drops is reported.** When the Handy has taken nothing from the round's stream for five seconds,
+  FHJ says so, and says whether it is your network or the device. It goes on trying exactly as before, and says
+  when the Handy is back.
+- **An Intiface device that returns under another number moves again at once**, without a pause.
+- A vibrator, constrict or oscillate device, or restim, that drops shows a notice and rejoins when it is back.
+- **MY DEVICES: tick what you own.** A row at the top of **OPTIONS → CONNECTION** has a tick for each kind of
+  device. The sections of the rest fold away under **▸ OTHER DEVICES**, and **DEVICES** and **TIMING** leave out
+  their settings. Nothing ticked shows everything; a device that is connected, is your stroker or has a saved key
+  always shows; ticking never connects, disconnects or changes a setting. Options ticks what you have set up the
+  first time it opens.
+- **A device you never set up no longer looks like an error.** Its status reads **NOT CONNECTED** in grey; the red
+  ✕ is kept for a connect that failed or a connection that dropped. Every section's buttons now look alike and read
+  **CONNECT** / **DISCONNECT** and **TEST**, and **SCAN** says why it is greyed out until Intiface is connected.
+
+### ◆ Support
+
+- **EXPORT DIAGNOSTICS** (**OPTIONS → ABOUT → SUPPORT**) saves one .zip to send with a bug report: the logs of your
+  last sessions, your settings without the Handy and Stash keys, a summary of your system and devices, and the
+  record of your last run. Your user name is taken out of file paths. FHJ sends nothing anywhere: the file goes to
+  your Downloads folder.
+- **OPTIONS → ABOUT shows the version** you are running, and **LINKS** has **COMMUNITY FORUM** (it asks before
+  opening your browser) and **WHAT'S NEW** (the release notes).
+
+### ◆ Fixes
+
+- **Quick-Time Event number keys work on the numpad.** A prompt for 1–9 or 0 took only the number row; the
+  numpad's digits now count as the same keys.
+- **The stroker you connect is used by itself.** You no longer have to mark a device as the stroker before
+  anything moves: the first stroker to connect is taken, and one that isn't connected gives way to one that is.
+  With two connected, the **STROKER** button picks between them, and FHJ goes back to your pick whenever it
+  is connected. Each connection row says **YOUR STROKER** on the device in use.
+- **Intiface scans for devices as it connects**, and a saved Handy key or Autoblow token is checked when FHJ
+  starts.
+- **FHJ says so before a journey starts when your stroker isn't connected**, with PLAY WITHOUT IT and OPEN
+  OPTIONS.
+- **Autoblow Ultra and Vacuglide are supported**, over Autoblow's cloud service (OPTIONS → CONNECTION). They
+  were hidden while untried; both have now been played on.
+- **A fork with a choice connected to nothing is marked as an ending** on the builder's map: amber, with
+  "CHOICE 2 ENDS THE RUN", and a line in the audit. It looked like any other fork, so a choice left
+  unconnected by accident was easy to miss.
+- **Fixed: the builder's connector lines vanished again at some pans and zooms** on a large journey, after
+  any redraw such as a hover or a selection, and came back when zoomed out. Godot resets a drawing surface's
+  cull area on every redraw, and the builder now puts its own back each time.
+- **Fixed: a run that ended on a fork's choice connected to nothing went back to the menu** as an abandoned
+  run, with no end screen and no finished run for a sequel to continue from. It now ends as any other ending
+  does, whether the player picked the choice or a silent fork took it.
+- **Fixed: the same for a Loop End whose exit is connected to nothing.** A run that left the loop there went
+  back to the menu as abandoned; it now ends on the end screen, and a sequel can continue from it.
+- **Fixed: the cover on a journey's page was cropped.** It shows the whole picture again, fitted to its column.
+- **A pool encounter can be an effect round.** Each encounter has its own EFFECT ROUND group next to its
+  BOSS ROUND one, so two videos in one pool can carry different effects, intro cards and modifiers.
+- **Replacement audio.** Under NON-GAMEPLAY MODIFIERS, REPLACE THE VIDEO'S SOUND plays an audio file in
+  place of a round video's own sound. It follows pause and seek, loops when shorter than the video and
+  stops with it when longer.
+- **Leaving the builder goes back to the catalogue** when that is where you opened it from, so moving between
+  the parts of a series is one click less.
+- **The CHANGES count keeps itself up to date** as you edit. It only moved when you opened the list or saved.
+- **The audit lists a STARTS FROM row whose node was deleted.** Only the row's own menu and the save said so.
+- **Closing a group in the builder no longer switches it off.** DEVICE FILLER, BOSS ROUND, POOL and EFFECT ROUND
+  used one button to open the group and to turn it on, so closing one to get past it turned it off. The header
+  now only opens and closes (and says ON or OFF); the **USE THIS** switch is inside.
+- **Echo: vibrators and oscillating devices pulse on each beat**, the rhythm's and your own taps. Before,
+  only strokers answered a beat.
+- **Echo: a click is a tap only on the pad**, not anywhere on the screen.
+- **Red Light, Green Light: the game character goes back to rest after a catch.** It stayed on its caught
+  picture for the rest of the game.
+- **Options can be opened from a mini-game** with **⚙ OPTIONS** in the corner of its screen. The game waits,
+  its clock included, until Options closes.
+- **You can leave a journey from a mini-game.** Holding **Esc** did nothing on a game's screen, so a long or lost
+  game had no way out.
+- **The mouse wheel no longer changes Options sliders.** Scrolling a page with the pointer over a slider moved
+  it, so scrolling down GENERAL could change the UI scale or a volume. The wheel now only scrolls.
+- **The delay keys** ( **[** **]** and **;** **'** ) now reach as far as the delay sliders, 2000 ms either way. They stopped at
+  500 ms, and one press pulled a larger delay back to 500.
+- **A game character on a Red Light, Green Light game** can be set up: its **CAUGHT** moment had no name, and
+  picking a character failed.
+- **Leaving a new journey asks about your work.** **< BACK** left a journey that had never been saved without
+  a word, and the work was gone. It asks now, as it does for a saved journey.
+- **A new cover or map backdrop counts as an unsaved change.** Changing only those and pressing **< BACK** left
+  without asking.
+
+- **A copy you imported can be saved in the builder.** Saving went to the folder named after the journey, which was
+  the original's, and was refused. A journey now saves back to its own folder; only renaming it moves it.
+- **An imported copy is named "… (copy)"** so its card can be told from the original's. An update keeps the name.
+- **Releasing a big journey no longer freezes FHJ.** The files were copied into the release on the app's own
+  thread, so it stopped drawing whenever Windows had to wait for the drive, usually late in the release. They
+  are copied on a thread of their own now and the progress bar keeps moving. The drive is still busy while it
+  writes, so other programs may still feel it. Closing FHJ mid-release stops it and deletes the unfinished file.
+- **A round keeps its aftercare when you cut and paste it.** Pasting dropped the round's own aftercare link. A cut
+  round now keeps it: to the pasted aftercare when you cut both, else to the aftercare it had. A copy still starts
+  unlinked, unless you copy its aftercare with it, when it links to that copy.
+- **The default aftercare stays the default when you cut and paste it.** The journey went on naming the node
+  that was cut, so it had no default. The pasted copy is the default now, unless you picked another default (or
+  none) in between. Setting or changing the default can be undone like any other edit, and deleting its node
+  leaves the journey with no default.
+- **Overwriting with a newer scripts pack keeps your videos.** Every installed video used to be deleted, so the video
+  pack had to be imported again. The videos the new revision still uses are kept now, and FHJ says how many are
+  new and need the video pack.
+- **A journey from before journeys had IDs keeps one ID.** Its first release gave the file an ID the journey itself
+  never got, so its next save made another and its first update fitted nobody's copy. The release now writes
+  the ID into the journey too, and a journey released that way before takes the ID it went out with.
+- **Release files keep the journey's name as written.** `My Journey r1.fhj`, not `My_Journey r1.fhj`: only the
+  characters Windows forbids are left out.
+- **A split export no longer leaves files out.** A boss round's timeline (its attacks' scripts, the pictures and
+  sounds it cues, its music), a round's e-stim scripts and an override item's scripts were missing from the
+  scripts and video packs, so a journey released that way installed without them. They are packed now, and the
+  check before a release counts them.
+- **An item's use sound travels with the journey.** It was saved as a path on the author's own computer, so it
+  played there and nowhere else. It is now stored in the journey like the item's icon. Save the journey once in
+  the builder to bring an existing item's sound in.
+- **Importing checks the drive first, and stops on a failed write.** A journey is no longer installed when the
+  drive has too little room for it, and a file that can't be written whole stops the import with the copy you
+  already have left as it was. A package whose contents list is damaged is refused, where it could hang.
+- **An older `.zip` journey is imported the way an `.fhj` is.** It asks the same question with the same buttons
+  (**OVERWRITE**, **IMPORT AS COPY**, **SKIP**). Overwriting no longer removes your copy before the new one is in
+  place, so a failed import leaves it as it was, and the drive is checked for room first. Your saved run and high
+  scores follow the same rule as an `.fhj`. Release records inside a zip are left out: they belong to the
+  computer that made it.
+- **Enter and Esc act on what is in front.** With a dialog or the release screen open, Enter no longer presses
+  the button underneath again, and Esc closes the release screen, not the journey's page behind it.
+- **Saving a journey with pooled video no longer copies every video again on Windows.** FHJ meant to reuse the
+  video already in the journey's folder by linking it, which takes no time and no extra disk space, but on
+  Windows the link was always refused and the file was copied instead. Saves in the builder, installing an
+  update and converting a rendition now link video as intended. Nothing was ever lost; it only took longer
+  and, for a moment, more room.
+- **The fade between nodes no longer jumps ahead on a slow frame.** The cover between nodes and the clip's
+  picture and sound now move together, a step at a time. A stutter as the next clip starts used to throw the
+  cover part of the way open at once; it now only holds it back for a moment.
+- **A Handy on WiFi keeps up with mini-games and storyboards far better.** A change of stroke used to take two
+  requests one after the other, no more often than twice a second, and the stroke restarted each time. It is
+  now one request. A change of pace alone (Memory Pairs, Quiz, Shell Game, Safe-Cracker and the rest) sends no
+  new script at all, so the stroke carries on smoothly from where it is. Red Light, Green Light tells the Handy
+  each green's whole length as it begins, so it stops on the red and not a moment after it.
+- The finish button's letters sit on the same line as the other HUD buttons' in the app's own look too.
+- **A character who changes place on a storyboard line no longer shows their old picture in the new place.**
+  They now leave the old place with their exit, then appear in the new one with the new expression and its
+  entrance.
+- **A split export no longer leaves out the map's backdrop pictures.** They were missing from both the scripts
+  pack and the video pack, so a journey installed from a split showed its map without them. They now travel in
+  the scripts pack with the rest of your art. A single-file export was never affected. If you have shared a
+  split of a journey with map backdrops, export it again.
+- **RESUME no longer loses the journey's own items.** A run resumed from a checkpoint or The Safe Word kept its
+  built-in items and dropped every custom one you owned.
+- **The end screen of a resumed run lists the whole run.** It used to list only the rounds played after the
+  resume, under the names of the rounds from before it, with the first row showing the whole earlier total. Each
+  round now has its own name and numbers, forks and mini-games from before the save are listed, and the round
+  count and time cover the whole run. A fork that checks the last round's score right after a resume reads that
+  round's score and no longer the run's total. A save made before this version lists the rounds played after
+  the resume.
+- A run saved by The Safe Word in the middle of a round no longer keeps the points scored in that round as well
+  as letting you replay it.
+- A round you skipped with Bail Out no longer shows the next round's numbers on the end screen, pushing every
+  later round's numbers up a row.
+- An item effect still running when you left a journey no longer carries into a run you resume next.
+
 ## v0.9.3
 
 ### ◆ Mini-games

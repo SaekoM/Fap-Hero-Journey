@@ -10,9 +10,10 @@ const VN_BAR_HEIGHT: int = 210
 # the dialogue bar rather than inside its bottom. They are meta-text about the controls, not part of
 # what the scene is saying, and below the line they read as the last thing said.
 #
-# Measured up from the bottom of the screen, since that is where the bar is anchored.
-const HINT_BAND_BOTTOM: int = VN_BAR_HEIGHT + 6
-const HINT_BAND_TOP: int = HINT_BAND_BOTTOM + 22
+# Measured up from the top of the bar (_bar_top_from_bottom), which a journey's style lifts off the
+# bottom of the screen.
+const HINT_BAND_GAP: int = 6
+const HINT_BAND_HEIGHT: int = 22
 # Matches the dialogue bar's own inner margin, so the hints line up with the text under them.
 const HINT_GUTTER: int = 48
 # Matches SettingMusic's crossfade, so a line that changes place moves its picture and its score over
@@ -76,12 +77,19 @@ var _portraits: Dictionary = {}  # character id → JourneyImage
 var _portrait_paths: Dictionary = {}  # character id → the path currently shown (skips a needless reload)
 # Everyone on stage now: character id → {exit}, the exit they make if a later line drops them.
 var _on_stage_now: Dictionary = {}
+# {character id: true} while a character is making their exit from one place to appear in another (_move_on_stage).
+var _moving_on_stage: Dictionary = {}
 var _stage_generation: int = 0  # bumped every line, so an entrance waiting on a dissolve knows it was overtaken
 
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
+# Set by GameLoop before the screen is added: the journey's style as the player sees it (StyleInEffect.in_effect).
+# {} = the app's own, which leaves the storyboard exactly as it has always been.
+var journey_style: Dictionary = {}
+var _style: JourneyStyle = null
 
 
 func _ready() -> void:
+	_style = StyleInEffect.for_screen(journey_style)
 	_apply_layout()
 	_setup_bg_image()  # after _apply_layout: it reads $BgImage's finished expand/stretch
 	_apply_theme()
@@ -363,7 +371,16 @@ func _stage_character(
 	var box: Dictionary = JourneyData.resolve_placement(
 		str(entry.get("placement", "")), _cast.get(cid, {}).get("placements", [])
 	)
-	if arriving or _moved(view, box):
+	# A move the player skipped past: back to rest where they stood, before this line decides anything.
+	if _moving_on_stage.has(cid):
+		_moving_on_stage.erase(cid)
+		CastMotion.stop(view)
+	var moving: bool = not arriving and _moved(view, box)
+	if moving and not scene_changed:
+		view.modulate = Color(tint, view.modulate.a)
+		_move_on_stage(cid, view, box, portrait, motion)
+		return
+	if arriving or moving:
 		CastMotion.stop(view)  # a leaving or arriving animation would otherwise fight the new place
 		_place_portrait(view, box)
 	# The tint keeps whatever fade is running, so a dim or a light never jumps an entrance to full.
@@ -388,6 +405,42 @@ func _stage_character(
 	_update_hold(view, motion)
 
 
+# A character given a new place on this line. They leave the old place first, with the exit the line before gave
+# them, and only then appear in the new one, with this line's expression and entrance. Putting them in the new place
+# at once would show the old expression there for a moment before it changed.
+func _move_on_stage(
+	cid: String, view: JourneyImage, box: Dictionary, portrait: String, entrance: String
+) -> void:
+	_moving_on_stage[cid] = true
+	# Deferred, so the exit has wholly finished first. Its last act is to put the art back where it stood, and an
+	# arrival made from inside the exit would be undone by that: the character would end up back in the old place.
+	# Deferred calls run before the frame is drawn, so the art is never seen back there.
+	var this_line: int = _stage_generation  # read now: by the time the exit ends the player may have moved on
+	var arrive: Callable = func() -> void:
+		_arrive_after_move.call_deferred(cid, view, box, portrait, entrance, this_line)
+	CastMotion.exit(view, str(_on_stage_now[cid]["exit"]), size, arrive)
+
+
+# The second half of a move: the character's exit is over, and they appear in the new place.
+func _arrive_after_move(
+	cid: String,
+	view: JourneyImage,
+	box: Dictionary,
+	portrait: String,
+	entrance: String,
+	line_they_left_on: int
+) -> void:
+	# The player moved on while they were leaving: that line has already dealt with them.
+	if line_they_left_on != _stage_generation or not is_instance_valid(view):
+		return
+	_moving_on_stage.erase(cid)
+	CastMotion.stop(view)
+	_place_portrait(view, box)
+	_show_portrait(cid, portrait)
+	view.visible = true
+	CastMotion.enter(view, entrance, size)
+
+
 # A character staying on with no reaction to play. A hold lasts only while each line keeps it: a Silhouette or Lean
 # in set on this line takes hold (or carries on), and the first line that sets anything else releases it.
 func _update_hold(view: JourneyImage, motion: String) -> void:
@@ -403,6 +456,7 @@ func _leave_stage(cid: String, motion: String, scene_changed: bool) -> void:
 	if not _portraits.has(cid):
 		return
 	var view: JourneyImage = _portraits[cid]
+	_moving_on_stage.erase(cid)
 	if scene_changed:
 		CastMotion.stop(view)
 		view.visible = false
@@ -535,9 +589,9 @@ func _add_countdown_label() -> void:
 	_countdown_lbl = Label.new()
 	_countdown_lbl.anchor_top = 1.0
 	_countdown_lbl.anchor_bottom = 1.0
-	_countdown_lbl.offset_left = HINT_GUTTER
-	_countdown_lbl.offset_top = -HINT_BAND_TOP
-	_countdown_lbl.offset_bottom = -HINT_BAND_BOTTOM
+	_countdown_lbl.offset_left = HINT_GUTTER + _bar_margin()
+	_countdown_lbl.offset_top = -_hint_band_top()
+	_countdown_lbl.offset_bottom = -_hint_band_bottom()
 	_countdown_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
 	_countdown_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_countdown_lbl)
@@ -569,7 +623,6 @@ func _update_countdown_label() -> void:
 func _add_map_button() -> void:
 	if not show_map_button:
 		return
-	var accent: Color = UITheme.PURPLE_BRIGHT
 	_map_btn = Button.new()
 	_map_btn.text = "◇ MAP"
 	_map_btn.focus_mode = Control.FOCUS_NONE
@@ -585,32 +638,26 @@ func _add_map_button() -> void:
 	_map_btn.offset_bottom = 46
 	_map_btn.pressed.connect(func() -> void: emit_signal("map_requested"))
 	add_child(_map_btn)
-
-	_map_btn.add_theme_color_override("font_color", accent)
-	_map_btn.add_theme_color_override("font_hover_color", UITheme.WHITE_SOFT)
-	_map_btn.add_theme_font_size_override("font_size", 11)
-	var n: StyleBoxFlat = StyleBoxFlat.new()
-	n.bg_color = Color(accent.r, accent.g, accent.b, 0.10)
-	n.border_color = accent
-	n.border_width_left = 1
-	n.border_width_right = 1
-	n.border_width_top = 1
-	n.border_width_bottom = 1
-	n.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	n.content_margin_left = 10
-	n.content_margin_right = 10
-	n.content_margin_top = 4
-	n.content_margin_bottom = 4
-	_map_btn.add_theme_stylebox_override("normal", n)
-	var h: StyleBoxFlat = n.duplicate()
-	h.bg_color = Color(accent.r, accent.g, accent.b, 0.28)
-	_map_btn.add_theme_stylebox_override("hover", h)
-	_map_btn.add_theme_stylebox_override("focus", UITheme.focus_ring_style())
+	StoryboardStyle.style_map_button(_map_btn, _style)
 
 
 # ---------------------------------------------------------------------------
 # Layout / theme
 # ---------------------------------------------------------------------------
+
+
+# How far the bar is set in from the screen's edges: a styled bar floats, so its whole frame shows.
+func _bar_margin() -> int:
+	return StoryboardStyle.bar_margin(_style)
+
+
+# The hint band's two edges, measured up from the bottom of the screen.
+func _hint_band_bottom() -> int:
+	return _bar_margin() + VN_BAR_HEIGHT + HINT_BAND_GAP
+
+
+func _hint_band_top() -> int:
+	return _hint_band_bottom() + HINT_BAND_HEIGHT
 
 
 func _apply_layout() -> void:
@@ -632,11 +679,14 @@ func _apply_layout() -> void:
 	_vn_bar.anchor_right = 1.0
 	_vn_bar.anchor_top = 1.0
 	_vn_bar.anchor_bottom = 1.0
-	_vn_bar.offset_top = -VN_BAR_HEIGHT
-	_vn_bar.offset_bottom = 0
+	_vn_bar.offset_left = _bar_margin()
+	_vn_bar.offset_right = -_bar_margin()
+	_vn_bar.offset_top = -VN_BAR_HEIGHT - _bar_margin()
+	_vn_bar.offset_bottom = -_bar_margin()
 
 	_fade.anchor_right = 1.0
 	_fade.anchor_bottom = 1.0
+	_add_bar_fade()
 
 	var inner: MarginContainer = $VNBar/Inner
 	inner.add_theme_constant_override("margin_left", 48)
@@ -657,9 +707,9 @@ func _apply_layout() -> void:
 	_hint.anchor_top = 1.0
 	_hint.anchor_bottom = 1.0
 	_hint.offset_left = 0
-	_hint.offset_right = -HINT_GUTTER
-	_hint.offset_top = -HINT_BAND_TOP
-	_hint.offset_bottom = -HINT_BAND_BOTTOM
+	_hint.offset_right = -HINT_GUTTER - _bar_margin()
+	_hint.offset_top = -_hint_band_top()
+	_hint.offset_bottom = -_hint_band_bottom()
 	_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_add_hint_shadow(_hint)
@@ -681,60 +731,54 @@ func _apply_layout() -> void:
 	add_child(_skip_btn)
 
 
-func _apply_theme() -> void:
-	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
-	bar_style.bg_color = UITheme.BAR_BG
-	bar_style.border_color = UITheme.CYAN
-	bar_style.border_width_top = 2
-	bar_style.content_margin_left = 0
-	bar_style.content_margin_right = 0
-	bar_style.content_margin_top = 0
-	bar_style.content_margin_bottom = 0
-	_vn_bar.add_theme_stylebox_override("panel", bar_style)
+# The app's own bar fades up into the picture: a strip directly above it, over the cast and under the hints. A
+# style's bar has a frame of its own and no fade.
+func _add_bar_fade() -> void:
+	var height: int = StoryboardStyle.bar_fade_height(_style)
+	if height <= 0:
+		return
+	var fade: TextureRect = TextureRect.new()
+	fade.texture = StoryboardStyle.bar_fade_texture()
+	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fade.stretch_mode = TextureRect.STRETCH_SCALE
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fade.anchor_right = 1.0
+	fade.anchor_top = 1.0
+	fade.anchor_bottom = 1.0
+	fade.offset_top = -VN_BAR_HEIGHT - height
+	fade.offset_bottom = -VN_BAR_HEIGHT
+	add_child(fade)
+	move_child(fade, _vn_bar.get_index())
 
+
+func _apply_theme() -> void:
+	_apply_text_rules()
+	_apply_look()
+
+
+# What holds whatever the look: the author's words are shown as written, and how the labels wrap and align.
+func _apply_text_rules() -> void:
 	# The author's words, shown as written even when they happen to match a translation key.
 	_speaker.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_dialogue.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_speaker.add_theme_color_override("font_color", UITheme.CYAN)
 	_speaker.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
 	_speaker.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_speaker.uppercase = true
-
-	_dialogue.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
 	_dialogue.add_theme_font_size_override("font_size", UITheme.story_font_size(19))
 	_dialogue.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-
+	# Over the scene's picture, not on the bar, so a style leaves it be (StoryboardStyle).
 	_hint.add_theme_color_override("font_color", UITheme.DARK_TEXT)
 	_hint.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
-	# Skip button — subtle but readable; uses DARK_TEXT so it doesn't compete
-	# with the dialogue, but brightens on hover.
-	_skip_btn.add_theme_color_override("font_color", UITheme.DARK_TEXT)
-	_skip_btn.add_theme_color_override("font_hover_color", UITheme.WHITE_SOFT)
-	_skip_btn.add_theme_color_override("font_pressed_color", UITheme.BG)
-	_skip_btn.add_theme_font_size_override("font_size", 11)
 
-	var sk_n: StyleBoxFlat = StyleBoxFlat.new()
-	sk_n.bg_color = Color(UITheme.DARK_TEXT.r, UITheme.DARK_TEXT.g, UITheme.DARK_TEXT.b, 0.08)
-	sk_n.border_color = UITheme.DARK_TEXT
-	sk_n.border_width_left = 1
-	sk_n.border_width_right = 1
-	sk_n.border_width_top = 1
-	sk_n.border_width_bottom = 1
-	sk_n.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	sk_n.content_margin_left = 10
-	sk_n.content_margin_right = 10
-	sk_n.content_margin_top = 4
-	sk_n.content_margin_bottom = 4
-	_skip_btn.add_theme_stylebox_override("normal", sk_n)
-
-	var sk_h: StyleBoxFlat = sk_n.duplicate()
-	sk_h.bg_color = Color(UITheme.WHITE_SOFT.r, UITheme.WHITE_SOFT.g, UITheme.WHITE_SOFT.b, 0.15)
-	sk_h.border_color = UITheme.WHITE_SOFT
-	_skip_btn.add_theme_stylebox_override("hover", sk_h)
-
-	var sk_p: StyleBoxFlat = sk_n.duplicate()
-	sk_p.bg_color = UITheme.DARK_TEXT
-	_skip_btn.add_theme_stylebox_override("pressed", sk_p)
-	_skip_btn.add_theme_stylebox_override("focus", UITheme.focus_ring_style())
+# The bar, the speaker's name, the line and SKIP, each as the style has it (StoryboardStyle).
+func _apply_look() -> void:
+	_vn_bar.add_theme_stylebox_override("panel", StoryboardStyle.bar_box(_style))
+	if StylePanel.draws_over_its_box(_style):
+		_vn_bar.draw.connect(func() -> void: StylePanel.draw_over_box(_vn_bar, _style))
+	# The speaker's name is a heading. The line is story text, and takes the typeface only where the author chose.
+	StoryboardStyle.letter_speaker(_speaker, _style)
+	StyleFiles.give_story_font(_dialogue, _style)
+	_dialogue.add_theme_color_override("font_color", _style.text)
+	StoryboardStyle.style_skip_button(_skip_btn, _style)

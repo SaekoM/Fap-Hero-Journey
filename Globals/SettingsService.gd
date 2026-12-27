@@ -66,6 +66,13 @@ const DEFAULT_SERIAL_INTERP_FACTOR: float = 1.6
 # such an id (a Buttplug linear) or the sentinel "serial". Serial stays a single T-code device
 # and is NOT part of the per-actuator mapping (Buttplug-only, by design).
 const DEFAULT_STROKE_TARGET: String = ""
+const DEFAULT_NO_DEVICE_PROMPT_SEEN: bool = false
+# Whether a round pauses by itself when the stroker disconnects (DEVICE_REMEDIATION_DESIGN.md 3.4). Off,
+# the round plays on and a banner names the device.
+const DEFAULT_PAUSE_ON_STROKER_DROP: bool = true
+# The device families the player ticked under CONNECTION → MY DEVICES (MyDevices.FAMILIES). Display only:
+# Options folds the others away. Empty shows everything.
+const DEFAULT_MY_DEVICES: Array = []
 const DEFAULT_VIBRATION_ROUTES: Dictionary = {}  # { actuator_id: "vibe1"|"vibe2"|"stroke" }
 const DEFAULT_CONSTRICT_ROUTES: Dictionary = {}  # { actuator_id: true }
 
@@ -92,6 +99,8 @@ const DEFAULT_HUD_HIDE_DELAY: float = 3.0  # seconds
 const DEFAULT_UI_SCALE: float = 1.0  # Window.content_scale_factor multiplier
 const DEFAULT_BEAT_BAR_ENABLED: bool = false
 const DEFAULT_ROUND_TIMER_ENABLED: bool = false  # opt-in, like the beat bar
+const DEFAULT_MENU_COVER_SHOWN: bool = true  # the last-played journey's cover behind the main menu
+const DEFAULT_MENU_MOTION_ENABLED: bool = true  # the slow movement of the main menu's backdrop
 const DEFAULT_BUILDER_ANIMATED_BG: bool = true  # animated builder backdrop; off = plain black canvas
 const DEFAULT_BEAT_BAR_SHAPE: String = "heart"  # see BeatBar.SHAPES
 # Readability scales, separate from UI_SCALE (which resizes the whole interface, layout and all).
@@ -212,8 +221,14 @@ func get_resolution_index() -> int:
 	return int(_config.get_value("display", "resolution_index", DEFAULT_RESOLUTION_INDEX))
 
 
+# The Intiface server's address, or the default when none is set. Options saves its address field as it is,
+# so a field left empty is saved empty: read back as "", connecting at launch and reconnecting after a drop
+# had nothing to connect to, while Options' own CONNECT fell back to the default (seen 2026-12-04).
 func get_intiface_address() -> String:
-	return str(_config.get_value("intiface", "address", DEFAULT_INTIFACE_ADDRESS))
+	var address: String = (
+		str(_config.get_value("intiface", "address", DEFAULT_INTIFACE_ADDRESS)).strip_edges()
+	)
+	return address if address != "" else DEFAULT_INTIFACE_ADDRESS
 
 
 func get_intiface_auto_connect() -> bool:
@@ -364,6 +379,45 @@ func get_stroke_target() -> String:
 	return str(_config.get_value("routing", "stroke_target", DEFAULT_STROKE_TARGET))
 
 
+# Whether the player has answered the one-time "no device set up" prompt before their first run (shown by
+# JourneySelect, either answer counts). Defaults to false so a new install asks once.
+func get_no_device_prompt_seen() -> bool:
+	return bool(
+		_config.get_value("routing", "no_device_prompt_seen", DEFAULT_NO_DEVICE_PROMPT_SEEN)
+	)
+
+
+func set_no_device_prompt_seen(value: bool) -> void:
+	_config.set_value("routing", "no_device_prompt_seen", value)
+
+
+# The stroker the player picked themselves (the STROKER button). StrokerChoice goes back to it whenever it is
+# connected; "" until they pick one.
+func get_preferred_stroke_target() -> String:
+	return str(_config.get_value("routing", "preferred_stroke_target", ""))
+
+
+# MY DEVICES ticks (see DEFAULT_MY_DEVICES). has_my_devices is false until they are first saved, which is
+# how Options knows to derive them once from what is set up.
+func get_my_devices() -> Array:
+	var saved: Variant = _config.get_value("routing", "my_devices", DEFAULT_MY_DEVICES)
+	return (saved as Array).duplicate() if saved is Array else DEFAULT_MY_DEVICES.duplicate()
+
+
+func has_my_devices() -> bool:
+	return _config.has_section_key("routing", "my_devices")
+
+
+func set_my_devices(families: Array) -> void:
+	_config.set_value("routing", "my_devices", families.duplicate())
+
+
+func get_pause_on_stroker_drop() -> bool:
+	return bool(
+		_config.get_value("routing", "pause_on_stroker_drop", DEFAULT_PAUSE_ON_STROKER_DROP)
+	)
+
+
 func get_vibration_routes() -> Dictionary:
 	var v: Variant = _config.get_value("routing", "vibration_routes", {})
 	return (v as Dictionary).duplicate() if v is Dictionary else {}
@@ -416,7 +470,7 @@ func get_handy_delay_ms() -> int:
 	return int(_config.get_value("handy", "delay_ms", 0))
 
 
-# Autoblow Ultra / Vacuglide (cloud API, experimental — AutoblowService.available()): the device token from
+# Autoblow Ultra / Vacuglide (cloud API): the device token from
 # Autoblow's online setup, and its own delay (positive = the device fires later).
 func get_autoblow_token() -> String:
 	return str(_config.get_value("autoblow", "device_token", ""))
@@ -523,6 +577,26 @@ func get_builder_animated_bg_enabled() -> bool:
 
 func set_builder_animated_bg_enabled(value: bool) -> void:
 	_config.set_value("display", "builder_animated_bg", value)
+
+
+# The last-played journey's cover behind the main menu. On by default; off keeps the menu plain, for a
+# player who would rather the first screen showed no cover art.
+func get_menu_cover_shown() -> bool:
+	return bool(_config.get_value("display", "menu_cover_shown", DEFAULT_MENU_COVER_SHOWN))
+
+
+func set_menu_cover_shown(value: bool) -> void:
+	_config.set_value("display", "menu_cover_shown", value)
+
+
+# The slow movement behind the main menu (BackdropMotion). On by default; off keeps the menu still, for a
+# player who prefers that or a computer that would rather not draw it.
+func get_menu_motion_enabled() -> bool:
+	return bool(_config.get_value("display", "menu_motion", DEFAULT_MENU_MOTION_ENABLED))
+
+
+func set_menu_motion_enabled(value: bool) -> void:
+	_config.set_value("display", "menu_motion", value)
 
 
 # Multiplies the font size of narrative text — fork titles/descriptions, boss intro cards,
@@ -794,6 +868,14 @@ func set_stroke_target(value: String) -> void:
 	_config.set_value("routing", "stroke_target", value)
 
 
+func set_preferred_stroke_target(value: String) -> void:
+	_config.set_value("routing", "preferred_stroke_target", value)
+
+
+func set_pause_on_stroker_drop(value: bool) -> void:
+	_config.set_value("routing", "pause_on_stroker_drop", value)
+
+
 func set_vibration_routes(value: Dictionary) -> void:
 	_config.set_value("routing", "vibration_routes", value)
 
@@ -988,6 +1070,26 @@ func set_renderer(renderer: String) -> void:
 # The renderer this session is actually running on, which can differ from the choice until the next launch.
 func running_renderer() -> String:
 	return RenderingServer.get_current_rendering_driver_name()
+
+
+# Journey styles (StyleInEffect): whether a journey may bring its own look and sound. On by default; off, every
+# journey looks and sounds as the app does.
+func get_journey_styles() -> bool:
+	return bool(_config.get_value("display", "journey_styles", true))
+
+
+func set_journey_styles(on: bool) -> void:
+	_config.set_value("display", "journey_styles", on)
+
+
+# Story text in a journey's own typeface (StyleFiles.give_story_font), where its author chose that. On by
+# default; off, story text is in the app's font and the rest of a journey's style stays.
+func get_story_fonts() -> bool:
+	return bool(_config.get_value("display", "story_fonts", true))
+
+
+func set_story_fonts(on: bool) -> void:
+	_config.set_value("display", "story_fonts", on)
 
 
 # Mini-game assist (MiniGameAssist): more time on timed mini-games, and the run is marked ASSISTED. Off by default.

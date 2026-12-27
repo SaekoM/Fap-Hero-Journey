@@ -6,15 +6,25 @@ extends Control
 # Reads/writes all settings through the SettingsService autoload.
 # ---------------------------------------------------------------------------
 
-const TOP_BAR_HEIGHT: int = 64
-const TAB_BAR_HEIGHT: int = 48
-const PANEL_HALF_W: int = 480
+const SideTabs: GDScript = preload("res://scripts/options/SideTabs.gd")
+const TOP_BAR_HEIGHT: int = UITheme.HEADER_HEIGHT
+# The tabs run down the left side, and the panel takes the rest of the window.
+const PAGE_MARGIN: int = 28
+const SIDE_TABS_WIDTH: int = 220
+const SIDE_TABS_GAP: int = 16
 const PANEL_PAD_V: int = 24
+const PANEL_PAD_X: int = 32
+# The settings keep to a width a row still reads across; a wider panel leaves the rest of its room empty.
+const CONTENT_MAX_WIDTH: int = 1180
+const CONTENT_RIGHT_MARGIN: int = 24
 const BORDER_WIDTH: int = 3
 const ROW_LABEL_W: int = 260
 const ROW_LABEL_SIZE: int = 14
 const HOME_EASE_MIN_MS: int = 100
 const HOME_EASE_MAX_MS: int = 5000
+# The 0 ms mark on a delay slider: a thin bar as tall as the track _style_slider draws (4 + 4 margin, 1 + 1
+# border).
+const ZERO_MARK_SIZE: Vector2i = Vector2i(2, 10)
 # An oscillate channel's source dropdown, in item order ("" = Off).
 const OSCILLATE_SOURCE_CHOICES: Array = ["", "stroke_rate", "vibe1", "vibe2"]
 
@@ -24,6 +34,13 @@ const OSCILLATE_SOURCE_CHOICES: Array = ["", "stroke_rate", "vibe1", "vibe2"]
 const FFMPEG_PACK_URL: String = "https://github.com/%s/releases/tag/ffmpeg-tools"
 const SLIDER_MIN_W: int = 260
 const VALUE_LABEL_W: int = 64
+const HINT_FONT_SIZE: int = 12
+# A switch's explanation sits on its row when it is this short or shorter; a longer one goes under the row.
+const HINT_BESIDE_MAX_CHARS: int = 130
+const HINT_BESIDE_MIN_W: int = 180
+# A sound's volume, on the same row as the switch for that sound.
+const SOUND_SLIDER_W: int = 260
+const MERGED_ROW_GAP: int = 40
 
 # Tab categories. Each groups a set of sections; only one tab is shown at a time.
 # GENERAL: the app. CONNECTION: how each device connects. DEVICES: what the devices do. TIMING: when
@@ -32,6 +49,12 @@ const TAB_NAMES: Array = ["GENERAL", "CONNECTION", "DEVICES", "TIMING", "ABOUT"]
 
 const DEFAULT_BP_ADDRESS: String = "ws://localhost:12345"
 const DEFAULT_BAUD_RATE: int = 115200
+# A device section's status while nothing has been tried, or after the player disconnected it: neutral
+# colour and no ✕, so a device the player does not own never reads as an error. A connect that failed or a
+# connection that dropped keeps the red "✕ …" wording, so the two differ in words and glyph, not colour alone.
+const STATUS_NOT_CONNECTED: String = "NOT CONNECTED"
+# The meta a DEVICE ROUTING card carries its MyDevices family under, so a tick can show or hide it in place.
+const ROUTING_CARD_FAMILY_META: StringName = &"device_family"
 
 const RESOLUTIONS: Array = [
 	Vector2i(1280, 720),
@@ -66,8 +89,6 @@ var _scan_btn: Button = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/In
 var _status_lbl: Label = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection/ConnectionRow/StatusLabel
 @onready
 var _device_dropdown: OptionButton = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection/DeviceRow/DeviceDropdown
-@onready
-var _bp_test_btn: Button = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection/ConnectionRow/BpTestBtn
 
 @onready
 var _open_folder_btn: Button = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/JourneysSection/JourneysRow/OpenFolderBtn
@@ -99,8 +120,33 @@ var _serial_test_btn: Button = $ContentPanel/ContentScroll/MarginWrapper/Content
 @onready
 var _serial_status_lbl: Label = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/SerialSection/SerialConnRow/SerialStatusLabel
 
+# The two scene-built connection sections, held here because MY DEVICES may move them under OTHER DEVICES,
+# after which their path from the scene root no longer holds.
+@onready
+var _intiface_section: VBoxContainer = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection
+@onready
+var _serial_section: VBoxContainer = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/SerialSection
+
+# MY DEVICES (top of CONNECTION): one tick per device family (MyDevices). Families not shown have their
+# CONNECTION section moved into OTHER DEVICES' body, and their DEVICES sections, TIMING rows and routing
+# cards hidden. Display only.
+var _my_devices_section: VBoxContainer = null
+var _my_device_ticks: Dictionary = {}  # family → its tick Button
+var _other_devices_section: VBoxContainer = null
+var _other_devices_toggle: Button = null
+var _other_devices_body: VBoxContainer = null
+var _family_timing_rows: Dictionary = {}  # family → [VBoxContainer] holding its rows under TIMING
+var _shown_families: Dictionary = {}  # family → true when shown in full (MyDevices.shown)
+
 var _is_connected: bool = false
+# Set when the player presses DISCONNECT, so the disconnect that follows reads as idle rather than as a
+# drop. One per connection kind that can drop on its own (Intiface, serial, restim).
+var _intiface_disconnect_requested: bool = false
+var _serial_disconnect_requested: bool = false
+var _restim_disconnect_requested: bool = false
 var overlay_mode: bool = false
+# The tab to open on, by its TAB_NAMES name. Set before the screen enters the tree; blank = the first tab.
+var initial_tab: String = ""
 var _loading: bool = false
 
 var _music_slider: HSlider = null
@@ -116,7 +162,11 @@ const SECONDARY_AXES: Array = [
 	["R1", "Roll"],
 	["R2", "Pitch"],
 ]
+const AUTO_TWIST_AXIS: String = "R0"  # the one axis Auto Twist drives
 var _axis_range_sliders: Dictionary = {}  # axis id → RangeSlider
+var _axis_range_rows: Dictionary = {}  # axis id → its row, shown only for a device with that axis
+var _axis_ranges_hint: Label = null
+var _auto_twist_hint: Label = null
 
 var _home_slider: HSlider = null
 var _home_value_lbl: Label = null
@@ -173,7 +223,7 @@ var _filler_range_slider: RangeSlider = null
 
 # Tab bar + references to the three code-built sections, needed so tab
 # switching can toggle their visibility alongside the scene-built sections.
-var _tab_bar: TabBar = null
+var _tab_bar: VBoxContainer = null  # a SideTabs
 var _range_section: VBoxContainer = null  # STROKE: range, home, ease, max speed
 var _multi_axis_section: VBoxContainer = null  # MULTI-AXIS: your device, axis ranges, Auto Twist
 var _vibration_section: VBoxContainer = null  # VIBRATION: intensity
@@ -201,7 +251,16 @@ var _serial_interp_slider: HSlider = null
 var _serial_interp_lbl: Label = null
 var _intiface_delay_slider: HSlider = null
 var _intiface_delay_lbl: Label = null
+var _zero_mark: ImageTexture = null  # the delay sliders' centre tick, made once (_zero_mark_texture)
 var _transcode_section: VBoxContainer = null
+var _builder_section: VBoxContainer = null  # JOURNEY BUILDER: what only a creator needs
+# SUPPORT (ABOUT tab): EXPORT DIAGNOSTICS and the line that says how it went.
+var _support_section: VBoxContainer = null
+var _diagnostics_status_lbl: Label = null
+# Top of ABOUT: the app's name and the version running.
+var _about_heading: VBoxContainer = null
+# LINKS (ABOUT tab): COMMUNITY FORUM and WHAT'S NEW.
+var _links_section: VBoxContainer = null
 # ACCESSIBILITY, right after DISPLAY: colour mode with its preview, text sizes, sensory strength.
 var _accessibility_section: VBoxContainer = null
 var _language_section: VBoxContainer = null
@@ -263,8 +322,10 @@ const RESTIM_AXIS_GROUPS: Array = [
 
 
 func _ready() -> void:
+	_leave_the_wheel_to_the_page()
 	_apply_layout()
 	_apply_theme()
+	_merge_short_rows()
 	_populate_resolution_dropdown()
 	_refresh_serial_ports()
 	_load_settings()
@@ -272,11 +333,12 @@ func _ready() -> void:
 	_sync_buttplug_state()
 	_sync_serial_state()
 	_order_sections()
+	_apply_device_families()  # after the order is set: it moves sections MY DEVICES folds away
 	_on_tab_changed(_tab_bar.current_tab)
 	# Keyboard: Tab walks the controls (the page scrolls to follow), and it starts on the tabs, so
 	# ←/→ pick a page straight away.
 	($ContentPanel/ContentScroll as ScrollContainer).follow_focus = true
-	_tab_bar.grab_focus.call_deferred()
+	_tab_bar.take_focus.call_deferred()
 
 
 # Esc closes Options, the same as BACK — unless something opened on top of it (a dialog, the sync
@@ -307,30 +369,36 @@ func _apply_layout() -> void:
 	_bg.offset_right = 0
 	_bg.offset_bottom = 0
 
-	var animated_bg: Control = $AnimatedBackground
-	animated_bg.anchor_right = 1.0
-	animated_bg.anchor_bottom = 1.0
+	var glow: TextureRect = UITheme.make_backdrop_glow()
+	add_child(glow)
+	move_child(glow, _bg.get_index() + 1)
+	var bar: PanelContainer = PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", UITheme.header_box())
+	bar.anchor_right = 1.0
+	bar.offset_bottom = TOP_BAR_HEIGHT
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bar)
+	move_child(bar, glow.get_index() + 1)
 
 	_top_bar.anchor_right = 1.0
 	_top_bar.anchor_bottom = 0.0
 	_top_bar.offset_left = 16
 	_top_bar.offset_right = -16
 	_top_bar.offset_bottom = TOP_BAR_HEIGHT
-	_top_bar.add_theme_constant_override("separation", 0)
+	_top_bar.add_theme_constant_override("separation", 14)
+	for in_the_bar: Control in [_back_btn, _title_lbl]:
+		in_the_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-	_content_panel.anchor_left = 0.5
-	_content_panel.anchor_right = 0.5
+	_content_panel.anchor_left = 0.0
+	_content_panel.anchor_right = 1.0
 	_content_panel.anchor_top = 0.0
 	_content_panel.anchor_bottom = 1.0
-	_content_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_content_panel.offset_left = -PANEL_HALF_W
-	_content_panel.offset_right = PANEL_HALF_W
-	_content_panel.offset_top = TOP_BAR_HEIGHT + TAB_BAR_HEIGHT + PANEL_PAD_V
+	_content_panel.offset_left = PAGE_MARGIN + SIDE_TABS_WIDTH + SIDE_TABS_GAP
+	_content_panel.offset_right = -PAGE_MARGIN
+	_content_panel.offset_top = TOP_BAR_HEIGHT + PANEL_PAD_V
 	_content_panel.offset_bottom = -PANEL_PAD_V
-
-	($ContentPanel/ContentScroll/MarginWrapper as MarginContainer).add_theme_constant_override(
-		"margin_right", 24
-	)
+	_content_panel.resized.connect(_keep_content_readable)
+	_keep_content_readable()
 
 	# Wider inter-section spacing — the old fixed gap spacer nodes are hidden
 	# below now that each tab shows only a few sections at a time.
@@ -443,35 +511,21 @@ func _apply_layout() -> void:
 	var ui_sound_hint: Label = Label.new()
 	ui_sound_hint.text = "Click feedback blips on menus and buttons."
 	ui_sound_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(ui_sound_hint, UITheme.TEXT_HINT, 11, false)
-	audio_section.add_child(ui_sound_hint)
+	_style_label(ui_sound_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(ui_sound_row, audio_section, ui_sound_hint)
 
-	# ── UI Sound Volume row (code-generated, appended to AudioSection) ────────
-	var ui_vol_row: HBoxContainer = HBoxContainer.new()
-	ui_vol_row.add_theme_constant_override("separation", 16)
-	audio_section.add_child(ui_vol_row)
-
-	var ui_vol_lbl: Label = Label.new()
-	ui_vol_lbl.text = "UI SOUND VOLUME"
-	ui_vol_lbl.custom_minimum_size = Vector2(ROW_LABEL_W, 0)
-	_style_label(ui_vol_lbl, UITheme.WHITE_SOFT, 14, false)
-	ui_vol_row.add_child(ui_vol_lbl)
-
+	# ── UI sound volume, at the end of the UI SOUNDS row ──────────────────────
 	_ui_sound_slider = HSlider.new()
 	_ui_sound_slider.min_value = 0.0
 	_ui_sound_slider.max_value = 1.0
 	_ui_sound_slider.step = 0.01
 	_ui_sound_slider.value = 0.6
-	_ui_sound_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ui_sound_slider.custom_minimum_size = Vector2(SLIDER_MIN_W, 0)
-	_style_slider(_ui_sound_slider)
-	ui_vol_row.add_child(_ui_sound_slider)
 
 	_ui_sound_value_lbl = Label.new()
 	_ui_sound_value_lbl.text = "60%"
 	_ui_sound_value_lbl.custom_minimum_size = Vector2(VALUE_LABEL_W, 0)
 	_style_label(_ui_sound_value_lbl, UITheme.PURPLE_BRIGHT, 14, false)
-	ui_vol_row.add_child(_ui_sound_value_lbl)
+	_add_volume_to_row(ui_sound_row, _ui_sound_slider, _ui_sound_value_lbl, "UI sound volume")
 
 	_ui_sound_slider.value_changed.connect(
 		func(v: float) -> void:
@@ -510,33 +564,22 @@ func _apply_layout() -> void:
 		+ "click is a hint in itself."
 	)
 	game_sound_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(game_sound_hint, UITheme.TEXT_HINT, 11, false)
-	audio_section.add_child(game_sound_hint)
+	_style_label(game_sound_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(game_sound_row, audio_section, game_sound_hint)
 
-	var game_vol_row: HBoxContainer = HBoxContainer.new()
-	game_vol_row.add_theme_constant_override("separation", 16)
-	audio_section.add_child(game_vol_row)
-
-	var game_vol_lbl: Label = Label.new()
-	game_vol_lbl.text = "GAME SOUND VOLUME"
-	game_vol_lbl.custom_minimum_size = Vector2(ROW_LABEL_W, 0)
-	_style_label(game_vol_lbl, UITheme.WHITE_SOFT, 14, false)
-	game_vol_row.add_child(game_vol_lbl)
-
+	# Game sound volume, at the end of the GAME SOUNDS row.
 	_game_sound_slider = HSlider.new()
 	_game_sound_slider.min_value = 0.0
 	_game_sound_slider.max_value = 1.0
 	_game_sound_slider.step = 0.01
 	_game_sound_slider.value = SettingsService.DEFAULT_GAME_SOUND_VOLUME
-	_game_sound_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_game_sound_slider.custom_minimum_size = Vector2(SLIDER_MIN_W, 0)
-	_style_slider(_game_sound_slider)
-	game_vol_row.add_child(_game_sound_slider)
 
 	_game_sound_value_lbl = Label.new()
 	_game_sound_value_lbl.custom_minimum_size = Vector2(VALUE_LABEL_W, 0)
 	_style_label(_game_sound_value_lbl, UITheme.PURPLE_BRIGHT, 14, false)
-	game_vol_row.add_child(_game_sound_value_lbl)
+	_add_volume_to_row(
+		game_sound_row, _game_sound_slider, _game_sound_value_lbl, "Game sound volume"
+	)
 
 	_game_sound_slider.value_changed.connect(
 		func(v: float) -> void:
@@ -696,7 +739,7 @@ func _apply_layout() -> void:
 	var story_hint: Label = Label.new()
 	story_hint.text = "Enlarges fork, boss-intro and storyboard text only — the HUD and buttons keep their size. Applies to the next screen that opens."
 	story_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(story_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(story_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	access_section.add_child(story_hint)
 
 	var tip_row: HBoxContainer = HBoxContainer.new()
@@ -735,13 +778,13 @@ func _apply_layout() -> void:
 	var tip_hint: Label = Label.new()
 	tip_hint.text = "Enlarges every tooltip, including the journey builder's."
 	tip_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(tip_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(tip_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	access_section.add_child(tip_hint)
 
 	var ui_scale_hint: Label = Label.new()
 	ui_scale_hint.text = "Scales the entire interface. Raise it if menus look small on a high-resolution or 4K display."
 	ui_scale_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(ui_scale_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(ui_scale_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	display_section.add_child(ui_scale_hint)
 
 	# ── Beat Bar row (code-generated, appended to DisplaySection) ────────────
@@ -778,8 +821,8 @@ func _apply_layout() -> void:
 	var beat_hint: Label = Label.new()
 	beat_hint.text = "Shows upcoming stroke beats scrolling toward a hit-line during play. Pick the marker shape on the right."
 	beat_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(beat_hint, UITheme.TEXT_HINT, 11, false)
-	_hud_section.add_child(beat_hint)
+	_style_label(beat_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(beat_row, _hud_section, beat_hint)
 
 	# ── Round Timer row ─────────────────────────────────────────────────────
 	var timer_row: HBoxContainer = HBoxContainer.new()
@@ -805,13 +848,14 @@ func _apply_layout() -> void:
 	var timer_hint: Label = Label.new()
 	timer_hint.text = "Shows the time left in the current round on the HUD. Hidden along with the rest of the HUD by effects that conceal it."
 	timer_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(timer_hint, UITheme.TEXT_HINT, 11, false)
-	_hud_section.add_child(timer_hint)
+	_style_label(timer_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(timer_row, _hud_section, timer_hint)
 
-	# ── Animated builder background row ──────────────────────────────────────
+	# ── JOURNEY BUILDER section: kept apart from the rows a player needs ─────────
+	_builder_section = _make_section("JOURNEY BUILDER")
 	var bldbg_row: HBoxContainer = HBoxContainer.new()
 	bldbg_row.add_theme_constant_override("separation", 16)
-	display_section.add_child(bldbg_row)
+	_builder_section.add_child(bldbg_row)
 
 	var bldbg_lbl: Label = Label.new()
 	bldbg_lbl.text = "ANIMATED BUILDER BACKGROUND"
@@ -832,8 +876,8 @@ func _apply_layout() -> void:
 	var bldbg_hint: Label = Label.new()
 	bldbg_hint.text = "Animated orbs behind the journey builder canvas. Turn off for a plain black background (less motion, lighter on the GPU). Applies next time the builder opens."
 	bldbg_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(bldbg_hint, UITheme.TEXT_HINT, 11, false)
-	display_section.add_child(bldbg_hint)
+	_style_label(bldbg_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(bldbg_row, _builder_section, bldbg_hint)
 
 	_add_accessibility_toggle(
 		display_section,
@@ -848,6 +892,26 @@ func _apply_layout() -> void:
 	)
 	if OS.get_name() == "Windows":
 		_add_renderer_row(display_section)
+	_add_accessibility_toggle(
+		display_section,
+		"COVER ON THE MAIN MENU",
+		SettingsService.get_menu_cover_shown(),
+		SettingsService.set_menu_cover_shown,
+		(
+			"Shows the cover of the journey you last played behind the main menu. Turn this off to keep the "
+			+ "main menu plain. Applies the next time the main menu opens."
+		)
+	)
+	_add_accessibility_toggle(
+		display_section,
+		"MENU MOTION",
+		SettingsService.get_menu_motion_enabled(),
+		SettingsService.set_menu_motion_enabled,
+		(
+			"The main menu's backdrop moves slowly: it drifts, soft lights wander over it and specks of light "
+			+ "rise. Turn this off for a still menu. Applies the next time the main menu opens."
+		)
+	)
 
 	# ── Update Check row (code-generated, appended to DisplaySection) ─────────
 	_updates_section = _make_section("UPDATES")
@@ -874,8 +938,8 @@ func _apply_layout() -> void:
 	var upd_hint: Label = Label.new()
 	upd_hint.text = "Pings GitHub once per launch for a newer build and shows a banner. Off = no network call."
 	upd_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(upd_hint, UITheme.TEXT_HINT, 11, false)
-	_updates_section.add_child(upd_hint)
+	_style_label(upd_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(upd_row, _updates_section, upd_hint)
 
 	for label_path in [
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/OutputSection/OutputModeRow/OutputModeLabel",
@@ -887,8 +951,11 @@ func _apply_layout() -> void:
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/SerialSection/SerialBaudRow/SerialBaudLabel",
 	]:
 		(get_node(label_path) as Label).custom_minimum_size = Vector2(ROW_LABEL_W, 0)
-	# The auto-connect toggles sit in the same column as every other control, not pushed far right.
+	# The ON/OFF toggles and the dropdown made in the scene sit in the same column as every other control,
+	# not pushed far right by a label that fills the row.
 	for label_path in [
+		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/DisplaySection/FullscreenRow/FsLabel",
+		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/DisplaySection/ResolutionRow/ResLabel",
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/IntifaceSection/AutoConnectRow/AutoConnectLabel",
 		"ContentPanel/ContentScroll/MarginWrapper/ContentVBox/SerialSection/SerialAutoRow/SerialAutoLabel",
 	]:
@@ -948,7 +1015,7 @@ func _apply_layout() -> void:
 	var hint: Label = Label.new()
 	hint.text = "Hard-clamps the stroke to this range. Reaches every stroker: serial, Intiface and the Handy."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	range_section.add_child(hint)
 
 	# ── Your device (declared axis profile) ─────────────────────────────────
@@ -977,7 +1044,7 @@ func _apply_layout() -> void:
 		+ "Twist is offered, so you never get one you can't feel. It doesn't change what is sent."
 	)
 	profile_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(profile_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(profile_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	multi_axis_section.add_child(profile_hint)
 
 	_device_profile_note = Label.new()
@@ -998,8 +1065,9 @@ func _apply_layout() -> void:
 	var axis_hint: Label = Label.new()
 	axis_hint.text = "Per-axis range for multi-axis devices (OSR2, SR6), serial only. The stroke uses STROKE RANGE under STROKE."
 	axis_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(axis_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(axis_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	multi_axis_section.add_child(axis_hint)
+	_axis_ranges_hint = axis_hint
 
 	for axis_def: Array in SECONDARY_AXES:
 		var axis_id: String = axis_def[0]
@@ -1008,6 +1076,7 @@ func _apply_layout() -> void:
 		var ax_row: HBoxContainer = HBoxContainer.new()
 		ax_row.add_theme_constant_override("separation", 16)
 		multi_axis_section.add_child(ax_row)
+		_axis_range_rows[axis_id] = ax_row
 
 		var ax_lbl: Label = Label.new()
 		ax_lbl.text = "%s (%s)" % [axis_name, axis_id]
@@ -1060,8 +1129,9 @@ func _apply_layout() -> void:
 		+ "instead. Scaled by the Twist range above, so a narrow window makes even Strong subtle."
 	)
 	twist_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(twist_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(twist_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	multi_axis_section.add_child(twist_hint)
+	_auto_twist_hint = twist_hint
 
 	_auto_twist_note = Label.new()
 	_auto_twist_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1144,7 +1214,7 @@ func _apply_layout() -> void:
 	var home_hint: Label = Label.new()
 	home_hint.text = "Where the stroke rests when playback pauses or stops, and how long it takes to get there. Other axes always return to centre."
 	home_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(home_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(home_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	range_section.add_child(home_hint)
 
 	# ── Vibration Intensity row ──────────────────────────────────────────────
@@ -1186,7 +1256,7 @@ func _apply_layout() -> void:
 	var vibe_hint: Label = Label.new()
 	vibe_hint.text = "Scales output strength for vibrators connected through Intiface. No effect on strokers."
 	vibe_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(vibe_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(vibe_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	vibration_section.add_child(vibe_hint)
 
 	# ── Max Stroke Speed row ─────────────────────────────────────────────────
@@ -1228,7 +1298,7 @@ func _apply_layout() -> void:
 	var speed_hint: Label = Label.new()
 	speed_hint.text = "Caps how fast strokers move: faster strokes are slowed to this limit. Measured in units per second, where a stroke runs 0–100 units from end to end, so 200 units/s is one full stroke down and back up each second. Off = unlimited."
 	speed_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(speed_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(speed_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	range_section.add_child(speed_hint)
 
 	# ── Storyboard Filler section (built entirely in code) ────────────────────
@@ -1243,6 +1313,7 @@ func _apply_layout() -> void:
 		_build_autoblow_section()
 	_build_restim_section()
 	_build_restim_axes_section()
+	_build_my_devices_sections()
 
 	var filler_header: Label = Label.new()
 	filler_header.text = "STORYBOARD FILLER"
@@ -1366,7 +1437,7 @@ func _apply_layout() -> void:
 	var filler_hint: Label = Label.new()
 	filler_hint.text = "Keeps the device active during storyboard scenes with a repeating alternating stroke. Stays inside STROKE RANGE. A scene that sets its own range and speed uses those instead, unless you switch that off."
 	filler_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(filler_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(filler_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	filler_section.add_child(filler_hint)
 
 	# ── Journey storage location row (inserted into JourneysSection) ──────────
@@ -1374,6 +1445,9 @@ func _apply_layout() -> void:
 
 	# ── Transcoding section (built entirely in code) ─────────────────────────
 	_build_transcode_section()
+	_build_about_heading()
+	_build_support_section()
+	_build_links_section()
 
 	# ── Credits section ───────────────────────────────────────────────────────
 	var credits_section: VBoxContainer = VBoxContainer.new()
@@ -1432,15 +1506,18 @@ func _tab_pages() -> Array:
 			_hud_section,
 			_language_section,
 			_accessibility_section,
+			_builder_section,
 			_transcode_section,
 		],
-		# CONNECTION
+		# CONNECTION (the family sections may sit inside OTHER DEVICES; see _apply_device_families)
 		[
-			get_node(vbox + "IntifaceSection"),
-			get_node(vbox + "SerialSection"),
+			_my_devices_section,
+			_intiface_section,
+			_serial_section,
 			_handy_section,
 			_autoblow_section,
 			_restim_section,
+			_other_devices_section,
 		],
 		# DEVICES
 		[
@@ -1455,7 +1532,7 @@ func _tab_pages() -> Array:
 		# TIMING
 		[_timing_section],
 		# ABOUT
-		[_updates_section, _credits_section],
+		[_about_heading, _updates_section, _support_section, _links_section, _credits_section],
 	]
 
 
@@ -1524,7 +1601,7 @@ func _build_accessibility_section(display_section: VBoxContainer) -> VBoxContain
 		+ "once; each screen takes the new colours as it opens."
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 
 	section.add_child(ColourModePreview.new())
@@ -1538,6 +1615,28 @@ func _build_accessibility_section(display_section: VBoxContainer) -> VBoxContain
 			"Slows the Flicker effect to under three dark flashes a second and makes them lighter, and "
 			+ "fades in boss cues that would otherwise snap onto the screen. For players sensitive to "
 			+ "flashing light. Applies from the next effect or cue."
+		)
+	)
+	_add_accessibility_toggle(
+		section,
+		"JOURNEY STYLES",
+		SettingsService.get_journey_styles(),
+		SettingsService.set_journey_styles,
+		(
+			"A journey can bring its own colours, panel shapes, effects and sounds. Turn this off and every "
+			+ "journey looks and sounds as the app does. Your colour mode above always wins over a "
+			+ "journey's colours, on or off. Applies from the next screen."
+		)
+	)
+	_add_accessibility_toggle(
+		section,
+		"STORY TEXT IN JOURNEY FONTS",
+		SettingsService.get_story_fonts(),
+		SettingsService.set_story_fonts,
+		(
+			"A journey can show its story text in a typeface of its own. Turn this off and story text is "
+			+ "always in the app's font, while the rest of the journey's style stays. Applies from the next "
+			+ "screen."
 		)
 	)
 	_add_accessibility_toggle(
@@ -1587,7 +1686,7 @@ func _add_renderer_row(section: VBoxContainer) -> void:
 		+ "."
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 
 
@@ -1643,7 +1742,7 @@ func _build_language_section(display_section: VBoxContainer) -> VBoxContainer:
 		+ "Names, tags and writing inside your journeys always show as you authored them."
 	)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 	return section
 
@@ -1673,62 +1772,72 @@ func _on_language_selected(index: int) -> void:
 # ---------------------------------------------------------------------------
 
 
-# Builds the category tab bar and shows the first tab. The tab bar floats
-# between the top bar and the content panel; switching tabs toggles the
-# visibility of each section rather than reparenting (the rest of this file
-# addresses sections by absolute node path, which reparenting would break).
+# Builds the category tabs, down the left side of the panel, and shows the first one. Switching tabs
+# toggles the visibility of each section rather than reparenting (the rest of this file addresses
+# sections by absolute node path, which reparenting would break).
 func _build_tabs() -> void:
-	_tab_bar = TabBar.new()
+	_tab_bar = SideTabs.new()
+	_tab_bar.offset_left = PAGE_MARGIN
+	_tab_bar.offset_right = PAGE_MARGIN + SIDE_TABS_WIDTH
+	_tab_bar.offset_top = TOP_BAR_HEIGHT + PANEL_PAD_V
+	add_child(_tab_bar)
 	for tab_name: String in TAB_NAMES:
 		_tab_bar.add_tab(tab_name)
-	_tab_bar.clip_tabs = false
-	_tab_bar.tab_alignment = TabBar.ALIGNMENT_CENTER
-	_tab_bar.focus_mode = Control.FOCUS_ALL  # ←/→ switch tabs once it has focus
-	_tab_bar.anchor_left = 0.5
-	_tab_bar.anchor_right = 0.5
-	_tab_bar.anchor_top = 0.0
-	_tab_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_tab_bar.offset_left = -PANEL_HALF_W
-	_tab_bar.offset_right = PANEL_HALF_W
-	_tab_bar.offset_top = TOP_BAR_HEIGHT
-	_tab_bar.offset_bottom = TOP_BAR_HEIGHT + TAB_BAR_HEIGHT
-	_style_tab_bar(_tab_bar)
-	add_child(_tab_bar)
 
+	# A caller sending the player somewhere specific (the first-run device prompt → CONNECTION) names the
+	# tab before adding the screen; anything else, or an unknown name, opens on the first tab as before.
+	var first_tab: int = maxi(0, TAB_NAMES.find(initial_tab))
+	_tab_bar.current_tab = first_tab
 	_tab_bar.tab_changed.connect(_on_tab_changed)
-	_on_tab_changed(0)
+	_on_tab_changed(first_tab)
 
 
-# The selected tab is white on a filled purple tab with a bright edge; the others are readable purple
-# on the dark fill (they were 1.8:1), so the open tab stands out by brightness, not hue alone.
-func _style_tab_bar(tabs: TabBar) -> void:
-	tabs.add_theme_color_override("font_selected_color", UITheme.WHITE_SOFT)
-	tabs.add_theme_color_override("font_unselected_color", UITheme.PURPLE_TEXT)
-	tabs.add_theme_color_override("font_hovered_color", UITheme.WHITE_SOFT)
-	tabs.add_theme_font_size_override("font_size", 14)
-	tabs.add_theme_stylebox_override(
-		"tab_selected", _make_btn_style(UITheme.PURPLE_BRIGHT, UITheme.PURPLE_MID)
+# Holds the settings to a width a row still reads across, however wide the panel is.
+func _keep_content_readable() -> void:
+	var spare: float = _content_panel.size.x - 2.0 * PANEL_PAD_X - CONTENT_MAX_WIDTH
+	($ContentPanel/ContentScroll/MarginWrapper as MarginContainer).add_theme_constant_override(
+		"margin_right", maxi(CONTENT_RIGHT_MARGIN, roundi(spare))
 	)
-	tabs.add_theme_stylebox_override(
-		"tab_unselected", _make_btn_style(UITheme.BORDER, UITheme.PURPLE_DARK)
-	)
-	tabs.add_theme_stylebox_override(
-		"tab_hovered", _make_btn_style(UITheme.PURPLE_BRIGHT, UITheme.PURPLE_DARK)
-	)
-	tabs.add_theme_stylebox_override("tab_focus", UITheme.focus_ring_style())
 
 
 # Shows the sections that belong to tab `idx` and hides all others.
 func _on_tab_changed(idx: int) -> void:
+	_show_sections_of_tab(idx)
+	# Reset the scroll so each tab opens at its top.
+	($ContentPanel/ContentScroll as ScrollContainer).scroll_vertical = 0
+
+
+# Shows the sections that belong to tab `idx` (less any MY DEVICES leaves out) and hides all others. No
+# scroll reset, so a tick can call it without moving the page.
+func _show_sections_of_tab(idx: int) -> void:
 	var pages: Array = _tab_pages()
 	for page_idx: int in pages.size():
 		var on_this_tab: bool = page_idx == idx
 		for section: Control in pages[page_idx]:
 			if section != null:
-				section.visible = on_this_tab
+				section.visible = on_this_tab and _section_wanted(section)
 
-	# Reset the scroll so each tab opens at its top.
-	($ContentPanel/ContentScroll as ScrollContainer).scroll_vertical = 0
+
+# Whether MY DEVICES keeps `section` on its tab: a DEVICES section of a family not shown is left out, and
+# OTHER DEVICES only appears with something folded inside it. A CONNECTION section of a family not shown
+# stays visible: it is inside OTHER DEVICES, whose toggle opens and closes it.
+func _section_wanted(section: Control) -> bool:
+	if section == _other_devices_section:
+		return _other_devices_body != null and _other_devices_body.get_child_count() > 0
+	var family: String = _devices_tab_family(section)
+	return family == "" or bool(_shown_families.get(family, true))
+
+
+# The family a DEVICES-tab section belongs to, or "" for one every device uses (STROKE, DEVICE ROUTING,
+# STORYBOARD FILLER).
+func _devices_tab_family(section: Control) -> String:
+	if section == _multi_axis_section:
+		return MyDevices.SERIAL  # the per-axis ranges and Auto Twist reach a serial device only
+	if section == _vibration_section or section == _oscillate_section:
+		return MyDevices.INTIFACE  # vibrators and oscillating devices come through Intiface
+	if section == _restim_axes_section:
+		return MyDevices.RESTIM
+	return ""
 
 
 # ---------------------------------------------------------------------------
@@ -1739,14 +1848,16 @@ func _on_tab_changed(idx: int) -> void:
 func _apply_theme() -> void:
 	_bg.color = UITheme.BG
 
-	_style_label(_title_lbl, UITheme.PURPLE_BRIGHT, 18, true)
+	UITheme.style_heading(_title_lbl, 20)
+	_title_lbl.uppercase = true
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	_style_button(_back_btn, UITheme.MAGENTA)
+	UITheme.style_button_quiet(_back_btn)
 	_style_button(_open_folder_btn, UITheme.PURPLE_MID)
-	_style_button(_connect_btn, UITheme.PURPLE_BRIGHT)
-	_style_button(_scan_btn, UITheme.PURPLE_MID)
+	_style_connect_button(_connect_btn, false)
+	_scan_btn.text = "SCAN"
+	_style_device_button(_scan_btn, UITheme.PURPLE_BRIGHT)
 
 	_style_panel()
 
@@ -1786,8 +1897,8 @@ func _apply_theme() -> void:
 		_style_label(get_node(row_label_path), UITheme.WHITE_SOFT, 14, false)
 
 	_style_label(_master_value, UITheme.PURPLE_BRIGHT, 14, false)
-	_style_label(_status_lbl, UITheme.ERROR, 13, false)
-	_style_label(_serial_status_lbl, UITheme.ERROR, 13, false)
+	_style_label(_status_lbl, UITheme.TEXT_HINT, 13, false)
+	_style_label(_serial_status_lbl, UITheme.TEXT_HINT, 13, false)
 
 	_style_slider(_master_slider)
 	_style_option_button(_res_dropdown)
@@ -1798,31 +1909,19 @@ func _apply_theme() -> void:
 	_style_toggle(_fs_toggle, false)
 	_style_toggle(_auto_toggle, false)
 	_style_toggle(_serial_auto_toggle, false)
-	_style_button(_bp_test_btn, UITheme.PURPLE_MID)
 	_style_button(_serial_refresh_btn, UITheme.PURPLE_MID)
-	_style_button(_serial_connect_btn, UITheme.PURPLE_BRIGHT)
-	_style_button(_serial_test_btn, UITheme.PURPLE_MID)
+	_style_connect_button(_serial_connect_btn, false)
+	_serial_test_btn.text = "TEST"
+	_style_device_button(_serial_test_btn, UITheme.PURPLE_BRIGHT)
 
 
 func _style_panel() -> void:
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = UITheme.PANEL_BG
-	s.border_color = UITheme.PURPLE_BRIGHT
-	s.border_width_left = BORDER_WIDTH
-	s.border_width_right = BORDER_WIDTH
-	s.border_width_top = BORDER_WIDTH
-	s.border_width_bottom = BORDER_WIDTH
-	s.corner_radius_top_left = 4
-	s.corner_radius_top_right = 4
-	s.corner_radius_bottom_left = 4
-	s.corner_radius_bottom_right = 4
-	s.shadow_color = Color(UITheme.MAGENTA.r, UITheme.MAGENTA.g, UITheme.MAGENTA.b, 0.5)
-	s.shadow_size = 12
-	s.content_margin_left = 32
-	s.content_margin_right = 32
-	s.content_margin_top = 28
-	s.content_margin_bottom = 28
-	_content_panel.add_theme_stylebox_override("panel", s)
+	var box: StyleBoxFlat = UITheme.panel_box()
+	box.content_margin_left = PANEL_PAD_X
+	box.content_margin_right = PANEL_PAD_X
+	box.content_margin_top = 28
+	box.content_margin_bottom = 28
+	_content_panel.add_theme_stylebox_override("panel", box)
 
 
 func _make_separator_style() -> StyleBoxFlat:
@@ -1846,9 +1945,60 @@ func _make_btn_style(border: Color, fill: Color) -> StyleBoxFlat:
 	return UITheme.make_btn_style(border, fill, 18, 10)
 
 
-# ON is white text on a filled purple button with a bright edge; OFF is readable purple on the dark
-# fill. The words say which, so the state never rests on colour alone.
+# An on/off setting is the kit's switch.
 func _style_toggle(btn: Button, pressed: bool) -> void:
+	UITheme.style_switch(btn, pressed)
+
+
+# Where a switch's explanation goes: on the row itself, after the switch, when it is short enough to read there;
+# otherwise under the row, in `section`.
+func _place_switch_hint(row: HBoxContainer, section: Control, hint: Label) -> void:
+	if hint.text.length() > HINT_BESIDE_MAX_CHARS:
+		section.add_child(hint)
+		return
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hint.custom_minimum_size.x = HINT_BESIDE_MIN_W
+	row.add_child(hint)
+
+
+# Puts a sound's volume slider and its figure at the end of that sound's own row.
+func _add_volume_to_row(
+	row: HBoxContainer, slider: HSlider, value_label: Label, tip: String
+) -> void:
+	slider.custom_minimum_size = Vector2(SOUND_SLIDER_W, 0)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.tooltip_text = tip
+	_style_slider(slider)
+	row.add_child(slider)
+	row.add_child(value_label)
+
+
+# Rows that are short enough to share a line do: RESOLUTION follows FULLSCREEN, and the journeys folder's own
+# button ends the STORAGE LOCATION row. Runs once, after the theme, which still finds these by their first places.
+func _merge_short_rows() -> void:
+	var display: Node = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/DisplaySection
+	var fullscreen_row: HBoxContainer = display.get_node("FullscreenRow")
+	var resolution_row: HBoxContainer = display.get_node("ResolutionRow")
+	var gap: Control = Control.new()
+	gap.custom_minimum_size = Vector2(MERGED_ROW_GAP, 0)
+	fullscreen_row.add_child(gap)
+	var resolution_label: Label = resolution_row.get_node("ResLabel")
+	resolution_label.custom_minimum_size = Vector2.ZERO
+	for moved: Node in resolution_row.get_children():
+		moved.reparent(fullscreen_row)
+	resolution_row.visible = false
+
+	var journeys: Node = $ContentPanel/ContentScroll/MarginWrapper/ContentVBox/JourneysSection
+	var open_row: HBoxContainer = journeys.get_node("JourneysRow")
+	_open_folder_btn.reparent(_journeys_browse_btn.get_parent())
+	UITheme.style_button_quiet(_open_folder_btn)
+	open_row.visible = false
+
+
+# A MY DEVICES tick keeps a button's look, since it carries a name: white text on a filled purple button with a
+# bright edge when ticked, readable purple on the dark fill when not.
+func _style_tick_button(btn: Button, pressed: bool) -> void:
 	var edge: Color = UITheme.PURPLE_BRIGHT if pressed else UITheme.BORDER
 	var fill: Color = UITheme.PURPLE_MID if pressed else UITheme.PURPLE_DARK
 	btn.add_theme_color_override(
@@ -2258,6 +2408,7 @@ func _sync_buttplug_state() -> void:
 		_device_dropdown.disabled = _device_dropdown.item_count == 0
 	else:
 		_set_connected_ui(false)
+		_set_status(STATUS_NOT_CONNECTED, UITheme.TEXT_HINT)
 
 
 # ---------------------------------------------------------------------------
@@ -2281,6 +2432,7 @@ func _connect_signals() -> void:
 	_serial_auto_toggle.toggled.connect(_on_serial_auto_toggled)
 
 	ButtplugService.connect("Connected", _on_bp_connected)
+	StrokerChoice.changed.connect(_on_stroker_changed)
 	ButtplugService.connect("Disconnected", _on_bp_disconnected)
 	ButtplugService.connect("DeviceAdded", _on_bp_device_added)
 	ButtplugService.connect("DeviceRemoved", _on_bp_device_removed)
@@ -2310,6 +2462,146 @@ func _on_open_journeys_folder_pressed() -> void:
 # Builds the Transcoding section: a custom ffmpeg-folder picker (with a Test
 # button), and the auto-transcode master toggle. Appended to the
 # content column like the other code-built sections.
+# The mouse wheel scrolls the page and nothing else. A slider would otherwise take the wheel whenever the
+# pointer happened to be over it, so scrolling down GENERAL changed the UI scale, a volume or a delay on the way.
+# Sliders are still dragged, clicked, and moved with the arrow keys.
+func _leave_the_wheel_to_the_page() -> void:
+	for slider: Node in find_children("*", "Slider", true, false):
+		(slider as Slider).scrollable = false
+	get_tree().node_added.connect(_on_node_added_anywhere)
+
+
+# Most of Options is built in code, and device cards are rebuilt as devices come and go: every slider that
+# joins it later is told the same.
+func _on_node_added_anywhere(node: Node) -> void:
+	if node is Slider and is_ancestor_of(node):
+		(node as Slider).scrollable = false
+
+
+# SUPPORT: one button that saves a player's diagnostics as a .zip to attach to a bug report
+# (DiagnosticsExport). The words under it say what is in the file before anyone saves it.
+func _build_support_section() -> void:
+	_support_section = _make_section("SUPPORT")
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_support_section.add_child(row)
+	var export_btn: Button = Button.new()
+	export_btn.text = "EXPORT DIAGNOSTICS"
+	export_btn.tooltip_text = "Save a .zip to send with a bug report. Nothing is sent by FHJ."
+	_style_button(export_btn, UITheme.PURPLE_BRIGHT)
+	export_btn.pressed.connect(_on_export_diagnostics_pressed)
+	row.add_child(export_btn)
+	_diagnostics_status_lbl = Label.new()
+	_diagnostics_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_diagnostics_status_lbl.clip_text = true
+	_style_label(_diagnostics_status_lbl, UITheme.TEXT_HINT, 12, false)
+	row.add_child(_diagnostics_status_lbl)
+	var what_it_holds: Label = Label.new()
+	what_it_holds.text = (
+		"Saves one .zip to your Downloads folder to send with a bug report: the logs of your last"
+		+ " sessions, your settings without the Handy and Stash keys, a summary of your system and"
+		+ " devices, and the record of your last run. Your user name is taken out of file paths;"
+		+ " journey and file names are kept. FHJ sends nothing anywhere."
+	)
+	what_it_holds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	what_it_holds.custom_minimum_size = Vector2(400, 0)  # an autowrap label with no width grows tall
+	_style_label(what_it_holds, UITheme.TEXT_HINT, 12, false)
+	_support_section.add_child(what_it_holds)
+
+
+func _on_export_diagnostics_pressed() -> void:
+	var result: Dictionary = DiagnosticsExport.write_to(DiagnosticsExport.destination_folder())
+	if not bool(result.get("ok", false)):
+		_diagnostics_status_lbl.text = (tr("✕  Not saved: %s") % tr(str(result.get("error", ""))))
+		return
+	_diagnostics_status_lbl.text = tr("✓  Saved %s") % str(result.get("path", "")).get_file()
+	OS.shell_show_in_file_manager(str(result.get("path", "")))
+
+
+# The top of ABOUT: the app's name and the version running, read as the main menu's corner label reads it
+# (project.godot's application/config/version), so a bug report can say which build it is about.
+func _build_about_heading() -> void:
+	_about_heading = VBoxContainer.new()
+	_about_heading.add_theme_constant_override("separation", 4)
+	_content_vbox.add_child(_about_heading)
+	var app_name: Label = Label.new()
+	app_name.text = str(ProjectSettings.get_setting("application/config/name", "Fap Hero Journey"))
+	_style_label(app_name, UITheme.PURPLE_BRIGHT, 18, true)
+	_about_heading.add_child(app_name)
+	var version: String = str(ProjectSettings.get_setting("application/config/version", ""))
+	if version != "":
+		var version_lbl: Label = Label.new()
+		version_lbl.text = tr("VERSION %s") % version
+		_style_label(version_lbl, UITheme.PURPLE_TEXT, 13, false)
+		_about_heading.add_child(version_lbl)
+
+
+# LINKS: the community forum (asked about first, as the catalogue's "Get More Journeys" card does) and
+# the release notes (opened as the main menu's update banner opens them).
+func _build_links_section() -> void:
+	_links_section = _make_section("LINKS")
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_links_section.add_child(row)
+	var forum_btn: Button = Button.new()
+	forum_btn.text = "COMMUNITY FORUM"
+	forum_btn.tooltip_text = UITheme.wrap_tip(
+		"The community journey board, where new journeys are posted. Opens in your browser."
+	)
+	_style_button(forum_btn, UITheme.CYAN)
+	forum_btn.pressed.connect(_confirm_open_forum)
+	row.add_child(forum_btn)
+	var notes_btn: Button = Button.new()
+	notes_btn.text = "WHAT'S NEW"
+	notes_btn.tooltip_text = UITheme.wrap_tip("The release notes on GitHub. Opens in your browser.")
+	_style_button(notes_btn, UITheme.PURPLE_BRIGHT)
+	notes_btn.pressed.connect(_open_release_notes)
+	row.add_child(notes_btn)
+
+
+# The same question the catalogue's forum card asks: leaving the app for a forum is worth a confirm.
+func _confirm_open_forum() -> void:
+	var parts: Dictionary = UITheme.build_centered_modal(
+		"OPEN THE FORUM?", UITheme.CYAN, Vector2i(560, 260)
+	)
+	var modal: Control = parts["modal"]
+	var body: VBoxContainer = parts["vbox"]
+	var text: Label = Label.new()
+	text.text = (
+		"This opens your browser at the community journey board, where new journeys are posted:\n\n%s"
+		% AppLinks.FORUM_URL
+	)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size = Vector2(480, 0)  # an autowrap label with no width grows tall
+	_style_label(text, UITheme.WHITE_SOFT, 14, false)
+	body.add_child(text)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 10)
+	buttons.alignment = BoxContainer.ALIGNMENT_END
+	body.add_child(buttons)
+	var open_btn: Button = Button.new()
+	open_btn.text = "OPEN FORUM"
+	_style_button(open_btn, UITheme.CYAN)
+	open_btn.pressed.connect(_on_open_forum_confirmed.bind(modal))
+	buttons.add_child(open_btn)
+	var stay_btn: Button = Button.new()
+	stay_btn.text = "STAY HERE"
+	_style_button(stay_btn, UITheme.PURPLE_MID)
+	stay_btn.pressed.connect(modal.queue_free)
+	buttons.add_child(stay_btn)
+	add_child(modal)
+	stay_btn.grab_focus.call_deferred()  # Enter on the focused button stays; leaving takes a deliberate press
+
+
+func _on_open_forum_confirmed(modal: Control) -> void:
+	modal.queue_free()
+	OS.shell_open(AppLinks.FORUM_URL)
+
+
+func _open_release_notes() -> void:
+	OS.shell_open(UpdateService.release_url())
+
+
 func _build_transcode_section() -> void:
 	var section: VBoxContainer = VBoxContainer.new()
 	section.add_theme_constant_override("separation", 12)
@@ -2371,7 +2663,7 @@ func _build_transcode_section() -> void:
 
 	_ffmpeg_status_label = Label.new()
 	_ffmpeg_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(_ffmpeg_status_label, UITheme.TEXT_HINT, 11, false)
+	_style_label(_ffmpeg_status_label, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(_ffmpeg_status_label)
 
 	# Whether ffmpeg is actually present, stated up front rather than only after pressing TEST.
@@ -2410,7 +2702,7 @@ func _build_transcode_section() -> void:
 	var get_hint: Label = Label.new()
 	get_hint.text = "Needed to build journeys and to play randomizer runs — playing a downloaded journey doesn't need it. Unzip the download into the install folder above: that folder lives in your user data and survives game updates, whereas a copy placed beside the game's .exe is replaced by every new build."
 	get_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(get_hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(get_hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(get_hint)
 
 	# Auto-transcode master toggle.
@@ -2440,8 +2732,8 @@ func _build_transcode_section() -> void:
 	var hint: Label = Label.new()
 	hint.text = "On (recommended): videos are converted on save so they'll play — a codec the player can't decode is transcoded, H.264 in a format it can't sample cheaply (10-bit, 4:2:2) is re-encoded, and a playable stream in a container it can't open (.ts, .ogv, .wmv) is remuxed. Off: videos are copied as-is and ffmpeg isn't needed — only use this if you prepare compatible videos yourself. Leave FFmpeg Folder empty to use the bundled copy; set it only if the bundled ffmpeg won't run (e.g. under Wine)."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
-	section.add_child(hint)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(auto_row, section, hint)
 
 
 func _refresh_ffmpeg_path_label() -> void:
@@ -2610,13 +2902,15 @@ func _apply_new_journeys_dir(new_dir_abs: String) -> void:
 	# versa) — moving a tree into itself would create infinite recursion and
 	# clobber the source as we copy. globalize_path returns forward-slash form.
 	if new_dir_abs.begins_with(old_dir_abs + "/") or old_dir_abs.begins_with(new_dir_abs + "/"):
-		var alert: AcceptDialog = AcceptDialog.new()
-		alert.title = "INVALID FOLDER"
-		alert.dialog_text = "Cannot move journeys into a folder nested inside the current location (or vice versa).\n\nPlease choose a separate folder."
-		add_child(alert)
-		alert.popup_centered()
-		alert.confirmed.connect(func() -> void: alert.queue_free())
-		alert.canceled.connect(func() -> void: alert.queue_free())
+		var alert: Dictionary = _open_dialog_modal(
+			"INVALID FOLDER",
+			"Cannot move journeys into a folder nested inside the current location (or vice versa).\n\nPlease choose a separate folder."
+		)
+		var alert_modal: Control = alert["modal"]
+		var ok_btn: Button = _add_dialog_button(alert, "OK", UITheme.PURPLE_BRIGHT)
+		ok_btn.pressed.connect(alert_modal.queue_free)
+		UITheme.cancel_on_escape(alert_modal, alert_modal.queue_free)
+		ok_btn.grab_focus.call_deferred()
 		return
 
 	# Ensure the new folder exists (and its parents).
@@ -2731,29 +3025,58 @@ func _copy_dir_recursive(src_abs: String, dst_abs: String) -> bool:
 
 # Confirmation dialog for the move action. Returns true on Move, false on Cancel.
 func _show_move_confirm(message: String) -> bool:
-	var popup: ConfirmationDialog = ConfirmationDialog.new()
-	popup.title = "MOVE JOURNEYS"
-	popup.dialog_text = message
-	popup.ok_button_text = "MOVE"
-	popup.cancel_button_text = "CANCEL"
-	add_child(popup)
-	popup.popup_centered()
-	var done: Array = [false]  # boxed so lambdas can mutate via reference
+	var popup: Dictionary = _open_dialog_modal("MOVE JOURNEYS", message)
+	var popup_modal: Control = popup["modal"]
+	var done: Array = [false]  # boxed so the button handlers can mutate via reference
 	var result: Array = [false]
-	popup.confirmed.connect(
-		func() -> void:
-			result[0] = true
-			done[0] = true
-	)
-	popup.canceled.connect(
-		func() -> void:
-			result[0] = false
-			done[0] = true
-	)
+	var move_btn: Button = _add_dialog_button(popup, "MOVE", UITheme.PURPLE_BRIGHT)
+	move_btn.pressed.connect(_answer_move_confirm.bind(true, done, result))
+	var cancel_btn: Button = _add_dialog_button(popup, "CANCEL", UITheme.PURPLE_MID)
+	cancel_btn.pressed.connect(_answer_move_confirm.bind(false, done, result))
+	UITheme.cancel_on_escape(popup_modal, _answer_move_confirm.bind(false, done, result))
+	move_btn.grab_focus.call_deferred()
 	while not done[0]:
 		await get_tree().process_frame
-	popup.queue_free()
+	popup_modal.queue_free()
 	return result[0]
+
+
+func _answer_move_confirm(move: bool, done: Array, result: Array) -> void:
+	result[0] = move
+	done[0] = true
+
+
+# A themed message modal in place of the engine's grey dialogs: title and body text, with an empty button
+# row for _add_dialog_button. Returned already added to the screen, as {modal, buttons}. The modal blocks
+# the mouse but not the keyboard, so focus is released here and the caller gives one of its buttons focus.
+func _open_dialog_modal(title: String, body_text: String) -> Dictionary:
+	get_viewport().gui_release_focus()
+	var parts: Dictionary = UITheme.build_centered_modal(
+		title, UITheme.PURPLE_BRIGHT, Vector2i(600, 320)
+	)
+	var modal: Control = parts["modal"]
+	var column: VBoxContainer = parts["vbox"]
+	var body: Label = Label.new()
+	body.text = body_text
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(520, 0)  # an autowrap label with no width grows tall
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UITheme.style_label(body, UITheme.WHITE_SOFT, 14)
+	column.add_child(body)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 10)
+	buttons.alignment = BoxContainer.ALIGNMENT_END
+	column.add_child(buttons)
+	add_child(modal)
+	return {"modal": modal, "buttons": buttons}
+
+
+func _add_dialog_button(dialog: Dictionary, text: String, accent: Color) -> Button:
+	var btn: Button = Button.new()
+	btn.text = text
+	_style_button(btn, accent)
+	(dialog["buttons"] as HBoxContainer).add_child(btn)
+	return btn
 
 
 # Builds the "MOVING JOURNEYS" modal shown during a move operation. The status
@@ -2819,6 +3142,7 @@ func _on_auto_connect_toggled(pressed: bool) -> void:
 
 func _on_connect_pressed() -> void:
 	if _is_connected:
+		_intiface_disconnect_requested = true
 		ButtplugService.DisconnectFromIntiface()
 	else:
 		var address: String = _address_input.text.strip_edges()
@@ -2838,6 +3162,7 @@ func _on_scan_pressed() -> void:
 func _on_bp_connected() -> void:
 	_is_connected = true
 	_set_connected_ui(true)
+	_apply_device_families()  # a connected device always shows in full
 
 
 func _on_bp_disconnected() -> void:
@@ -2845,13 +3170,14 @@ func _on_bp_disconnected() -> void:
 	_device_dropdown.clear()
 	_device_dropdown.disabled = true
 	_set_connected_ui(false)
+	_show_disconnect_status(_set_status, _intiface_disconnect_requested)
+	_intiface_disconnect_requested = false
 	_refresh_routing_cards()
 
 
 func _on_bp_device_added(name: String, _index: int) -> void:
 	_device_dropdown.add_item(name)
 	_device_dropdown.disabled = false
-	_bp_test_btn.disabled = false
 	if name == SettingsService.get_selected_device():
 		_device_dropdown.selected = _device_dropdown.item_count - 1
 	_refresh_routing_cards()
@@ -2879,7 +3205,6 @@ func _on_bp_device_removed(index: int) -> void:
 			break
 	var no_devices: bool = _device_dropdown.item_count == 0
 	_device_dropdown.disabled = no_devices
-	_bp_test_btn.disabled = no_devices
 	_refresh_routing_cards()
 
 
@@ -2887,7 +3212,13 @@ func _on_bp_scan_finished() -> void:
 	_scan_btn.disabled = false
 	var count: int = _device_dropdown.item_count
 	if count > 0:
-		_set_status("✓ %d DEVICE%s FOUND" % [count, "S" if count > 1 else ""], UITheme.OK)
+		_set_status(
+			(
+				"✓ %d DEVICE%s FOUND" % [count, "S" if count > 1 else ""]
+				+ _stroker_note(DeviceRouting.BP_BACKEND)
+			),
+			UITheme.OK
+		)
 	else:
 		_set_status("✕ NO DEVICES FOUND", UITheme.ERROR)
 
@@ -2904,12 +3235,40 @@ func _on_bp_error(message: String) -> void:
 # ---------------------------------------------------------------------------
 
 
+# IF THE STROKER DISCONNECTS: whether a round pauses by itself when the stroker drops, or plays on.
+func _stroker_drop_setting_row() -> Control:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var label: Label = Label.new()
+	label.text = "IF THE STROKER DISCONNECTS"
+	_style_label(label, UITheme.WHITE_SOFT, 12, false)
+	row.add_child(label)
+	var choice: OptionButton = OptionButton.new()
+	choice.add_item("Pause the round")
+	choice.add_item("Keep playing")
+	choice.selected = 0 if SettingsService.get_pause_on_stroker_drop() else 1
+	choice.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Pause the round: when your stroker drops mid-round, the round stops by itself until it is back, at no cost to your score. Keep playing: the round carries on, and a banner names the device."
+		)
+	)
+	UITheme.style_option_button(choice)
+	choice.item_selected.connect(_on_stroker_drop_setting_picked)
+	row.add_child(choice)
+	return row
+
+
+func _on_stroker_drop_setting_picked(index: int) -> void:
+	SettingsService.set_pause_on_stroker_drop(index == 0)
+	SettingsService.save()
+
+
 func _build_routing_section() -> void:
 	# The routing UI supersedes the old output-mode dropdown + single device picker.
 	var vbox_path: String = "ContentPanel/ContentScroll/MarginWrapper/ContentVBox/"
 	(get_node(vbox_path + "OutputSection") as Control).visible = false
 	(get_node(vbox_path + "IntifaceSection/DeviceRow") as Control).visible = false
-	(get_node(vbox_path + "IntifaceSection/ConnectionRow/BpTestBtn") as Control).visible = false
 
 	var section: VBoxContainer = VBoxContainer.new()
 	section.add_theme_constant_override("separation", 10)
@@ -2928,6 +3287,7 @@ func _build_routing_section() -> void:
 	_stroker_summary_lbl = Label.new()
 	_style_label(_stroker_summary_lbl, UITheme.CYAN, 12, false)
 	section.add_child(_stroker_summary_lbl)
+	section.add_child(_stroker_drop_setting_row())
 
 	# TIMING gathers sync calibration and every device's delay, once spread over three sections.
 	_timing_section = _make_section("TIMING")
@@ -2938,7 +3298,9 @@ func _build_routing_section() -> void:
 	var calibrate: Button = Button.new()
 	calibrate.text = "◎  CALIBRATE SYNC"
 	calibrate.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	UITheme.style_button(calibrate, UITheme.CYAN, 14, 8, 12)
+	# The page's main action, so it wears the primary look (bright accent, full size) that SAVE JOURNEY
+	# and PLAY use, not the small secondary one.
+	_style_button(calibrate, UITheme.PURPLE_BRIGHT)
 	calibrate.tooltip_text = (
 		UITheme
 		. wrap_tip(
@@ -2952,7 +3314,7 @@ func _build_routing_section() -> void:
 	timing.add_child(calibrate)
 
 	var d_intiface: Dictionary = _add_delay_row(
-		timing,
+		_timing_rows_of(timing, MyDevices.INTIFACE),
 		"Intiface delay",
 		(
 			tr(
@@ -2967,7 +3329,7 @@ func _build_routing_section() -> void:
 	_intiface_delay_slider = d_intiface["slider"]
 	_intiface_delay_lbl = d_intiface["value"]
 	var d_serial: Dictionary = _add_delay_row(
-		timing,
+		_timing_rows_of(timing, MyDevices.SERIAL),
 		"Serial delay",
 		(
 			tr(
@@ -2985,7 +3347,7 @@ func _build_routing_section() -> void:
 	# Kept on the instance, not local: the sync calibration writes this same setting and
 	# _reread_delay_sliders has to be able to put the new value back on the slider when it closes.
 	var d_handy: Dictionary = _add_delay_row(
-		timing,
+		_timing_rows_of(timing, MyDevices.HANDY),
 		"Handy delay",
 		(
 			tr(
@@ -3007,7 +3369,7 @@ func _build_routing_section() -> void:
 
 	if AutoblowService.available():
 		var d_autoblow: Dictionary = _add_delay_row(
-			timing,
+			_timing_rows_of(timing, MyDevices.AUTOBLOW),
 			"Autoblow delay",
 			"Timing offset for an Autoblow over WiFi, in milliseconds. Positive = the device fires later, negative = earlier."
 		)
@@ -3026,7 +3388,7 @@ func _build_routing_section() -> void:
 	# Serial stroke smoothing (the T-code interp interval factor) — a per-device/firmware tuning for
 	# the OSR/SR6 stream. Same row shape as the delays, but a ×factor rather than milliseconds.
 	var d_interp: Dictionary = _add_factor_row(
-		timing,
+		_timing_rows_of(timing, MyDevices.SERIAL),
 		"Serial smoothing",
 		(
 			tr(
@@ -3049,9 +3411,9 @@ func _build_routing_section() -> void:
 	section.add_child(_routing_cards_vbox)
 
 	var hint: Label = Label.new()
-	hint.text = "Scan for Buttplug devices, then map each actuator. Exactly one linear device (or serial) is the stroker; constrict runs automatically from stroke activity."
+	hint.text = "The stroker you connect is used by itself; with more than one connected, press USE AS STROKER on the one to use. Map each vibrator below; constrict runs automatically from stroke activity."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 	_build_oscillate_section()
 
@@ -3126,6 +3488,7 @@ func _build_handy_section() -> void:
 	var key_edit: LineEdit = LineEdit.new()
 	key_edit.placeholder_text = "From the Handy app: Settings → Connection Key"
 	key_edit.text = SettingsService.get_handy_connection_key()
+	key_edit.secret = true  # the key controls the device, so mask it like the Autoblow token
 	key_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.style_line_edit(key_edit)
 	key_row.add_child(key_edit)
@@ -3142,7 +3505,7 @@ func _build_handy_section() -> void:
 	if not HandyService.connection_changed.is_connected(_on_handy_connection_changed):
 		HandyService.connection_changed.connect(_on_handy_connection_changed)
 
-	var connect_btn: Button = UITheme.make_icon_btn("⟳ CONNECT", false, UITheme.CYAN)
+	var connect_btn: Button = UITheme.make_icon_btn("CONNECT", false, UITheme.CYAN)
 	connect_btn.tooltip_text = "Save the key and check the device through Handy's servers"
 	key_row.add_child(connect_btn)
 	connect_btn.pressed.connect(
@@ -3150,6 +3513,7 @@ func _build_handy_section() -> void:
 			SettingsService.set_handy_connection_key(key_edit.text)
 			SettingsService.save()
 			_refresh_routing_cards()  # the routing card appears once a key exists
+			_apply_device_families()  # a saved key always shows the Handy in full
 			_set_handy_status("Checking…", UITheme.PURPLE_TEXT)
 			var ok: bool = await HandyService.connect_and_sync()
 			(
@@ -3161,7 +3525,7 @@ func _build_handy_section() -> void:
 
 	# Fires a quick stroke so you can physically confirm the device is reachable (a cloud "connected" alone
 	# tells you nothing reached the hardware).
-	var test_btn: Button = UITheme.make_icon_btn("↕ TEST", false, UITheme.PURPLE_BRIGHT)
+	var test_btn: Button = UITheme.make_icon_btn("TEST", false, UITheme.PURPLE_BRIGHT)
 	test_btn.tooltip_text = "Send a short stroke to confirm the device responds"
 	key_row.add_child(test_btn)
 	test_btn.pressed.connect(
@@ -3188,15 +3552,13 @@ func _build_handy_section() -> void:
 		+ "a fraction of a second later."
 	)
 	disclosure.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(disclosure, UITheme.TEXT_HINT, 11, false)
+	_style_label(disclosure, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(disclosure)
 
 
 # ── Autoblow Ultra / Vacuglide (WiFi, experimental) ─────────────────────────
 
 
-# Only built where AutoblowService.available(): the editor, or the experimental project setting. Untested on a real
-# device, and it says so.
 func _build_autoblow_section() -> void:
 	var section: VBoxContainer = VBoxContainer.new()
 	section.add_theme_constant_override("separation", 10)
@@ -3204,7 +3566,7 @@ func _build_autoblow_section() -> void:
 	_autoblow_section = section
 
 	var header: Label = Label.new()
-	header.text = "AUTOBLOW ULTRA / VACUGLIDE (WIFI) — EXPERIMENTAL"
+	header.text = "AUTOBLOW ULTRA / VACUGLIDE (WIFI)"
 	_style_label(header, UITheme.PURPLE_BRIGHT, 13, true)
 	section.add_child(header)
 
@@ -3237,7 +3599,7 @@ func _build_autoblow_section() -> void:
 	if not AutoblowService.connection_changed.is_connected(_on_autoblow_connection_changed):
 		AutoblowService.connection_changed.connect(_on_autoblow_connection_changed)
 
-	var connect_btn: Button = UITheme.make_icon_btn("⟳ CONNECT", false, UITheme.CYAN)
+	var connect_btn: Button = UITheme.make_icon_btn("CONNECT", false, UITheme.CYAN)
 	connect_btn.tooltip_text = "Save the token and look for the device through Autoblow's servers"
 	token_row.add_child(connect_btn)
 	connect_btn.pressed.connect(
@@ -3245,6 +3607,7 @@ func _build_autoblow_section() -> void:
 			SettingsService.set_autoblow_token(token_edit.text)
 			SettingsService.save()
 			_refresh_routing_cards()  # the routing card appears once a token exists
+			_apply_device_families()  # a saved token always shows the Autoblow in full
 			_set_autoblow_status("Checking…", UITheme.PURPLE_TEXT)
 			var ok: bool = await AutoblowService.connect_and_check()
 			(
@@ -3254,7 +3617,7 @@ func _build_autoblow_section() -> void:
 			)
 	)
 
-	var test_btn: Button = UITheme.make_icon_btn("↕ TEST", false, UITheme.PURPLE_BRIGHT)
+	var test_btn: Button = UITheme.make_icon_btn("TEST", false, UITheme.PURPLE_BRIGHT)
 	test_btn.tooltip_text = "Run the device briefly to confirm it responds"
 	token_row.add_child(test_btn)
 	test_btn.pressed.connect(
@@ -3271,14 +3634,13 @@ func _build_autoblow_section() -> void:
 
 	var disclosure: Label = Label.new()
 	disclosure.text = (
-		"EXPERIMENTAL — not yet tried on a real device. Plays each round's script through Autoblow's cloud "
+		"Plays each round's script through Autoblow's cloud "
 		+ "service (autoblowapi.com) and needs an internet connection; turn on the device's online mode first. "
 		+ "The whole script is uploaded at the start of a round, so the device joins a moment after the video. "
-		+ "Stroke items, curses and your stroke range reach it, landing a second or two after a change. "
-		+ "How the Vacuglide reads stroke depth isn't documented, so the range may do little on it."
+		+ "Stroke items, curses and your stroke range reach it, landing a second or two after a change."
 	)
 	disclosure.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(disclosure, UITheme.TEXT_HINT, 11, false)
+	_style_label(disclosure, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(disclosure)
 
 
@@ -3289,17 +3651,22 @@ func _set_autoblow_status(text: String, color: Color) -> void:
 
 
 func _refresh_autoblow_status() -> void:
+	# Idle lines (no token, a token not yet checked) are neutral, like the other sections' NOT CONNECTED.
 	if SettingsService.get_autoblow_token() == "":
-		_set_autoblow_status("No token set", UITheme.PURPLE_TEXT)
+		_set_autoblow_status("No token set", UITheme.TEXT_HINT)
 	elif AutoblowService.is_connected_ok():
-		_set_autoblow_status("✓ " + AutoblowService.device_name(), UITheme.SUCCESS)
+		_set_autoblow_status(
+			"✓ " + AutoblowService.device_name() + _stroker_note(DeviceRouting.AUTOBLOW_TARGET),
+			UITheme.SUCCESS
+		)
 	else:
-		_set_autoblow_status("Not checked", UITheme.PURPLE_TEXT)
+		_set_autoblow_status("Not connected · token saved", UITheme.TEXT_HINT)
 
 
 func _on_autoblow_connection_changed(connected: bool) -> void:
 	if connected:
 		_refresh_autoblow_status()
+		_apply_device_families()  # a connected device always shows in full
 	else:
 		_set_autoblow_status("✕ Not reachable", UITheme.STATUS_ERROR)
 
@@ -3344,8 +3711,7 @@ func _build_restim_section() -> void:
 	conn_row.add_theme_constant_override("separation", 16)
 	section.add_child(conn_row)
 	_restim_connect_btn = Button.new()
-	_restim_connect_btn.text = "> CONNECT"
-	_style_button(_restim_connect_btn, UITheme.PURPLE_BRIGHT)
+	_style_connect_button(_restim_connect_btn, false)
 	conn_row.add_child(_restim_connect_btn)
 	_restim_status_lbl = Label.new()
 	_style_label(_restim_status_lbl, UITheme.TEXT_HINT, 12, true)
@@ -3354,7 +3720,7 @@ func _build_restim_section() -> void:
 	var hint: Label = Label.new()
 	hint.text = "Streams the round's funscripts to restim as E-Stim Full T-code over WebSocket. Connecting turns the serial device off. Per-axis levels (Volume, Alpha/Beta, Carrier, Pulse, Vibration) live under E-STIM DEVICE on the Device tab."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(hint)
 
 	# Seed controls BEFORE connecting handlers so setup doesn't fire saves.
@@ -3411,7 +3777,7 @@ func _build_restim_axes_section() -> void:
 		+ "with an e-stim device connected."
 	)
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(summary, UITheme.TEXT_HINT, 11, false)
+	_style_label(summary, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	section.add_child(summary)
 
 	# Full-width and bordered — the builder's expander look — so the closed section is still obvious.
@@ -3432,7 +3798,7 @@ func _build_restim_axes_section() -> void:
 	var hint: Label = Label.new()
 	hint.text = "Motion axes (Alpha/Beta/Carrier/Pulse-freq/Vib1) follow their funscripts when a round provides them; these sliders set every other axis. Raise Volume — at 0 restim is silent. Changes apply live to a connected session."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	_restim_axes_body.add_child(hint)
 
 	for group: Array in RESTIM_AXIS_GROUPS:
@@ -3442,6 +3808,186 @@ func _build_restim_axes_section() -> void:
 		_restim_axes_body.add_child(group_lbl)
 		for entry: Array in group[1]:
 			_add_restim_axis_row(_restim_axes_body, str(entry[0]), str(entry[1]))
+
+
+# ── MY DEVICES / OTHER DEVICES ───────────────────────────────────────────────
+
+
+# MY DEVICES at the top of CONNECTION (one tick per family) and OTHER DEVICES at its bottom: a closed
+# expander, the restim levels' look, that holds the sections of the families not shown. Where each
+# section sits, and what DEVICES and TIMING show, is _apply_device_families' job.
+func _build_my_devices_sections() -> void:
+	_my_devices_section = _make_section("MY DEVICES")
+	var ticks_row: HFlowContainer = HFlowContainer.new()
+	ticks_row.add_theme_constant_override("h_separation", 10)
+	ticks_row.add_theme_constant_override("v_separation", 8)
+	_my_devices_section.add_child(ticks_row)
+	var ticked: Array = _my_device_ticks_on_open()
+	for family: String in MyDevices.FAMILIES:
+		if family == MyDevices.AUTOBLOW and not AutoblowService.available():
+			continue  # this build drives no Autoblow, so it has no section to fold
+		var tick: Button = Button.new()
+		tick.toggle_mode = true
+		tick.button_pressed = ticked.has(family)
+		tick.focus_mode = Control.FOCUS_ALL
+		_style_my_device_tick(tick, family)
+		tick.toggled.connect(_on_my_device_ticked.bind(tick, family))
+		ticks_row.add_child(tick)
+		_my_device_ticks[family] = tick
+	var hint: Label = Label.new()
+	hint.text = "Tick what you own. The rest is folded away under OTHER DEVICES."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(400, 0)  # an autowrap label with no width grows tall
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_my_devices_section.add_child(hint)
+
+	_other_devices_section = VBoxContainer.new()
+	_other_devices_section.add_theme_constant_override("separation", 10)
+	_content_vbox.add_child(_other_devices_section)
+	_other_devices_toggle = Button.new()
+	_other_devices_toggle.toggle_mode = true
+	_other_devices_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_other_devices_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_other_devices_section.add_child(_other_devices_toggle)
+	_other_devices_body = VBoxContainer.new()
+	# The gap the content column leaves between sections, so folded sections read as they do outside.
+	_other_devices_body.add_theme_constant_override(
+		"separation", _content_vbox.get_theme_constant("separation")
+	)
+	_other_devices_section.add_child(_other_devices_body)
+	_other_devices_toggle.toggled.connect(_set_other_devices_open)
+	_set_other_devices_open(false)
+
+
+# The ticks Options opens with. A player who has never touched them gets them worked out once from what
+# is set up, and saved; with nothing set up they stay unsaved and empty, which shows everything, and are
+# worked out again next time.
+func _my_device_ticks_on_open() -> Array:
+	if SettingsService.has_my_devices():
+		return SettingsService.get_my_devices()
+	var auto_connect: Array = []
+	if SettingsService.get_intiface_auto_connect():
+		auto_connect.append(MyDevices.INTIFACE)
+	if SettingsService.get_serial_auto_connect():
+		auto_connect.append(MyDevices.SERIAL)
+	if SettingsService.get_restim_auto_connect():
+		auto_connect.append(MyDevices.RESTIM)
+	var derived: Array = MyDevices.derive(_families_in_use(), auto_connect)
+	if not derived.is_empty():
+		SettingsService.set_my_devices(derived)
+		SettingsService.save()
+	return derived
+
+
+# Families that must show whatever the ticks say: connected now, the current stroker's, or with a saved
+# key or token.
+func _families_in_use() -> Array:
+	var connected: Array = []
+	if ButtplugService.BpConnected:
+		connected.append(MyDevices.INTIFACE)
+	if SerialDeviceService.SerialConnected:
+		connected.append(MyDevices.SERIAL)
+	if HandyService.is_connected_ok():
+		connected.append(MyDevices.HANDY)
+	if AutoblowService.available() and AutoblowService.is_connected_ok():
+		connected.append(MyDevices.AUTOBLOW)
+	if RestimService.RestimConnected:
+		connected.append(MyDevices.RESTIM)
+	var with_saved_key: Array = []
+	if SettingsService.get_handy_connection_key() != "":
+		with_saved_key.append(MyDevices.HANDY)
+	if AutoblowService.available() and SettingsService.get_autoblow_token() != "":
+		with_saved_key.append(MyDevices.AUTOBLOW)
+	var stroke_family: String = MyDevices.family_of_stroke_target(
+		SettingsService.get_stroke_target()
+	)
+	return MyDevices.in_use(connected, stroke_family, with_saved_key)
+
+
+# A tick is a button with the family's name on it; ✓ marks a ticked one, so it does not rest on colour alone.
+func _style_my_device_tick(tick: Button, family: String) -> void:
+	_style_tick_button(tick, tick.button_pressed)
+	var family_label: String = str(MyDevices.TICK_LABELS.get(family, family.to_upper()))
+	tick.text = ("✓ " + family_label) if tick.button_pressed else family_label
+
+
+func _on_my_device_ticked(_pressed: bool, tick: Button, family: String) -> void:
+	_style_my_device_tick(tick, family)
+	var ticked: Array = []
+	for each_family: String in _my_device_ticks:
+		if (_my_device_ticks[each_family] as Button).button_pressed:
+			ticked.append(each_family)
+	SettingsService.set_my_devices(ticked)
+	SettingsService.save()
+	_apply_device_families()
+
+
+func _set_other_devices_open(open: bool) -> void:
+	_other_devices_body.visible = open
+	var folded: int = _other_devices_body.get_child_count()
+	_other_devices_toggle.text = (
+		tr("▾  OTHER DEVICES") if open else tr("▸  OTHER DEVICES (%d)") % folded
+	)
+	UITheme.style_button(
+		_other_devices_toggle, UITheme.PURPLE_BRIGHT if open else UITheme.PURPLE_MID
+	)
+
+
+# Puts what MY DEVICES says on screen, without rebuilding anything (status labels the services update stay
+# the same nodes): each family's CONNECTION section moves into OTHER DEVICES or back out, in CONNECTION's
+# order; its DEVICES sections, TIMING rows and routing cards show or hide. Display only — nothing is
+# connected, disconnected or changed. Called on open, on a tick, and when a device connects (a working
+# device is never hidden; one that disconnects stays where it is until the next open or tick).
+func _apply_device_families() -> void:
+	if _my_devices_section == null:
+		return
+	var ticked: Array = SettingsService.get_my_devices() if SettingsService.has_my_devices() else []
+	_shown_families = MyDevices.shown(ticked, _families_in_use())
+	var shown_sections: Array = []
+	var folded_sections: Array = []
+	for family: String in MyDevices.FAMILIES:
+		var section: Control = _connection_section_of(family)
+		if section == null:
+			continue
+		if bool(_shown_families[family]):
+			shown_sections.append(section)
+		else:
+			folded_sections.append(section)
+	# Shown sections straight after MY DEVICES, then OTHER DEVICES; folded ones inside it, same order.
+	var next_index: int = _my_devices_section.get_index() + 1
+	for section: Control in shown_sections + [_other_devices_section]:
+		if section.get_parent() != _content_vbox:
+			section.reparent(_content_vbox, false)
+		_content_vbox.move_child(section, next_index)
+		next_index += 1
+	for index: int in folded_sections.size():
+		var folded: Control = folded_sections[index]
+		if folded.get_parent() != _other_devices_body:
+			folded.reparent(_other_devices_body, false)
+		_other_devices_body.move_child(folded, index)
+	_set_other_devices_open(_other_devices_toggle.button_pressed)
+	for family: String in _family_timing_rows:
+		for rows: Control in _family_timing_rows[family]:
+			rows.visible = bool(_shown_families.get(family, true))
+	if _routing_cards_vbox != null:
+		for card: Node in _routing_cards_vbox.get_children():
+			if card is Control and card.has_meta(ROUTING_CARD_FAMILY_META):
+				var family: String = str(card.get_meta(ROUTING_CARD_FAMILY_META))
+				(card as Control).visible = bool(_shown_families.get(family, true))
+	if _tab_bar != null:
+		_show_sections_of_tab(_tab_bar.current_tab)
+
+
+# A family's section on CONNECTION, or null where this build has none (Autoblow).
+func _connection_section_of(family: String) -> Control:
+	var sections: Dictionary = {
+		MyDevices.INTIFACE: _intiface_section,
+		MyDevices.SERIAL: _serial_section,
+		MyDevices.HANDY: _handy_section,
+		MyDevices.AUTOBLOW: _autoblow_section,
+		MyDevices.RESTIM: _restim_section,
+	}
+	return sections.get(family) as Control
 
 
 func _set_restim_axes_open(open: bool) -> void:
@@ -3524,6 +4070,7 @@ func _on_restim_auto_toggled(pressed: bool) -> void:
 
 func _on_restim_connect_pressed() -> void:
 	if RestimService.RestimConnected:
+		_restim_disconnect_requested = true
 		RestimService.Disconnect()
 		return
 
@@ -3546,18 +4093,18 @@ func _on_restim_connect_pressed() -> void:
 func _on_restim_connected() -> void:
 	_restim_connect_btn.disabled = false
 	_set_restim_status("✓ CONNECTED", UITheme.OK)
-	_style_button(_restim_connect_btn, UITheme.MAGENTA)
-	_restim_connect_btn.text = "> DISCONNECT"
+	_style_connect_button(_restim_connect_btn, true)
 	FunscriptPlayer.SendRestimManualState()
 	# restim turns the serial device off on connect — refresh the serial UI to match.
 	_sync_serial_state()
+	_apply_device_families()  # a connected device always shows in full
 
 
 func _on_restim_disconnected() -> void:
 	_restim_connect_btn.disabled = false
-	_set_restim_status("✕ DISCONNECTED", UITheme.ERROR)
-	_style_button(_restim_connect_btn, UITheme.PURPLE_BRIGHT)
-	_restim_connect_btn.text = "> CONNECT"
+	_show_disconnect_status(_set_restim_status, _restim_disconnect_requested)
+	_restim_disconnect_requested = false
+	_style_connect_button(_restim_connect_btn, false)
 
 
 func _on_restim_error(message: String) -> void:
@@ -3573,12 +4120,10 @@ func _set_restim_status(text: String, color: Color) -> void:
 func _sync_restim_state() -> void:
 	if RestimService.RestimConnected:
 		_set_restim_status("✓ CONNECTED", UITheme.OK)
-		_style_button(_restim_connect_btn, UITheme.MAGENTA)
-		_restim_connect_btn.text = "> DISCONNECT"
+		_style_connect_button(_restim_connect_btn, true)
 	else:
-		_set_restim_status("✕ DISCONNECTED", UITheme.ERROR)
-		_style_button(_restim_connect_btn, UITheme.PURPLE_BRIGHT)
-		_restim_connect_btn.text = "> CONNECT"
+		_set_restim_status(STATUS_NOT_CONNECTED, UITheme.TEXT_HINT)
+		_style_connect_button(_restim_connect_btn, false)
 
 
 # Sets the Handy status line's text + colour together (green ● for good, red ✕ for bad, neutral purple for
@@ -3591,20 +4136,36 @@ func _set_handy_status(text: String, color: Color) -> void:
 
 # Paints the status line from the LIVE state: no key → prompt; connected → green ● Connected; else unverified.
 func _refresh_handy_status() -> void:
+	# Idle lines (no key, a key not yet checked) are neutral, like the other sections' NOT CONNECTED.
 	if SettingsService.get_handy_connection_key() == "":
-		_set_handy_status("No key set", UITheme.PURPLE_TEXT)
+		_set_handy_status("No key set", UITheme.TEXT_HINT)
 	elif HandyService.is_connected_ok():
-		_set_handy_status("✓ Connected", UITheme.SUCCESS)
+		_set_handy_status(
+			"✓ Connected" + _stroker_note(DeviceRouting.HANDY_TARGET), UITheme.SUCCESS
+		)
 	else:
-		_set_handy_status("Not checked", UITheme.PURPLE_TEXT)
+		_set_handy_status("Not connected · key saved", UITheme.TEXT_HINT)
 
 
 # Keeps the Options status label in step with the live connection (connect / test / round-start all flip it).
 func _on_handy_connection_changed(connected: bool) -> void:
 	if connected:
 		_refresh_handy_status()
+		_apply_device_families()  # a connected device always shows in full
 	else:
 		_set_handy_status("✕ Not reachable", UITheme.STATUS_ERROR)
+
+
+# A new holder under TIMING for rows that only `family` uses (a row and its hint go in together), so MY
+# DEVICES can hide them as one. Spaced like the section itself, so the page reads exactly as before.
+func _timing_rows_of(timing: VBoxContainer, family: String) -> VBoxContainer:
+	var rows: VBoxContainer = VBoxContainer.new()
+	rows.add_theme_constant_override("separation", timing.get_theme_constant("separation"))
+	timing.add_child(rows)
+	if not _family_timing_rows.has(family):
+		_family_timing_rows[family] = []
+	(_family_timing_rows[family] as Array).append(rows)
+	return rows
 
 
 func _add_delay_row(parent: VBoxContainer, label_text: String, tip: String = "") -> Dictionary:
@@ -3628,6 +4189,11 @@ func _add_delay_row(parent: VBoxContainer, label_text: String, tip: String = "")
 		slider.tooltip_text = UITheme.wrap_tip(tip)  # on the slider too — a Label often won't show a tooltip
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_slider(slider)
+	# The range is symmetric around 0, so the middle of three ticks marks "no delay"; the end ticks are
+	# left off.
+	slider.tick_count = 3
+	slider.ticks_on_borders = false
+	slider.add_theme_icon_override("tick", _zero_mark_texture())
 	row.add_child(slider)
 
 	var value_lbl: Label = Label.new()
@@ -3640,6 +4206,18 @@ func _add_delay_row(parent: VBoxContainer, label_text: String, tip: String = "")
 	return {"slider": slider, "value": value_lbl}
 
 
+# The tick drawn at a delay slider's 0, in the theme's text colour so it reads on the dark track and on the
+# bright fill alike, instead of the engine's default tick picture.
+func _zero_mark_texture() -> ImageTexture:
+	if _zero_mark == null:
+		var image: Image = Image.create_empty(
+			ZERO_MARK_SIZE.x, ZERO_MARK_SIZE.y, false, Image.FORMAT_RGBA8
+		)
+		image.fill(UITheme.WHITE_SOFT)
+		_zero_mark = ImageTexture.create_from_image(image)
+	return _zero_mark
+
+
 # A row's explanation, visible under it (hover tooltips alone hide it from keyboard and touch users).
 func _add_row_hint(parent: VBoxContainer, text: String) -> void:
 	if text == "":
@@ -3647,7 +4225,7 @@ func _add_row_hint(parent: VBoxContainer, text: String) -> void:
 	var hint: Label = Label.new()
 	hint.text = text
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	parent.add_child(hint)
 
 
@@ -3694,13 +4272,17 @@ func _refresh_routing_cards() -> void:
 		c.queue_free()
 
 	# Serial (T-code) — a single-device stroker option, always offered.
-	var serial_body: VBoxContainer = _make_routing_card("SERIAL (T-CODE)", UITheme.AMBER)
+	var serial_body: VBoxContainer = _make_routing_card(
+		"SERIAL (T-CODE)", UITheme.AMBER, MyDevices.SERIAL
+	)
 	_add_stroker_row(serial_body, DeviceRouting.SERIAL_TARGET, "Linear (T-code stroke)")
 
 	# The Handy (direct WiFi) — offered once a connection key is configured in
 	# its section below. Stroke role only (single-axis device, cloud-synced).
 	if SettingsService.get_handy_connection_key() != "":
-		var handy_body: VBoxContainer = _make_routing_card("THE HANDY (WIFI)", UITheme.CYAN)
+		var handy_body: VBoxContainer = _make_routing_card(
+			"THE HANDY (WIFI)", UITheme.CYAN, MyDevices.HANDY
+		)
 		_add_stroker_row(handy_body, DeviceRouting.HANDY_TARGET, "Linear (cloud sync)")
 		var handy_note: Label = Label.new()
 		handy_note.text = "Stroke items, curses & range all reach this device."
@@ -3710,26 +4292,30 @@ func _refresh_routing_cards() -> void:
 
 	# Autoblow Ultra / Vacuglide — offered once a token is saved, where this build drives them at all.
 	if AutoblowService.available() and SettingsService.get_autoblow_token() != "":
-		var autoblow_body: VBoxContainer = _make_routing_card("AUTOBLOW (WIFI)", UITheme.CYAN)
+		var autoblow_body: VBoxContainer = _make_routing_card(
+			"AUTOBLOW (WIFI)", UITheme.CYAN, MyDevices.AUTOBLOW
+		)
 		_add_stroker_row(autoblow_body, DeviceRouting.AUTOBLOW_TARGET, "Linear (cloud script)")
 		var autoblow_note: Label = Label.new()
-		autoblow_note.text = ("Experimental. Stroke items, curses & range reach it; a change mid-round lands a second or two later.")
+		autoblow_note.text = ("Stroke items, curses & range reach it; a change mid-round lands a second or two later.")
 		autoblow_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_style_label(autoblow_note, UITheme.TEXT_HINT, 10, false)
 		autoblow_body.add_child(autoblow_note)
 
 	var catalog: Array = ButtplugService.GetDeviceCatalog()
 	if catalog.is_empty():
-		var none_body: VBoxContainer = _make_routing_card("BUTTPLUG", UITheme.PURPLE_MID)
+		var none_body: VBoxContainer = _make_routing_card(
+			"BUTTPLUG", UITheme.PURPLE_MID, MyDevices.INTIFACE
+		)
 		var lbl: Label = Label.new()
 		lbl.text = "No devices — connect Intiface and Scan."
-		_style_label(lbl, UITheme.TEXT_HINT, 11, false)
+		_style_label(lbl, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 		none_body.add_child(lbl)
 	else:
 		for entry: Dictionary in catalog:
 			var dev_id: String = str(entry.get("id", ""))
 			var body: VBoxContainer = _make_routing_card(
-				str(entry.get("name", dev_id)).to_upper(), UITheme.PURPLE_BRIGHT
+				str(entry.get("name", dev_id)).to_upper(), UITheme.PURPLE_BRIGHT, MyDevices.INTIFACE
 			)
 			if bool(entry.get("linear", false)):
 				_add_stroker_row(
@@ -3759,8 +4345,11 @@ func _refresh_routing_cards() -> void:
 
 
 # A titled, accent-bordered card added to the cards container; returns its body VBox for the caller to fill.
-func _make_routing_card(title: String, accent: Color) -> VBoxContainer:
+# `family` is the MyDevices family the card's device belongs to: a family not shown hides its cards.
+func _make_routing_card(title: String, accent: Color, family: String) -> VBoxContainer:
 	var card: PanelContainer = PanelContainer.new()
+	card.set_meta(ROUTING_CARD_FAMILY_META, family)
+	card.visible = bool(_shown_families.get(family, true))
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = UITheme.PANEL_BG
 	style.border_color = Color(accent.r, accent.g, accent.b, 0.4)
@@ -3799,7 +4388,8 @@ func _add_stroker_row(body: VBoxContainer, target_id: String, label_text: String
 	var btn: Button = Button.new()
 	btn.toggle_mode = true
 	btn.button_pressed = is_stroker
-	btn.text = "◉ STROKER" if is_stroker else "○ STROKER"
+	# Unchosen, it says what pressing it does; chosen, what the device now is.
+	btn.text = "◉ STROKER" if is_stroker else "USE AS STROKER"
 	UITheme.style_button_subtle(btn, UITheme.CYAN)
 	btn.pressed.connect(func() -> void: _set_stroker(target_id))
 	row.add_child(btn)
@@ -3917,7 +4507,7 @@ func _add_oscillate_row(body: VBoxContainer, actuator_id: String, label_text: St
 	var rate_note: Label = Label.new()
 	rate_note.text = _oscillate_rate_note_text(SettingsService.get_oscillate_full_rate())
 	rate_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(rate_note, UITheme.TEXT_HINT, 11, false)
+	_style_label(rate_note, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
 	body.add_child(rate_note)
 	_oscillate_rate_notes.append(rate_note)
 
@@ -4121,16 +4711,33 @@ func _test_bp_device(device_index: int, is_linear: bool, btn: Button) -> void:
 		btn.disabled = false
 
 
+# The player's own pick among the strokers. One is always the stroker: pressing the one in use changes nothing.
 func _set_stroker(target_id: String) -> void:
-	# Radio behaviour across all backends; a second press on the current stroker clears it.
-	var cur: String = SettingsService.get_stroke_target()
-	SettingsService.set_stroke_target("" if cur == target_id else target_id)
-	SettingsService.save()
+	StrokerChoice.choose(target_id)  # the page follows through _on_stroker_changed
+
+
+# The stroker changed, by the player's pick or because FHJ took the device that just connected.
+func _on_stroker_changed() -> void:
 	_refresh_routing_cards()
 	# Only serial carries axes beyond the stroke, so moving the stroke on or off serial changes what the
-	# device profile counts as — and with it whether Auto Twist runs.
-	FunscriptPlayer.SetAutoTwist(SettingsService.get_auto_twist_gain())
+	# device profile counts as.
 	_refresh_device_profile_state()
+	_refresh_connection_statuses()
+
+
+# Each connection row says so when its device is the stroker, so a player with one device never needs the
+# routing cards.
+func _refresh_connection_statuses() -> void:
+	if _is_connected:
+		_set_status("✓ CONNECTED" + _stroker_note(DeviceRouting.BP_BACKEND), UITheme.OK)
+	_sync_serial_state()
+	_refresh_handy_status()
+	_refresh_autoblow_status()
+
+
+# What a connected row adds to its status when its device is the stroker.
+func _stroker_note(backend: String) -> String:
+	return "  ·  YOUR STROKER" if StrokerChoice.stroker_is_on(backend) else ""
 
 
 func _on_device_profile_selected() -> void:
@@ -4148,14 +4755,37 @@ func _refresh_device_profile_state() -> void:
 	_set_dropdown_row_enabled(_device_profile_row, _device_profile_dd, not limited)
 	_device_profile_note.visible = limited
 
-	var has_twist: bool = SettingsService.device_has_axis("R0")
+	var has_twist: bool = SettingsService.device_has_axis(AUTO_TWIST_AXIS)
 	_set_dropdown_row_enabled(_auto_twist_row, _auto_twist_dd, has_twist)
-	_auto_twist_note.visible = not has_twist
+	var owned_axes: Array = _show_rows_of_owned_axes()
+	# With no twist on the device there is no Auto Twist row to explain; the note is for a twist device
+	# whose stroke is not on serial.
+	_auto_twist_note.visible = owned_axes.has(AUTO_TWIST_AXIS) and not has_twist
 	_auto_twist_note.text = (
 		"Off: only a serial device carries twist."
 		if limited
 		else "Off: needs a device with twist. Pick OSR2 + twist or SR6 under Your device."
 	)
+
+
+# Shows the range row of each axis the device picked under Your device has, and Auto Twist when it has a
+# twist, so a stroke-only device is one row. It goes by the device picked, not by what the game counts on
+# right now, so the ranges can be set before the stroke is moved to serial. Only what is shown changes:
+# every saved range stays. Returns the device's axes.
+func _show_rows_of_owned_axes() -> Array:
+	var owned_axes: Array = DeviceProfile.declared_axes(
+		DeviceProfile.id_at(_device_profile_dd.selected)
+	)
+	var any_range_shown: bool = false
+	for axis_id: String in _axis_range_rows:
+		var owned: bool = owned_axes.has(axis_id)
+		(_axis_range_rows[axis_id] as Control).visible = owned
+		any_range_shown = any_range_shown or owned
+	_axis_ranges_hint.visible = any_range_shown
+	var has_twist_axis: bool = owned_axes.has(AUTO_TWIST_AXIS)
+	_auto_twist_row.visible = has_twist_axis
+	_auto_twist_hint.visible = has_twist_axis
+	return owned_axes
 
 
 func _set_dropdown_row_enabled(row: Control, dropdown: OptionButton, enabled: bool) -> void:
@@ -4228,18 +4858,37 @@ func _update_stroker_summary() -> void:
 # ---------------------------------------------------------------------------
 
 
+# The button and SCAN for a connected or unconnected Intiface. Connected also writes the status; the
+# unconnected status depends on why (never tried, disconnected on purpose, dropped, failed), so the caller
+# writes it.
 func _set_connected_ui(connected: bool) -> void:
 	_connect_btn.disabled = false
 	_scan_btn.disabled = not connected
-	_bp_test_btn.disabled = not connected or _device_dropdown.item_count == 0
+	_scan_btn.tooltip_text = "" if connected else UITheme.wrap_tip("Connect to Intiface first")
+	_style_connect_button(_connect_btn, connected)
 	if connected:
-		_style_button(_connect_btn, UITheme.MAGENTA)
-		_connect_btn.text = "> DISCONNECT"
-		_set_status("✓ CONNECTED", UITheme.OK)
+		_set_status("✓ CONNECTED" + _stroker_note(DeviceRouting.BP_BACKEND), UITheme.OK)
+
+
+# CONNECT / DISCONNECT, TEST and SCAN look the same in every device section (the Handy and Autoblow rows'
+# look, UITheme.make_icon_btn): CONNECT in cyan, DISCONNECT in magenta, the rest in purple.
+func _style_device_button(btn: Button, accent: Color) -> void:
+	UITheme.style_button(btn, accent)
+
+
+func _style_connect_button(btn: Button, connected: bool) -> void:
+	btn.text = "DISCONNECT" if connected else "CONNECT"
+	_style_device_button(btn, UITheme.MAGENTA if connected else UITheme.CYAN)
+
+
+# The status a section shows once its connection has gone: back to the neutral idle line when the player
+# disconnected it themselves, a red ✕ when it dropped or a connect failed. `set_status` is the section's
+# own status setter (text, colour).
+func _show_disconnect_status(set_status: Callable, player_asked: bool) -> void:
+	if player_asked:
+		set_status.call(STATUS_NOT_CONNECTED, UITheme.TEXT_HINT)
 	else:
-		_style_button(_connect_btn, UITheme.PURPLE_BRIGHT)
-		_connect_btn.text = "> CONNECT"
-		_set_status("✕ DISCONNECTED", UITheme.ERROR)
+		set_status.call("✕ DISCONNECTED", UITheme.ERROR)
 
 
 func _set_status(text: String, color: Color) -> void:
@@ -4272,6 +4921,7 @@ func _on_serial_auto_toggled(pressed: bool) -> void:
 
 func _on_serial_connect_pressed() -> void:
 	if SerialDeviceService.SerialConnected:
+		_serial_disconnect_requested = true
 		SerialDeviceService.Disconnect()
 		return
 	if _serial_port_dropdown.selected < 0 or _serial_port_dropdown.item_count == 0:
@@ -4288,7 +4938,7 @@ func _on_serial_connect_pressed() -> void:
 
 func _on_serial_test_pressed() -> void:
 	if not SerialDeviceService.SerialConnected:
-		_set_serial_status("✕ NOT CONNECTED", UITheme.ERROR)
+		_set_serial_status("CONNECT FIRST", UITheme.PURPLE_TEXT)  # a prompt, as on the Handy's TEST
 		return
 	# Quick stroke: top in 600ms, bottom in 600ms, midpoint in 400ms.
 	SerialDeviceService.SendLinear(600, 1.0)
@@ -4300,16 +4950,16 @@ func _on_serial_test_pressed() -> void:
 
 func _on_serial_connected() -> void:
 	_serial_connect_btn.disabled = false
-	_set_serial_status("✓ CONNECTED", UITheme.OK)
-	_style_button(_serial_connect_btn, UITheme.MAGENTA)
-	_serial_connect_btn.text = "> DISCONNECT"
+	_set_serial_status("✓ CONNECTED" + _stroker_note(DeviceRouting.SERIAL_TARGET), UITheme.OK)
+	_style_connect_button(_serial_connect_btn, true)
+	_apply_device_families()  # a connected device always shows in full
 
 
 func _on_serial_disconnected() -> void:
 	_serial_connect_btn.disabled = false
-	_set_serial_status("✕ DISCONNECTED", UITheme.ERROR)
-	_style_button(_serial_connect_btn, UITheme.PURPLE_BRIGHT)
-	_serial_connect_btn.text = "> CONNECT"
+	_show_disconnect_status(_set_serial_status, _serial_disconnect_requested)
+	_serial_disconnect_requested = false
+	_style_connect_button(_serial_connect_btn, false)
 
 
 func _on_serial_error(message: String) -> void:
@@ -4324,13 +4974,11 @@ func _set_serial_status(text: String, color: Color) -> void:
 
 func _sync_serial_state() -> void:
 	if SerialDeviceService.SerialConnected:
-		_set_serial_status("✓ CONNECTED", UITheme.OK)
-		_style_button(_serial_connect_btn, UITheme.MAGENTA)
-		_serial_connect_btn.text = "> DISCONNECT"
+		_set_serial_status("✓ CONNECTED" + _stroker_note(DeviceRouting.SERIAL_TARGET), UITheme.OK)
+		_style_connect_button(_serial_connect_btn, true)
 	else:
-		_set_serial_status("✕ DISCONNECTED", UITheme.ERROR)
-		_style_button(_serial_connect_btn, UITheme.PURPLE_BRIGHT)
-		_serial_connect_btn.text = "> CONNECT"
+		_set_serial_status(STATUS_NOT_CONNECTED, UITheme.TEXT_HINT)
+		_style_connect_button(_serial_connect_btn, false)
 
 
 # One on/off setting with its explanation underneath. Each change saves at once.
@@ -4359,5 +5007,5 @@ func _add_accessibility_toggle(
 	var hint: Label = Label.new()
 	hint.text = explanation
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_label(hint, UITheme.TEXT_HINT, 11, false)
-	section.add_child(hint)
+	_style_label(hint, UITheme.TEXT_HINT, HINT_FONT_SIZE, false)
+	_place_switch_hint(row, section, hint)

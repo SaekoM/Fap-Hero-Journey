@@ -5,16 +5,21 @@ extends RefCounted
 # draws one piece at a time, with the origin at the middle of its top edge. The look never changes the rules. So a new
 # stack is one small subclass, an entry in STYLES and STYLE_NAMES, and a line in art_for.
 
+const STYLE_TOKENS: String = "tokens"
 const STYLE_CHIPS: String = "chips"
 const STYLE_COINS: String = "coins"
 const STYLE_BLOCKS: String = "blocks"
-const STYLES: Array[String] = [STYLE_CHIPS, STYLE_COINS, STYLE_BLOCKS]
+const STYLES: Array[String] = [STYLE_TOKENS, STYLE_CHIPS, STYLE_COINS, STYLE_BLOCKS]
 const STYLE_NAMES: Dictionary = {
+	STYLE_TOKENS: "Tokens",
 	STYLE_CHIPS: "Casino chips",
 	STYLE_COINS: "Gold coins",
 	STYLE_BLOCKS: "Wooden blocks",
 }
+# What a game saved with no stack is drawn as: chips, which is how every game looked before the tokens.
 const DEFAULT_STYLE: String = STYLE_CHIPS
+# What a newly made game starts with: plain tokens, which take the journey's style.
+const NEW_GAME_STYLE: String = STYLE_TOKENS
 
 const GOLD: Color = Color(1.0, 0.8, 0.25)
 
@@ -38,11 +43,19 @@ const SHIELD_SHOULDER: float = 0.45  # how far down the shield's sides run strai
 
 static func art_for(style: String) -> StackArt:
 	match style:
+		STYLE_TOKENS:
+			return TokensStackArt.new()
 		STYLE_COINS:
 			return CoinsStackArt.new()
 		STYLE_BLOCKS:
 			return BlocksStackArt.new()
 	return ChipsStackArt.new()
+
+
+# Whether the look is drawn in the journey's style, table and all. The drawn objects (chips, coins, blocks) keep
+# their own colours and the table they have always stood on.
+func takes_style() -> bool:
+	return false
 
 
 # One piece of the stack. `kind` is the token it came from, so a shield or doubler can look like one. `gold` (0–1) is

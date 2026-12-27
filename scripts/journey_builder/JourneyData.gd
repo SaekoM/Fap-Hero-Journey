@@ -1150,6 +1150,11 @@ static func normalize_effect_round(src: Dictionary) -> Dictionary:
 		"sensory_in_pool": bool(src.get("sensory_in_pool", false)),
 		"sensory_intensity": (src.get("sensory_intensity", {}) as Dictionary).duplicate(),
 		"sensory_rate": (src.get("sensory_rate", {}) as Dictionary).duplicate(),
+		# An audio file played in place of the video's own sound (looped when shorter than the video, cut
+		# off with it when longer). Offered with the non-gameplay modifiers, so only an effect round or a
+		# boss keeps one: a round switched back to normal must not go on playing it.
+		"replacement_audio":
+		str(src.get("replacement_audio", "")) if rtype in ["effect", "boss"] else "",
 		"gift_item": str(src.get("gift_item", "")),
 		"show_reveal": bool(src.get("show_reveal", true)),
 	}
@@ -1331,6 +1336,16 @@ static func coerce_node_save_data(type: String, data: Dictionary) -> Dictionary:
 				out["silent"] = true
 			else:
 				out.erase("silent")
+			# A Random fork the player picks at after enough visits. Written only where it takes effect,
+			# as the silent flag is: `out` already carries the resolution and that flag.
+			out[ForkResolver.CHOICE_AFTER_VISITS_KEY] = int(
+				data.get(ForkResolver.CHOICE_AFTER_VISITS_KEY, 0)
+			)
+			var visits_needed: int = ForkResolver.choice_after_visits(out)
+			if visits_needed > 0:
+				out[ForkResolver.CHOICE_AFTER_VISITS_KEY] = visits_needed
+			else:
+				out.erase(ForkResolver.CHOICE_AFTER_VISITS_KEY)
 			# Any arrangement of its choices onto the setting's backdrop.
 			out["layout"] = normalize_layout_slots(data.get("layout", {}))
 			_carry_scene_override(out, data)
@@ -1383,6 +1398,87 @@ static func _carry_scene_override(out: Dictionary, data: Dictionary) -> void:
 		out.erase("bgm_volume")
 
 
+# ── Editor normal form ───────────────────────────────────────────────────────
+# The builder's node editors give a node the keys they edit the first time it is shown: a storyboard's
+# filler block and each line's stage list, a shop's selection settings, a round's type and channel maps.
+# Done at the moment a node was clicked, that changed the model under the canvas — the warning badges
+# were worked out again for the whole graph, and the journey read as unsaved though nothing was edited.
+#
+# This does the same once, when the journey is loaded (and when a node is created), so opening an editor
+# finds every key already in place and writes nothing. Only the editor writes whose result the save
+# cannot tell apart from the key being absent are here — coerce_node_save_data, coerce_pool_entry and the
+# media save fill, coerce or drop exactly these keys — so the saved journey.json and every runtime
+# reading of it are unchanged. Left in the editors on purpose: the shop's count clamp and a loop
+# condition's default item (both follow the item registry, which can change after load), and the legacy
+# migrations (old boss-modifier sensory kinds, cursed / blessed rounds), which change what is saved.
+#
+# In place, idempotent: normalising a normalised node writes nothing that differs.
+static func normalize_node_for_editor(node: Dictionary) -> void:
+	var data: Variant = node.get("data")
+	if not (data is Dictionary):
+		return
+	match str(node.get("type", "")):
+		"storyboard":
+			_normalize_storyboard_for_editor(data)
+		"shop":
+			_normalize_shop_for_editor(data)
+		"round":
+			_normalize_round_for_editor(data)
+
+
+# _make_filler_expander, the lines list and _add_stage_editor's per-line stage. The save rebuilds the
+# filler (dropped while off) and the lines (stage omitted while empty) from these.
+static func _normalize_storyboard_for_editor(data: Dictionary) -> void:
+	data["filler"] = normalize_storyboard_filler(data.get("filler", {}))
+	if not data.has("lines"):
+		data["lines"] = []
+	var lines: Variant = data["lines"]
+	if not (lines is Array):
+		return  # malformed — left for the editor to meet as it always has
+	for line: Variant in lines as Array:
+		if line is Dictionary and not ((line as Dictionary).get("stage", null) is Array):
+			(line as Dictionary)["stage"] = []
+
+
+# _make_side_shop_editor's defaults, and its count as an int (JSON loads it as a float; the save int()s it
+# either way). The clamp against the item registry stays in the editor.
+static func _normalize_shop_for_editor(data: Dictionary) -> void:
+	_fill_default(data, "mode", "pool")
+	if not (data.get("count") is int):
+		data["count"] = int(data.get("count", 3))
+	_fill_default(data, "items", [])
+	_fill_default(data, "guaranteed", [])
+	_fill_default(data, "excluded", [])
+	_fill_default(data, "price_multiplier", 1.0)
+
+
+# The round editor's defaults, for the panels it builds: the warmup toggle always; round type, boss
+# modifiers, sensory list and the axis / vib maps on a round that is not a pool (its boss, effect and media
+# panels); and on a pool round, its entry list and each entry's axis / vib maps and boss defaults (the
+# entry's own boss expander). The save writes the round's type, modifiers, sensory list and channel maps
+# whatever the model holds, and coerce_pool_entry defaults every entry key added here.
+static func _normalize_round_for_editor(data: Dictionary) -> void:
+	_fill_default(data, "is_warmup", false)
+	if str(data.get("round_type", "normal")) != "pool":
+		_fill_default(data, "round_type", "normal")
+		_fill_default(data, "boss_modifiers", [])
+		_fill_default(data, "sensory", [])
+		_fill_default(data, "axis_scripts", {})
+		_fill_default(data, "vib_scripts", {})
+		return
+	_fill_default(data, "pool_entries", [])
+	var entries: Variant = data["pool_entries"]
+	if not (entries is Array):
+		return  # malformed — left for the editor to meet as it always has
+	for entry: Variant in entries as Array:
+		if entry is Dictionary:
+			_fill_default(entry, "axis_scripts", {})
+			_fill_default(entry, "vib_scripts", {})
+			_fill_default(entry, "round_type", "normal")
+			_fill_default(entry, "boss_modifiers", [])
+			_fill_default(entry, "sensory", [])
+
+
 # Sets out[key] = default only when key is absent. Used for collection fields whose present
 # value is already deep-copied into `out`, so we must not reassign and re-alias the source.
 static func _fill_default(out: Dictionary, key: String, default: Variant) -> void:
@@ -1413,6 +1509,28 @@ static func _prune_orphan_overrides(out: Dictionary) -> void:
 # (deep-copied so a coerced entry never aliases the editor's live dicts). At save
 # the media paths are pooled into content/ by _save_round_node_media; at scan they
 # resolve back to absolute — same as a normal round's media, per entry.
+# The effect settings a pool encounter keeps for itself: all of an effect round's when the encounter is one,
+# a boss's forced effects when it is a boss, and nothing for a normal one. The round takes them over when
+# the encounter is the one rolled (GameLoop._resolve_pool_round), so two videos in one pool can each have
+# their own effects.
+static func pool_entry_effect_config(entry: Dictionary) -> Dictionary:
+	var config: Dictionary = {}
+	match str(entry.get("round_type", "normal")):
+		"effect":
+			config = normalize_effect_round(entry)
+		"boss":
+			var forced: Dictionary = normalize_effect_round(entry)
+			config = {
+				"effects": forced["effects"],
+				"effect_overrides": forced["effect_overrides"],
+				"replacement_audio": forced["replacement_audio"],
+			}
+		_:
+			return {}
+	_prune_orphan_overrides(config)  # drop tuning for effects no longer ticked
+	return config
+
+
 static func coerce_pool_entry(e: Dictionary) -> Dictionary:
 	var out: Dictionary = {
 		"name": str(e.get("name", "")),
@@ -1421,10 +1539,11 @@ static func coerce_pool_entry(e: Dictionary) -> Dictionary:
 		"axis_scripts": (e.get("axis_scripts", {}) as Dictionary).duplicate(true),
 		"vib_scripts": (e.get("vib_scripts", {}) as Dictionary).duplicate(true),
 		"weight": maxi(1, int(e.get("weight", 1))),
-		# Per-entry round type: a rolled encounter can play as normal or as a boss (the round
-		# adopts the picked entry's type at runtime). Only boss carries extra config.
+		# Per-entry round type: a rolled encounter can play as a normal round, a boss or an effect round
+		# (the round adopts the picked entry's type at runtime). Boss and effect carry their own config.
 		"round_type": str(e.get("round_type", "normal")),
 	}
+	out.merge(pool_entry_effect_config(e), true)
 	if str(out["round_type"]) == "boss":
 		out["boss_modifiers"] = (e.get("boss_modifiers", []) as Array).duplicate(true)
 		out["boss_tagline"] = str(e.get("boss_tagline", ""))
@@ -1448,6 +1567,46 @@ static func pool_entry_weights(entries: Array) -> Array:
 	for e: Variant in entries:
 		w.append(maxi(1, int((e as Dictionary).get("weight", 1))))
 	return w
+
+
+# Each entry's chance of being the one rolled, in percent (summing to 100), from the same weights the
+# runtime draws with (pool_entry_weights). A weight below 1 counts as 1 there, so a pool whose weights are
+# all 0 rolls every entry equally, and so does this. The no-repeat filter is left out: it changes the odds
+# during a run, and the builder shows the odds a fresh run starts with.
+static func pool_entry_chances(entries: Array) -> Array:
+	var weights: Array = pool_entry_weights(entries)
+	var total: int = 0
+	for weight: int in weights:
+		total += weight
+	var chances: Array = []
+	for weight: int in weights:
+		chances.append(100.0 * weight / total)
+	return chances
+
+
+# The name the "ENCOUNTER!" card shows for a drawn pool entry, or "" for none. Only a name the author wrote
+# counts. The builder fills an empty name in from the video's file name when a video is dropped (and a bulk
+# add does the same), and that is a file name, not a name for the player — so a name that IS the video's
+# file name is treated as no name. Compared as the save pools it: content/<file name>__<fingerprint>.<ext>
+# keeps a cleaned-up copy of the file name, and the name is cleaned up the same way, so an auto-filled name
+# is still recognised once the journey is saved. Compared whatever the case, since a bulk add may take the
+# name from the funscript's file. A name typed to match the file name reads as none too.
+static func authored_encounter_name(entry: Dictionary) -> String:
+	var entry_name: String = str(entry.get("name", "")).strip_edges()
+	if entry_name == "":
+		return ""
+	var video: String = str(entry.get("video_path", ""))
+	if video != "" and _pooled_prefix(entry_name).to_lower() == _pooled_prefix(video).to_lower():
+		return ""
+	return entry_name
+
+
+# A chance as the builder shows it beside a weight: "≈ 25%". A share too small to round to 1% says "< 1%"
+# rather than a misleading 0%.
+static func chance_text(percent: float) -> String:
+	if percent > 0.0 and percent < 0.5:
+		return "< 1%"
+	return "≈ %d%%" % roundi(percent)
 
 
 # Weights for a NO-REPEAT pool draw: an entry whose video already played this run (its video_path is
@@ -1526,12 +1685,35 @@ const JOURNEY_MIN_APP_VERSION_NEWER_GAMES: String = "0.9.3"
 # Older builds show a fork's choices as one row of cards that fits this many.
 const OLDER_BUILDS_FORK_CHOICES: int = 4
 
+# The floor a journey needs once it places a game added in 1.0.0 (MiniGameLibrary.KINDS_FROM_1_0_0).
+const JOURNEY_MIN_APP_VERSION_1_0_0_GAMES: String = "1.0.0"
+
+# The floor a sequel needs once a continued run can begin somewhere START does not lead to (JourneySequel
+# .begins_beyond_start). An older build starts every run at START, so that part of it could never be played.
+const JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS: String = "1.0.0"
+
+# The floor a sequel needs once it doesn't continue from some of the earlier journey's endings (JourneySequel
+# .leaves_out_endings). An older build ignores DoesNotFollow and OtherEndings and continues from every ending,
+# the very thing the author shut off.
+const JOURNEY_MIN_APP_VERSION_SEQUEL_STOPS: String = "1.0.0"
+
 
 # The MinVersion a save should stamp: the highest floor any of the journey's content needs, or "" for
-# the standing one. Each floor is newer than the one before it, so the newest that applies wins.
+# the standing one. Each floor is at least as new as the one before it, so the newest that applies wins.
 static func content_min_version(
-	keeps_wide_codecs: bool, places_minigames: bool, needs_newer_build: bool = false
+	keeps_wide_codecs: bool,
+	places_minigames: bool,
+	needs_newer_build: bool = false,
+	places_1_0_0_games: bool = false,
+	begins_beyond_start: bool = false,
+	leaves_out_endings: bool = false
 ) -> String:
+	if leaves_out_endings:
+		return JOURNEY_MIN_APP_VERSION_SEQUEL_STOPS
+	if begins_beyond_start:
+		return JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS
+	if places_1_0_0_games:
+		return JOURNEY_MIN_APP_VERSION_1_0_0_GAMES
 	if needs_newer_build:
 		return JOURNEY_MIN_APP_VERSION_NEWER_GAMES
 	if places_minigames:
@@ -1543,8 +1725,7 @@ static func content_min_version(
 
 # Whether the graph needs a newer build than the first mini-games did (JOURNEY_MIN_APP_VERSION_NEWER_GAMES): a newer
 # game kind on a mini-game node, a Quick-Time Event with Hold or Mash prompts in a boss encounter, or a fork with more
-# choices than older builds could lay out. A rendition's nodes can also play its base's games, which the base's own
-# floor already covers.
+# choices than older builds could lay out.
 static func graph_needs_newer_build(graph: Dictionary, library: Array) -> bool:
 	for node: Variant in (graph.get("nodes", {}) as Dictionary).values():
 		if not (node is Dictionary):
@@ -1564,6 +1745,18 @@ static func graph_needs_newer_build(graph: Dictionary, library: Array) -> bool:
 			continue
 		var definition: Dictionary = MiniGameLibrary.find(library, str(data.get("game", "")))
 		if str(definition.get("kind", "")) in MiniGameLibrary.NEWER_KINDS:
+			return true
+	return false
+
+
+# Whether a mini-game node in the graph plays a game of one of `kinds`.
+static func graph_places_a_game_of(graph: Dictionary, library: Array, kinds: Array) -> bool:
+	for node: Variant in (graph.get("nodes", {}) as Dictionary).values():
+		if not (node is Dictionary) or str((node as Dictionary).get("type", "")) != "minigame":
+			continue
+		var data: Dictionary = (node as Dictionary).get("data", {})
+		var definition: Dictionary = MiniGameLibrary.find(library, str(data.get("game", "")))
+		if str(definition.get("kind", "")) in kinds:
 			return true
 	return false
 
@@ -1604,7 +1797,7 @@ static func new_journey_id() -> String:
 #
 # `min_version` raises the floor above the standing one for a journey whose CONTENT needs a newer app —
 # today that means keeping video an older decoder can't play. Blank means "nothing special", which is
-# the normal case and the only thing renditions ever pass.
+# the normal case.
 static func stamp_journey_identity(
 	meta: Dictionary, existing_id: String = "", min_version: String = ""
 ) -> void:
@@ -2132,13 +2325,18 @@ static func _focus_from(
 
 
 static func coerce_journey_setting(src: Dictionary) -> Dictionary:
-	return {
+	var out: Dictionary = {
 		"Id": str(src.get("id", "")),
 		"Name": str(src.get("name", "")),
 		"Backgrounds": coerce_backgrounds(src.get("backgrounds", [])),
 		"Bgm": str(src.get("bgm", "")),
 		"BgmVolume": float(src.get("bgm_volume", DEFAULT_BGM_VOLUME)),
 	}
+	# The place's own look. Only written once one is chosen, so a place without one saves exactly as before.
+	var look: Dictionary = JourneyStyle.look_only(src.get("style", {}))
+	if not look.is_empty():
+		out["Style"] = look
+	return out
 
 
 static func coerce_journey_settings(list: Array) -> Array:
@@ -2159,6 +2357,8 @@ static func parse_journey_setting(raw: Dictionary) -> Dictionary:
 		"backgrounds": parse_backgrounds(raw.get("Backgrounds", [])),
 		"bgm": str(raw.get("Bgm", "")),
 		"bgm_volume": float(raw.get("BgmVolume", DEFAULT_BGM_VOLUME)),
+		# {} = the journey's style. A look only: a place carries no typeface, picture or sounds of its own.
+		"style": JourneyStyle.look_only(raw.get("Style", {})),
 	}
 
 
@@ -2520,12 +2720,11 @@ static func setting_reference_count(nodes: Dictionary, setting_id: String) -> in
 	return total
 
 
-# How many storyboard lines put `character_id` on stage — the cast's counterpart of
-# setting_reference_count, read by the same three places for the same reason.
-static func character_reference_count(nodes: Dictionary, character_id: String) -> int:
-	if character_id == "":
-		return 0
-	var total: int = 0
+# setting_reference_count for every setting at once: {setting_id: count}, in one walk of the graph. The
+# journey panel badges each settings row with its uses, and a walk per row was a walk per setting.
+# Counts exactly what setting_reference_count counts; a blank id is never a key.
+static func setting_reference_counts(nodes: Dictionary) -> Dictionary:
+	var counts: Dictionary = {}
 	for id: Variant in nodes:
 		var node: Variant = nodes[id]
 		if not (node is Dictionary):
@@ -2533,17 +2732,21 @@ static func character_reference_count(nodes: Dictionary, character_id: String) -
 		var data: Variant = (node as Dictionary).get("data", {})
 		if not (data is Dictionary):
 			continue
+		_tally(counts, str((data as Dictionary).get("setting", "")))
 		for line: Variant in (data as Dictionary).get("lines", []):
-			if not (line is Dictionary):
-				continue
-			for e: Variant in (line as Dictionary).get("stage", []):
-				if e is Dictionary and str((e as Dictionary).get("character", "")) == character_id:
-					total += 1
-	return total
+			if line is Dictionary:
+				_tally(counts, str((line as Dictionary).get("setting", "")))
+	return counts
 
 
-# `base` followed by every entry of `extra` whose id it doesn't already have — the additive rule a
-# rendition's settings and cast compose by (first id wins, so the base's entry is never shadowed).
+# One more use of `name` in a {name: count} tally; a blank name is no name and is not counted.
+static func _tally(counts: Dictionary, name: String) -> void:
+	if name != "":
+		counts[name] = int(counts.get(name, 0)) + 1
+
+
+# `base` followed by every entry of `extra` whose id it doesn't already have (first id wins, so the
+# base's entry is never shadowed).
 # Returns a fresh list; neither input is touched. Entries without an id are appended as-is.
 static func merge_by_id(base: Array, extra: Array, key: String = "id") -> Array:
 	var out: Array = base.duplicate()
@@ -2559,20 +2762,6 @@ static func merge_by_id(base: Array, extra: Array, key: String = "id") -> Array:
 			continue
 		if id != "":
 			seen[id] = true
-		out.append(e)
-	return out
-
-
-# `list` without the entries whose id is in `ids`. `key` is "id" for the runtime shape and "Id" for
-# the on-disk one, so a journey.json block can be trimmed without a parse/coerce round trip.
-static func without_ids(list: Array, ids: Array, key: String = "id") -> Array:
-	var drop: Dictionary = {}
-	for i: Variant in ids:
-		drop[str(i)] = true
-	var out: Array = []
-	for e: Variant in list:
-		if e is Dictionary and drop.has(str((e as Dictionary).get(key, ""))):
-			continue
 		out.append(e)
 	return out
 
@@ -2725,7 +2914,7 @@ static func parse_flag_defs(raw: Array) -> Array:
 		var def: Dictionary = parse_flag_def(r)
 		var name: String = str(def["name"])
 		if name == "" or seen.has(name):
-			continue  # first wins, the rule a rendition's additive merge follows
+			continue  # first wins, the rule merge_by_id follows
 		seen[name] = true
 		out.append(def)
 	return out
@@ -2788,6 +2977,33 @@ static func flag_names_in_graph(graph: Dictionary) -> Array:
 	var out: Array = names.keys()
 	out.sort()
 	return out
+
+
+# How many places in the graph name each flag: {flag: count}, over the same places flag_names_in_graph
+# reads. A set or clear list counts once however often it repeats a name (it is cleaned first), as do a
+# round's boss outcomes; each loop condition and each choice's requirement counts on its own. The
+# journey panel's FLAGS rows read their "used N×" from this — one walk for every row.
+static func flag_use_counts(graph: Dictionary) -> Dictionary:
+	var counts: Dictionary = {}
+	for nid: Variant in graph.get("nodes", {}):
+		var node: Dictionary = (graph["nodes"] as Dictionary)[nid]
+		var data: Dictionary = node.get("data", {})
+		for key: String in ["set_flags", "clear_flags"]:
+			for f: Variant in clean_flag_list(data.get(key, [])):
+				_tally(counts, str(f))
+		for f: String in boss_outcome_flags(data):
+			_tally(counts, f)
+		for c: Variant in data.get("loop_conditions", []):
+			if c is Dictionary:
+				_tally(counts, str((c as Dictionary).get("flag", "")))
+		for e: Variant in node.get("out", []):
+			if not (e is Dictionary):
+				continue
+			for key2: String in ["set_flags", "clear_flags"]:
+				for f: Variant in clean_flag_list((e as Dictionary).get(key2, [])):
+					_tally(counts, str(f))
+			_tally(counts, str((e as Dictionary).get("required_flag", "")))
+	return counts
 
 
 # ── ± STATE overlay ──────────────────────────────────────────────────────────
@@ -3158,6 +3374,26 @@ static func items_given_by_node(node: Dictionary, item_ids: Array) -> Array:
 	return out
 
 
+# The name its author gave a node, or "" when they gave none (graph_node_label then calls it "(unnamed)", as it
+# calls every other unnamed node of its type). A loop marker has none.
+static func graph_node_own_name(
+	nodes: Dictionary, node_id: String, minigames: Array = []
+) -> String:
+	if not nodes.has(node_id):
+		return ""
+	var node: Dictionary = nodes[node_id]
+	var data: Dictionary = node.get("data", {})
+	match str(node.get("type", "")):
+		"round", "storyboard", "checkpoint":
+			return str(data.get("name", "")).strip_edges()
+		"shop", "fork":
+			return str(data.get("title", "")).strip_edges()
+		"minigame":
+			var game: Dictionary = MiniGameLibrary.find(minigames, str(data.get("game", "")))
+			return str(game.get("name", "")).strip_edges()
+	return ""
+
+
 # What the builder's panels call a node, such as in a fork choice's LEADS TO. Always something an author can read:
 # never the node's id. A Loop Start has no name of its own, so it's named for where it loops to.
 static func graph_node_label(nodes: Dictionary, node_id: String, minigames: Array = []) -> String:
@@ -3299,7 +3535,7 @@ static func parse_counter_defs(raw: Array) -> Array:
 		var def: Dictionary = parse_counter_def(r)
 		var name: String = str(def["name"])
 		# Two entries for one name would make "the ammo ceiling" ambiguous and leave the reader to pick.
-		# The first wins, which is also the rule a rendition's additive merge follows.
+		# The first wins, which is also the rule merge_by_id follows.
 		if name == "" or seen.has(name):
 			continue
 		seen[name] = true
@@ -3463,6 +3699,30 @@ static func counter_uses_in_graph(graph: Dictionary) -> Dictionary:
 			if not (uses[name] as Array).has(str(nid)):
 				(uses[name] as Array).append(str(nid))
 	return uses
+
+
+# How many places in the graph write or read each counter: {counter: count}. Unlike counter_uses_in_graph
+# (which nodes), this counts every place — a node's changes, its gate, each loop condition, and each
+# choice's changes and gate — so a node that both sets and checks a counter counts twice. The journey
+# panel's COUNTERS rows read their "used N×" from this, in one walk for every row.
+static func counter_use_counts(graph: Dictionary) -> Dictionary:
+	var counts: Dictionary = {}
+	for nid: Variant in graph.get("nodes", {}):
+		var node: Dictionary = (graph["nodes"] as Dictionary)[nid]
+		var data: Dictionary = node.get("data", {})
+		for name: Variant in clean_counter_deltas(data.get("set_counters", {})):
+			_tally(counts, str(name))
+		_tally(counts, str(data.get("cond_counter", "")))
+		for c: Variant in data.get("loop_conditions", []):
+			if c is Dictionary:
+				_tally(counts, str((c as Dictionary).get("counter", "")))
+		for e: Variant in node.get("out", []):
+			if not (e is Dictionary):
+				continue
+			for name2: Variant in clean_counter_deltas((e as Dictionary).get("set_counters", {})):
+				_tally(counts, str(name2))
+			_tally(counts, str((e as Dictionary).get("cond_counter", "")))
+	return counts
 
 
 # The declared counter an undeclared `name` was most likely meant to be — the same name in other
@@ -4674,10 +4934,23 @@ static func segments_identity(segments: Array) -> String:
 	return "edl:" + ",".join(parts)
 
 
+# read_funscript_stats memo: path -> {mtime, stats}. The builder's live badges ask for the same scripts
+# on every canvas layout, and each ask used to open and JSON-parse the whole file. Keyed on the file's
+# modified time, so a script edited or replaced on disk is read again. Bounded only so a session that
+# scans a very large library cannot grow it forever — past the cap it simply starts over.
+static var _funscript_stats_memo: Dictionary = {}
+const FUNSCRIPT_STATS_MEMO_MAX: int = 4096
+
+
 static func read_funscript_stats(path: String) -> Dictionary:
 	var result: Dictionary = {"count": 0, "length_ms": 0}
 	if path == "" or not FileAccess.file_exists(path):
 		return result
+	var mtime: int = FileAccess.get_modified_time(path)
+	var memo: Variant = _funscript_stats_memo.get(path)
+	if memo != null and int((memo as Dictionary)["mtime"]) == mtime:
+		# A copy, so a caller that edits its result cannot change what the next caller is told.
+		return ((memo as Dictionary)["stats"] as Dictionary).duplicate()
 	var f: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return result
@@ -4688,6 +4961,9 @@ static func read_funscript_stats(path: String) -> Dictionary:
 		if not actions.is_empty():
 			result["length_ms"] = int(actions[-1].get("at", 0))
 	f.close()
+	if _funscript_stats_memo.size() >= FUNSCRIPT_STATS_MEMO_MAX:
+		_funscript_stats_memo.clear()
+	_funscript_stats_memo[path] = {"mtime": mtime, "stats": result.duplicate()}
 	return result
 
 

@@ -60,6 +60,8 @@ const RESULT_FONT_SIZE: int = 64
 const RESULT_HOLD_SECS: float = 0.8
 const RESULT_DETAIL_HOLD_SECS: float = 2.2
 const RESULT_DETAIL_OFFSET: float = 70.0
+const RESULT_EDGE_SIZE: int = 10  # the dark outline that keeps the result readable over a bright video
+const RESULT_DETAIL_EDGE_SIZE: int = 6
 const RESULT_FADE_SECS: float = 0.35
 
 # The end of an event that guarded an attack: DODGED sweeps a streak across the screen and bursts; HIT reddens
@@ -88,6 +90,11 @@ var dim: float = 0.0:
 		dim = value
 		queue_redraw()
 
+# The game's style: set by GameLoop before setup(). A Quick-Time Event has no panel, so only its bursts and its
+# sounds follow it. Until set, the app's own.
+var style: JourneyStyle = JourneyStyle.app_style()
+# The words its creator changed (MiniGameWords): set by GameLoop before setup().
+var words: Dictionary = {}
 var _game: QuickTimeEventGame
 var _holds_round: bool = false
 var _game_over_sent: bool = false
@@ -107,6 +114,10 @@ var _sparks: Array[Dictionary] = []  # {at, velocity, life} for the sparks a mas
 
 
 # Over the playing video. `start_ms` is where this game starts on it.
+func _exit_tree() -> void:
+	UISound.use_the_apps_own_game_sounds()
+
+
 func setup(game: QuickTimeEventGame, knobs: Dictionary, start_ms: int) -> void:
 	_start_ms = start_ms
 	_last_position_ms = start_ms
@@ -122,6 +133,7 @@ func setup_held(game: QuickTimeEventGame, knobs: Dictionary) -> void:
 
 func _apply(game: QuickTimeEventGame, knobs: Dictionary) -> void:
 	_game = game
+	UISound.use_game_sound_set(style.sounds)
 	_ring_colour = Color.html(str(knobs["ring_color"]))
 	_target_colour = Color.html(str(knobs["target_color"]))
 	_size_scale = int(knobs["size_pct"]) / 100.0
@@ -248,6 +260,9 @@ func show_result(text: String, colour: Color, detail: String = "") -> Label:
 	_clock_ms = float(_game.prompts[-1]["close_ms"]) + 1.0
 	queue_redraw()
 	var label: Label = _callout(text, colour, RESULT_FONT_SIZE, size / 2.0)
+	if style == null or style.is_apps_own:
+		label.add_theme_font_override("font", UITheme.heading_font())
+	_give_dark_edge(label, RESULT_EDGE_SIZE)
 	var leave: Tween = create_tween()
 	leave.tween_interval(RESULT_HOLD_SECS if detail == "" else RESULT_DETAIL_HOLD_SECS)
 	leave.tween_property(label, "modulate:a", 0.0, RESULT_FADE_SECS)
@@ -259,6 +274,7 @@ func show_result(text: String, colour: Color, detail: String = "") -> Label:
 			size / 2.0 + Vector2(0.0, RESULT_DETAIL_OFFSET)
 		)
 		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_give_dark_edge(words, RESULT_DETAIL_EDGE_SIZE)
 		leave.parallel().tween_property(words, "modulate:a", 0.0, RESULT_FADE_SECS)
 	leave.parallel().tween_property(self, "dim", 0.0, RESULT_FADE_SECS)
 	leave.tween_callback(released.emit)
@@ -270,13 +286,15 @@ func show_result(text: String, colour: Color, detail: String = "") -> Label:
 # burst; HIT stamps down with red edges and a shake. Sounds only while the round is held, as ever.
 func show_dodge_result(dodged: bool, detail: String = "") -> void:
 	var label: Label = show_result(
-		"DODGED" if dodged else "HIT", UITheme.AMBER if dodged else UITheme.DANGER, detail
+		_word("dodged") if dodged else _word("hit"),
+		UITheme.AMBER if dodged else UITheme.DANGER,
+		detail
 	)
 	_stamp(label)
 	if dodged:
 		_sweep = 0.0
 		create_tween().tween_property(self, "_sweep", 1.0, SWEEP_SECS).set_trans(Tween.TRANS_CUBIC)
-		MiniGameFx.burst(self, size / 2.0, 1.0)
+		MiniGameFx.burst(self, size / 2.0, 1.0, style)
 		if _holds_round:
 			UISound.win_sting(DODGED_STING_PITCH, true)
 		return
@@ -286,6 +304,12 @@ func show_dodge_result(dodged: bool, detail: String = "") -> void:
 		shake.tween_property(self, "_shake_x", offset, SHAKE_STEP_SECS)
 	if _holds_round:
 		UISound.bust_sting()
+
+
+# A round's video can be any brightness, so the words that end an event carry their own dark outline.
+func _give_dark_edge(label: Label, edge_size: int) -> void:
+	label.add_theme_color_override("font_outline_color", UITheme.BG)
+	label.add_theme_constant_override("outline_size", edge_size)
 
 
 # The word lands from large and tilted, like a stamp.
@@ -327,22 +351,29 @@ func _announce_decided_prompts() -> void:
 
 # Words as well as colour say how a prompt went, so it reads in every colour mode. Sounds only play while the round
 # is held: over a playing round, the video's own sound is what the player should be hearing.
+# One of this game's words: the creator's if they changed it, otherwise the app's own (MiniGameWords).
+func _word(key: String) -> String:
+	return MiniGameWords.pick(words, QuickTimeEventGame.KIND, key)
+
+
 func _announce(index: int, accuracy: float, at: Vector2) -> void:
 	if accuracy <= 0.0:
 		if _holds_round:
 			UISound.dial_wrong()
-		_float_callout("MISS", UITheme.DANGER, at)
+		_float_callout(_word("miss"), UITheme.DANGER, at)
 		return
 	if _holds_round:
 		UISound.banked()
 	# A filled mash has its own moment: the biggest burst, and no words over it.
 	if str(_game.prompts[index]["kind"]) == QuickTimeEventGame.PROMPT_MASH:
-		MiniGameFx.burst(self, at, 1.0)
+		MiniGameFx.burst(self, at, 1.0, style)
 		return
-	MiniGameFx.burst(self, at, accuracy)
+	MiniGameFx.burst(self, at, accuracy, style)
 	var perfect: bool = accuracy >= QuickTimeEventGame.PERFECT_ACCURACY
 	_float_callout(
-		"PERFECT" if perfect else "GOOD", UITheme.AMBER if perfect else UITheme.WHITE_SOFT, at
+		_word("perfect") if perfect else _word("good"),
+		UITheme.AMBER if perfect else UITheme.WHITE_SOFT,
+		at
 	)
 
 

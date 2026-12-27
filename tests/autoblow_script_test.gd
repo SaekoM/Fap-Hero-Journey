@@ -60,6 +60,25 @@ func test_each_device_answers_on_its_own_path() -> void:
 	assert_str(AutoblowScript.api_prefix("vacupump")).is_empty()  # not driven yet
 
 
+# /connected answers {"connected": true, "cluster": "eu-central-1.autoblowapi.com", "deviceType": "vacuglide"}: the
+# cluster is already the whole host.
+func test_cluster_discovery_accepts_a_full_hostname_or_region() -> void:
+	var host: String = "eu-central-1.autoblowapi.com"
+	assert_str(AutoblowScript.cluster_host(host)).is_equal(host)
+	assert_str(AutoblowScript.cluster_host("eu-central-1")).is_equal(host)
+	assert_str(AutoblowScript.cluster_host("  EU-Central-1.autoblowapi.com ")).is_equal(host)
+	assert_str(AutoblowScript.cluster_host("")).is_empty()
+	assert_str(AutoblowScript.cluster_host(host + ".example.org")).is_empty()
+	assert_str(AutoblowScript.cluster_host("example.org/eu-central-1")).is_empty()
+
+
+func test_the_cluster_is_used_as_the_whole_host() -> void:
+	assert_str(AutoblowScript.cluster_base_url("eu-central-1.autoblowapi.com")).is_equal(
+		"https://eu-central-1.autoblowapi.com"
+	)
+	assert_str(AutoblowScript.cluster_base_url("")).is_empty()
+
+
 func test_the_autoblow_is_its_own_stroke_backend() -> void:
 	assert_str(DeviceRouting.stroke_backend(DeviceRouting.AUTOBLOW_TARGET)).is_equal(
 		DeviceRouting.AUTOBLOW_TARGET
@@ -113,9 +132,37 @@ func test_a_header_is_found_whatever_its_case() -> void:
 # ── Switched off in release builds ───────────────────────────────────────────
 
 
-func test_it_is_offered_in_the_editor_or_by_the_experimental_setting() -> void:
-	var expected: bool = (
-		OS.has_feature("editor")
-		or bool(ProjectSettings.get_setting(AutoblowService.EXPERIMENTAL_SETTING, false))
+func test_it_is_offered_in_every_build() -> void:
+	assert_bool(AutoblowService.available()).is_true()
+
+
+# A device with only a speed follows how far a game's stroke travels: Safe-Cracker deepens its stroke as the
+# player nears the number, and such a device must speed up with it.
+func test_a_deeper_stroke_is_a_faster_speed() -> void:
+	var cold: int = AutoblowScript.stroke_speed(650, 15)
+	var warm: int = AutoblowScript.stroke_speed(650, 60)
+	var hot: int = AutoblowScript.stroke_speed(650, 100)
+	assert_int(warm).is_greater(cold)
+	assert_int(hot).is_greater(warm)
+	assert_int(hot).is_equal(AutoblowScript.filler_speed(650))
+	assert_int(cold).is_greater_equal(AutoblowScript.SLOWEST_SPEED)
+
+
+func test_a_stroke_that_goes_nowhere_is_stopped() -> void:
+	assert_int(AutoblowScript.stroke_speed(650, 0)).is_equal(0)
+	assert_int(AutoblowScript.stroke_speed(60000, 0)).is_equal(0)
+
+
+func test_a_rhythm_is_a_jump_in_speed_on_each_note() -> void:
+	var pulses: Array = AutoblowScript.note_pulses([1000, 1300, 2300], 90)
+	assert_array(pulses[0]).is_equal([0, AutoblowScript.NOTE_IDLE_SPEED])
+	# The first note, aimed early by the time a command takes, held for half the short wait before the next.
+	assert_array(pulses[1]).is_equal([910, AutoblowScript.NOTE_BEAT_SPEED])
+	assert_array(pulses[2]).is_equal([1060, AutoblowScript.NOTE_IDLE_SPEED])
+	assert_array(pulses[3]).is_equal([1210, AutoblowScript.NOTE_BEAT_SPEED])
+	assert_array(pulses[4]).is_equal(
+		[1210 + AutoblowScript.NOTE_BEAT_MS, AutoblowScript.NOTE_IDLE_SPEED]
 	)
-	assert_bool(AutoblowService.available()).is_equal(expected)
+	# After the last note it stops.
+	assert_array(pulses[6]).is_equal([2210 + AutoblowScript.NOTE_BEAT_MS, 0])
+	assert_array(AutoblowScript.note_pulses([], 90)).is_empty()

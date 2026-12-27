@@ -18,7 +18,7 @@ A Godot 4.6 application for creating and playing structured, interactive fap-her
 - **Coin economy** — rounds award coins; shops let you spend them on inventory items
 - **Inventory panel** — slide-in view of active effects with live countdown timers
 - **Save & Resume** — one save slot per journey; created at author-marked Checkpoint rounds or by buying "The Safe Word" item. Single-use (consumed on resume) and reset when the journey is re-saved or completed
-- **Device status banner** — surfaces connection problems mid-game (Intiface disconnected, no device, selected device unavailable with fallback, serial port closed)
+- **Device status banner** — names the device that dropped mid-game and what to check (the device itself, Intiface, or your network), for every kind of device; a vibrator or other extra that drops gets a notice and rejoins by itself
 
 ### Device Support
 - **Buttplug / Intiface Central** — linear (stroker) and vibrator devices; auto-connect option

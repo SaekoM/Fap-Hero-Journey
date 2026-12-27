@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9. Custom Items and Override Items · Fap Hero Journey</title>
+<meta name="description" content="Goal: create three items that belong to your journey: a themed power-up, a keycard that opens a door, and an override that takes over the device with your own stroke pattern.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Custom Items and Override Items</b></span><a class="chip" href="../../guides/reference/items.html">Look it up: Items reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li class="now"><a href="#" aria-current="page"><span class="n">9</span>Custom Items and Override Items</a><ul><li><a href="#where-items-live">Where items live</a></li><li><a href="#1-a-modifier-liquid-courage">1. A modifier: &quot;Liquid Courage&quot;</a></li><li><a href="#2-a-key-wardens-keycard">2. A key: &quot;Warden&#x27;s Keycard&quot;</a></li><li><a href="#3-an-override-the-wardens-grip">3. An override: &quot;The Warden&#x27;s Grip&quot;</a></li><li><a href="#stock-them">Stock them</a></li><li><a href="#things-to-know">Things to know</a></li></ul></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>9. Custom Items and Override Items</h1><p><b>Goal:</b> create three items that belong to your journey: a themed <b>power-up</b>, a <b>keycard</b> that opens a door, and an <b>override</b> that takes over the device with your own stroke pattern.</p>
+<p><b>Starting from:</b> <a href="../../guides/authoring/08-boss-rounds.html">chapter 8</a>.</p>
+<p>Custom items work everywhere built-in items do: shops, rewards, fork gates and loop exits. They're listed in every item picker with <b>(custom)</b> after their name.</p>
+<hr>
+<h2 id="where-items-live">Where items live<a class="anchor" href="#where-items-live" aria-label="Link to this section">#</a></h2>
+<p>Deselect everything → <b>// JOURNEY INFO //</b> → <b>LIBRARY</b> → <b>CUSTOM ITEMS</b> → <b>⚙ MANAGE ITEMS</b>. A list opens; <b>＋ ADD ITEM</b> creates one and opens its editor.</p>
+<p>Every item has:</p>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>NAME</b> / <b>DESCRIPTION</b></td><td>What the player sees in shops and the inventory.</td></tr><tr><td><b>TYPE</b></td><td><b>Modifier (effect bundle)</b> · <b>Key (fork gate)</b> · <b>Override (funscript takeover)</b></td></tr><tr><td><b>PRICE (♦)</b></td><td>Its shop price. Shops' <b>PRICE MULTIPLIER</b> still applies.</td></tr><tr><td><b>ITEM IMAGE (OPTIONAL)</b></td><td>Shown on its shop card and in the inventory.</td></tr></tbody></table></div>
+<figure><a href="../../assets/shots/authoring-09-custom-and-override-items__the-custom-items-list-with-three-items.jpg"><img src="../../assets/shots/authoring-09-custom-and-override-items__the-custom-items-list-with-three-items.jpg" alt="The CUSTOM ITEMS list with three items" loading="lazy"></a><figcaption>The CUSTOM ITEMS list with three items</figcaption></figure>
+<figure><a href="../../assets/shots/authoring-09-custom-and-override-items__the-item-editor-for-a-modifier.jpg"><img src="../../assets/shots/authoring-09-custom-and-override-items__the-item-editor-for-a-modifier.jpg" alt="The item editor for a modifier" loading="lazy"></a><figcaption>The item editor for a modifier</figcaption></figure>
+<hr>
+<h2 id="1-a-modifier-liquid-courage">1. A modifier: "Liquid Courage"<a class="anchor" href="#1-a-modifier-liquid-courage" aria-label="Link to this section">#</a></h2>
+<p>A <b>modifier</b> applies a <b>bundle of effects</b> for a set time when it's used.</p>
+<ol><li><b>＋ ADD ITEM</b> → <b>TYPE: Modifier (effect bundle)</b>.</li><li><b>NAME:</b> <i>Liquid Courage</i>, <b>PRICE:</b> 45, <b>DURATION (SECONDS):</b> 30.</li><li>Add effects. Each group in the add menu covers a different area:</li></ol>
+<div class="table"><table><thead><tr><th>Group</th><th>Effects</th></tr></thead><tbody><tr><td><b>Stroke</b></td><td>scale (longer or shorter), clamp (a band of the range), reverse, block (the device ignores the script)</td></tr><tr><td><b>Score &amp; coins</b></td><td>score multiplier, flat score, coin jackpot, coin penalty, toll, interest</td></tr><tr><td><b>The run</b></td><td><b>set a flag</b>, <b>change a counter</b>, hide the HUD</td></tr><tr><td><b>Multi-axis</b></td><td>axis scale / clamp / reverse / block, pose, vortex</td></tr><tr><td><b>Visual / Audio</b></td><td>any sensory effect</td></tr></tbody></table></div>
+<p>For Liquid Courage, add <b>score multiplier ×2</b> and <b>counter <code>grit</code> +1</b>.</p>
+<blockquote><p><b>Items can change the story.</b> An item that sets a flag or changes a counter can open gates later on: <i>"use the Map → ⚑ found_shortcut"</i>. The Audit counts these, but warns (INFO) that the player might never use the item. ± STATE shows them as 🎒 chips where the item is handed out.</p></blockquote>
+<blockquote><p><b>Multi-axis effects</b> go to devices that have those axes. Everyone else gets the stroke version.</p></blockquote>
+<hr>
+<h2 id="2-a-key-wardens-keycard">2. A key: "Warden's Keycard"<a class="anchor" href="#2-a-key-wardens-keycard" aria-label="Link to this section">#</a></h2>
+<p>A <b>key</b> does nothing when used. It exists to be <b>checked</b>.</p>
+<ol><li><b>＋ ADD ITEM</b> → <b>TYPE: Key (fork gate)</b>, <b>NAME:</b> <i>Warden's Keycard</i>.</li><li>Hand it out: give it as the <b>ITEM REWARD</b> of a storyboard that only winners reach (behind a <code>beat_warden</code> gate), or put it in a shop.</li><li>Check it somewhere:<ul><li>a <b>Sacrifice</b> fork: <b>REQUIRED ITEM (CONSUMED)</b>. The key opens the door and is used up.</li><li>a <b>Conditional</b> fork, <b>CONDITION → Item Owned</b>: <b>REQUIRED ITEM</b>. The player must hold the key, but keeps it.</li><li>a Loop End rule: <b>Has item</b>.</li></ul></li></ol>
+<blockquote><p>Want the player to lose it later? Use <b>REMOVES ITEMS</b> on a node or fork choice (<i>"the guard confiscates your keycard"</i>).</p></blockquote>
+<hr>
+<h2 id="3-an-override-the-wardens-grip">3. An override: "The Warden's Grip"<a class="anchor" href="#3-an-override-the-wardens-grip" aria-label="Link to this section">#</a></h2>
+<p>An <b>override</b> makes the device <b>play your own funscript instead of the round's</b> for a while. The video keeps playing, and when the override ends the device picks the round back up in sync with the video. It's one of the most fun items to give players, and it's exactly how boss <b>attacks</b> work.</p>
+<ol><li><b>＋ ADD ITEM</b> → <b>TYPE: Override (funscript takeover)</b>.</li><li><b>NAME:</b> <i>The Warden's Grip</i>, <b>PRICE:</b> 60.</li><li><b>MAIN FUNSCRIPT</b>: drop a <code>.funscript</code>. Any axis and vibration files next to it (<code>.L1</code>, <code>.R1</code>, <code>.vib1</code> …) are added automatically.</li><li><b>TRIM</b>: drag the handles (or type the seconds) to use only part of the script. A preview shows the stroke curve.</li><li><b>Ignore active effects / curses (play raw)</b>: on by default, so the override plays exactly as scripted. Turn it off if you want curses (shrink, clamp…) to affect it as well.</li><li><b>EFFECTS (OPTIONAL — APPLIED WHILE IT PLAYS)</b>: for example, blur the screen while it runs.</li><li><b>▶ TEST ON DEVICE</b>: feel it before you ship it.</li></ol>
+<figure><a href="../../assets/shots/authoring-09-custom-and-override-items__the-override-editor-with-a-trimmed-curve.jpg"><img src="../../assets/shots/authoring-09-custom-and-override-items__the-override-editor-with-a-trimmed-curve.jpg" alt="The override editor with a trimmed curve" loading="lazy"></a><figcaption>The override editor with a trimmed curve</figcaption></figure>
+<p><b>How overrides behave in play</b></p>
+<ul><li><b>Used up after one use.</b> Each copy is used once.</li><li>Using another override <b>replaces</b> the one that's running.</li><li>If the round ends during an override, the override <b>stops</b>.</li><li>Score counts normally during an override.</li><li>Any axes the override doesn't script <b>ease back to centre</b> while it runs.</li><li>During a boss attack, override items are refused (<i>"✕ The boss has the device. Wait for the attack to finish."</i>), and the item isn't spent.</li></ul>
+<blockquote><p><b>Built-in overrides</b> (Full Throttle, Corkscrew, Cowgirl …) are ready to stock in shops if you don't want to script your own.</p></blockquote>
+<hr>
+<h2 id="stock-them">Stock them<a class="anchor" href="#stock-them" aria-label="Link to this section">#</a></h2>
+<p>Put <b>Liquid Courage</b> and <b>The Warden's Grip</b> in your shop (<b>GUARANTEED IN LINEUP</b>, <a href="../../guides/authoring/04-coins-shops-items.html">chapter 4</a>). Hand the <b>Keycard</b> out on the victory path, then gate a bonus ending on it.</p>
+<h2 id="things-to-know">Things to know<a class="anchor" href="#things-to-know" aria-label="Link to this section">#</a></h2>
+<ul><li>Custom items live <b>in the journey</b>, and their files travel with it when you export.</li><li>Test item-gated paths with <b>▸ TEST FROM HERE → SEED ITEMS</b>.</li></ul>
+<p>➡ <a href="../../guides/authoring/10-settings-music-and-journey-options.html">10. Settings and journey music</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/08-boss-rounds.html"><small>← Previous</small>8. Boss Rounds</a><a class="next" href="../../guides/authoring/10-settings-music-and-journey-options.html"><small>Next →</small>10. Settings, Music and Journey-Wide Options</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

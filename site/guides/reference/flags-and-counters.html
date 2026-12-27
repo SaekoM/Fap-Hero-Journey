@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flags &amp; Counters · Fap Hero Journey</title>
+<meta name="description" content="The journey&#x27;s memory. A flag ⚑ is yes or no; a counter 🔢 is a whole number. Both last for the whole run, travel in saves, and can carry into a sequel. Tutorial: Learning Track 6.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Reference › <b>Flags &amp; Counters</b></span><a class="chip" href="../../guides/authoring/06-flags-and-counters.html">Learn it: chapter 6 →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Reference</button>
+  <aside id="tracknav"><h2>REFERENCE</h2><ol><li><a href="../../guides/reference/builder-tour.html">Builder Screen Tour &amp; Shortcuts</a></li><li><a href="../../guides/reference/journey-settings.html">Journey Settings</a></li><li><a href="../../guides/reference/node-round.html">Round Node</a></li><li><a href="../../guides/reference/node-storyboard.html">Storyboard Node</a></li><li><a href="../../guides/reference/node-fork.html">Fork Node</a></li><li><a href="../../guides/reference/node-shop.html">Shop Node</a></li><li><a href="../../guides/reference/node-checkpoint.html">Checkpoint Node</a></li><li><a href="../../guides/reference/node-loop.html">Loop Start / Loop End</a></li><li><a href="../../guides/reference/preview-and-cut.html">Preview &amp; Cut</a></li><li><a href="../../guides/reference/boss-encounter.html">Boss Fight</a></li><li class="now"><a href="#" aria-current="page">Flags &amp; Counters</a><ul><li><a href="#declaring-journey-info">Declaring (JOURNEY INFO)</a></li><li><a href="#changing-them">Changing them</a></li><li><a href="#checking-them">Checking them</a></li><li><a href="#tools">Tools</a></li><li><a href="#sequels">Sequels</a></li><li><a href="#naming-tips">Naming tips</a></li></ul></li><li><a href="../../guides/reference/effect-catalog.html">The Effect Catalog</a></li><li><a href="../../guides/reference/items.html">Items</a></li><li><a href="../../guides/reference/minigames.html">Mini-Games</a></li><li><a href="../../guides/reference/media-and-transcoding.html">Media &amp; Transcoding</a></li><li><a href="../../guides/reference/troubleshooting.html">Troubleshooting</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li></ul></aside>
+  <main><article><h1>Flags &amp; Counters</h1><p>The journey's memory. A <b>flag</b> ⚑ is yes or no; a <b>counter</b> 🔢 is a whole number. Both last for the whole run, travel in saves, and can carry into a sequel. Tutorial: <a href="../../guides/authoring/06-flags-and-counters.html">Learning Track 6</a>.</p>
+<hr>
+<h2 id="declaring-journey-info">Declaring (JOURNEY INFO)<a class="anchor" href="#declaring-journey-info" aria-label="Link to this section">#</a></h2>
+<p>Declaring is optional, but recommended. Declared names appear in every picker, so they can't be mistyped.</p>
+<h3 id="flags---add-flag">FLAGS → ＋ ADD FLAG<a class="anchor" href="#flags---add-flag" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td>Name</td><td>Exact and case-sensitive, e.g. <code>found_key</code>.</td></tr><tr><td><b>LABEL (OPTIONAL)</b></td><td>A readable name shown in the pickers.</td></tr><tr><td><b>NOTE (OPTIONAL)</b></td><td>For you only.</td></tr></tbody></table></div>
+<p>Each row shows how often the flag is <b>used</b>, or <i>unused</i>.</p>
+<h3 id="counters---add-counter">COUNTERS → ＋ ADD COUNTER<a class="anchor" href="#counters---add-counter" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td>Name</td><td>Must match what <b>SETS COUNTERS</b> writes, exactly.</td></tr><tr><td><b>LABEL (OPTIONAL)</b></td><td>What the player sees. Blank shows the name.</td></tr><tr><td><b>LIMITS</b></td><td><b>FLOOR</b> / <b>CEILING</b>, or a preset: <b>PERCENT</b> (0–100), <b>RESOURCE</b> (≥ 0, no ceiling), <b>FREE</b> (no limits). The counter can never leave this range, however it's changed.</td></tr><tr><td><b>STARTS AT</b></td><td>Its value at the start of every run.</td></tr><tr><td><b>Show this counter to the player</b></td><td>A pop-up in the corner when it changes, and a line in the inventory.</td></tr><tr><td><b>NOTE (OPTIONAL)</b></td><td>For you only.</td></tr></tbody></table></div>
+<p><b>Undeclared names still work.</b> A flag is simply set or not. An undeclared counter <b>starts at 0, has no limits, and is hidden</b>. The find button lists any undeclared names the journey uses.</p>
+<hr>
+<h2 id="changing-them">Changing them<a class="anchor" href="#changing-them" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Where</th><th>Field</th><th>When it applies</th></tr></thead><tbody><tr><td>Round / storyboard / shop</td><td><b>SETS FLAGS</b></td><td>on <b>arrival</b></td></tr><tr><td>Round / storyboard / shop</td><td><b>SETS COUNTERS</b></td><td>when the node is <b>finished</b> (round played to the end; scene or shop closed)</td></tr><tr><td>Fork choice</td><td><b>SETS FLAGS / SETS COUNTERS</b></td><td>the moment the choice is <b>taken</b></td></tr><tr><td>Boss fight</td><td><b>IF THE PLAYER WINS / IF THE BOSS WINS</b> flag</td><td>when the fight ends that way</td></tr><tr><td>Custom item</td><td><b>Set flag / Change counter</b> effect</td><td>when the player <b>uses</b> the item</td></tr><tr><td>Mini-game tier or rung</td><td><b>SETS FLAGS / SETS COUNTERS</b> in its <b>REWARDS</b></td><td>when the player <b>keeps</b> that result (a Quick-Time Event: when it's over)</td></tr><tr><td>Mini-game retry</td><td><b>EACH RETRY COSTS</b></td><td>when the player <b>retries</b></td></tr></tbody></table></div>
+<ul><li><b>SETS FLAGS</b> can also <b>clear</b> (⚐) a flag.</li><li><b>SETS COUNTERS</b> takes <code>+</code> or <code>−</code> amounts, kept within the counter's limits.</li><li>A <b>skipped</b> round (warmup skip, Bail Out) doesn't apply its counters. A <b>replayed</b> boss pass doesn't either.</li></ul>
+<h2 id="checking-them">Checking them<a class="anchor" href="#checking-them" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Where</th><th>How</th></tr></thead><tbody><tr><td><b>Conditional fork</b></td><td><b>CONDITION → Flag Set</b> (per-choice <b>REQUIRED FLAG</b>), or <b>Counter Value</b> (per-choice <b>ACTIVATES AT ≥</b>, optionally on its own <b>COUNTER</b>)</td></tr><tr><td><b>Loop End</b></td><td><b>Flag is set</b> · <b>Counter ≥ value</b> (reaches ≥ / drops to ≤)</td></tr></tbody></table></div>
+<p>A requirement on a fork's <b>DEFAULT CHOICE</b> is ignored. That choice is always available.</p>
+<hr>
+<h2 id="tools">Tools<a class="anchor" href="#tools" aria-label="Link to this section">#</a></h2>
+<ul><li><b>± STATE</b> (top bar) puts chips on the map: changes (<b>+2 grit</b>, <b>⚑ set</b>, <b>⚐ cleared</b>, <b>🎒 item → effect</b>) and checks (<b>🔒</b> on fork choices, <b>⟲</b> on loop exits). Pick one name to fade out everything else and list every place it's used.</li><li><b>⚖ AUDIT</b> reports gates nothing can open, names set but never checked, undeclared or mismatched names, and counters pinned at their limits (<a href="../../guides/authoring/11-polish-and-balance.html">Learning Track 11</a>).</li><li><b>⚖ ON ARRIVAL</b> shows each counter's average when the player reaches a node.</li><li><b>▸ TEST FROM HERE → SEED FLAGS / SEED COUNTERS</b> start a test run with values already set. Seeded counters are set to the value you give, still within their limits.</li></ul>
+<h2 id="sequels">Sequels<a class="anchor" href="#sequels" aria-label="Link to this section">#</a></h2>
+<p>A sequel receives the flags and counters the player finished the earlier journey with, for each one it declares under the same name. See <a href="../../guides/authoring/12-sharing-your-journey.html#sequels-a-journey-that-continues-another">Sharing</a>, <i>Sequels</i>.</p>
+<h2 id="naming-tips">Naming tips<a class="anchor" href="#naming-tips" aria-label="Link to this section">#</a></h2>
+<ul><li>Use <code>snake_case</code> verbs and states: <code>spared_guard</code>, <code>has_map</code>, <code>beat_warden</code>.</li><li>For counters, use a noun: <code>grit</code>, <code>ammo</code>, <code>arousal</code>.</li><li>Never reuse a name for two meanings. Renaming later means changing every place it's used.</li></ul></article></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

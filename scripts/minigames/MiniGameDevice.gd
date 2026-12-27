@@ -9,6 +9,11 @@ const NOT_RUNNING: int = -1
 # A stream of axis positions is sent no faster than this, each move a little longer so the device keeps gliding.
 const AXIS_STREAM_INTERVAL_MS: int = 33
 const AXIS_STREAM_MOVE_MS: int = 50
+# A resting device is a stroke with no length, so it stays ready for taps. Its half cycle only says how seldom the
+# device is told again to stay where it is.
+const REST_HALF_CYCLE_MS: int = 60000
+# The stroke a game is given back after standing still when its last one was a walk, which has no one pace.
+const CARRY_ON_HALF_CYCLE_MS: int = 900
 
 var _lo: int = NOT_RUNNING
 var _hi: int = NOT_RUNNING
@@ -19,6 +24,8 @@ var _unsent_axis_positions: Dictionary = {}
 var _followed_axis_positions: Dictionary = {}
 # Counts every new request, so an ending queued behind a movement (play_axis_moves_then) knows if it's still wanted.
 var _requests: int = 0
+# The game is standing still (Options or a dropped device has the screen), and its stroke was stopped for it.
+var _standing_still: bool = false
 
 
 func is_running() -> bool:
@@ -36,6 +43,42 @@ func hold(lo: int, hi: int, half_cycle_ms: int) -> void:
 		DeviceFiller.set_params(lo, hi, half_cycle_ms)
 	else:
 		DeviceFiller.start(lo, hi, half_cycle_ms)
+
+
+# Tells a device that takes whole scripts (a WiFi Handy) what the stroke will do from now on, where the game knows:
+# `strokes` are [half_cycle_ms, lasts_ms] in order, and after the last of them the stroke is still. Told ahead, it
+# needs no telling at each change, so nothing trails. Until the next stroke_ahead, or the stroke ends, hold and
+# rest reach only the other devices, so the game still calls them at each change as it always has.
+func stroke_ahead(strokes: Array) -> void:
+	_requests += 1
+	DeviceFiller.stroke_ahead(strokes)
+
+
+# Running but still, at the bottom of the stroke: where notes are played from (play_notes, stroke_once).
+func rest() -> void:
+	hold(0, 0, REST_HALF_CYCLE_MS)
+
+
+# Moves the resting stroke to `position`, 0-100, over `duration_ms`. Serial and Buttplug strokers only: a WiFi Handy
+# can't answer a single move in time.
+func move_stroke(position: int, duration_ms: int) -> void:
+	if is_running():
+		DeviceFiller.move_stroke(position, duration_ms)
+
+
+# One stroke from rest, begun now: up to `height` over `rise_ms`, then down to the bottom over `fall_ms`. Serial and
+# Buttplug strokers only, as move_stroke.
+func stroke_once(height: int, rise_ms: int, fall_ms: int) -> void:
+	if is_running():
+		DeviceFiller.stroke_once(height, rise_ms, fall_ms)
+
+
+# A rhythm of notes: the stroke reaches the bottom at each of `times_ms` from now, and its top halfway through the
+# wait before each. Known ahead, so a WiFi Handy gets it too, as one script.
+func play_notes(times_ms: Array) -> void:
+	if is_running():
+		_requests += 1
+		DeviceFiller.play_notes(times_ms)
 
 
 # Small strokes walking up and down the range, slowing from `fastest_ms` to `slowest_ms` over `secs`, then
@@ -76,6 +119,24 @@ func follow_axes(positions: Dictionary) -> void:
 		var last_positions: Dictionary = _unsent_axis_positions
 		_unsent_axis_positions = {}
 		move_axes(last_positions, AXIS_STREAM_MOVE_MS)
+
+
+# Secondary axes that go with the stroke from now until the device is stopped or eased out. `path` gives their
+# positions at each of MiniGameAxes.STROKE_PLACES, as MiniGameAxes.stroke_scoop does. Asked for once, as the
+# stroke starts.
+func follow_stroke(path: Dictionary) -> void:
+	if not is_running():
+		return
+	var device_axes: Array = SettingsService.get_device_axes()
+	var usable_path: Dictionary = {}
+	for place: String in MiniGameAxes.STROKE_PLACES:
+		usable_path[place] = only_axes_in(path[place], device_axes)
+	DeviceFiller.follow_stroke(usable_path)
+
+
+# Leaves those axes where they are, so a one-off movement can use them.
+func stop_following_stroke() -> void:
+	DeviceFiller.stop_following_stroke()
 
 
 # A one-off movement, then `ending` (ease_out or stop) once it has played, unless something else has been asked of
@@ -127,7 +188,30 @@ func ease_out() -> void:
 
 
 # An abrupt ending.
+# The game stands still, so the device does: the stroke stops, and is remembered for carry_on.
+func stand_still() -> void:
+	if not is_running() or _standing_still:
+		return
+	_requests += 1
+	_standing_still = true
+	DeviceFiller.stop()
+
+
+# The game carries on, and its stroke with it, as it was when it stopped.
+func carry_on() -> void:
+	if not _standing_still:
+		return
+	_requests += 1
+	_standing_still = false
+	if is_running():
+		var half_cycle_ms: int = (
+			CARRY_ON_HALF_CYCLE_MS if _half_cycle_ms == NOT_RUNNING else _half_cycle_ms
+		)
+		DeviceFiller.start(_lo, _hi, half_cycle_ms)
+
+
 func stop() -> void:
+	_standing_still = false
 	_requests += 1
 	if is_running():
 		_forget()

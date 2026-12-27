@@ -3,9 +3,8 @@ extends Node
 # ---------------------------------------------------------------------------
 # AutoblowService  (autoload)
 #
-# Autoblow Ultra and Vacuglide over Autoblow's cloud API (developers.autoblow.com, HTTP API v1). EXPERIMENTAL and
-# untested on a real device: only switched on in the editor or with the EXPERIMENTAL_SETTING project setting (see
-# available()), so release builds don't show it until it's been tried on hardware. See AUTOBLOW_DESIGN.md.
+# Autoblow Ultra and Vacuglide over Autoblow's cloud API (developers.autoblow.com, HTTP API v1). Tried on both
+# devices (2026-12), and offered in every build since. See AUTOBLOW_DESIGN.md.
 #
 # How it plays a round: the whole script (with stroke effects and the player's stroke range baked in) is uploaded
 # once, then started at the video's position. Pause stops it, resume and seek start it again at the video's
@@ -18,10 +17,14 @@ extends Node
 # ---------------------------------------------------------------------------
 
 signal connection_changed(connected: bool)
+## The device was asked to start or to stop a script, and did or did not answer. FHJ sends it nothing while
+## a round plays, so these moments (a round's start, a pause, a resume) are the only ones at which a drop
+## can be seen (DEVICE_REMEDIATION_DESIGN.md 2.2).
+signal answered(ok: bool)
 
-const EXPERIMENTAL_SETTING: String = "fhj/experimental/autoblow"
 const DISCOVERY_HOST: String = "https://latency.autoblowapi.com"
-const CLUSTER_HOST: String = "https://%s.autoblowapi.com"
+
+const LATENCY_PROBE_PATH: String = "/state"
 const REQUEST_TIMEOUT_S: float = 10.0
 const UPLOAD_TIMEOUT_S: float = 60.0  # the API asks for at least 60 s on uploads
 const RESYNC_AFTER_MS: int = 600000  # re-check the device (and its latency) after 10 minutes
@@ -29,10 +32,18 @@ const LATENCY_SAMPLES: int = 3
 const RANGE_REUPLOAD_DELAY_S: float = 1.0  # a range drag settles before the script is re-sent
 const TEST_SECONDS: float = 1.5
 const TEST_HALF_STROKE_MS: int = 350
+# While a round's script plays the app sends the device nothing, so a device that is switched off would go
+# unnoticed until the round ends. Its cluster is asked this often for the device's state, which only the device
+# itself can answer: an answer takes a fifth of a second, and a device that is off never gives one. (Autoblow's
+# own "connected" went on saying yes for half a minute after a power-off: owner's Vacuglide, 2026-12-10.)
+const WATCH_EVERY_S: float = 3.0
+const WATCH_TIMEOUT_S: float = 3.0
+# One unanswered question may be the network: it is asked again at once, and that many in a row is the device.
+const WATCH_MISSES_ALLOWED: int = 1
 
 var _connected: bool = false
 var _device_type: String = ""
-var _cluster: String = ""
+var _cluster_host: String = ""  # as /connected names it, e.g. "eu-central-1.autoblowapi.com"
 var _one_way_ms: int = 0  # half the fastest round trip: how far ahead a start is aimed
 var _last_check_ms: int = -100000000
 
@@ -53,14 +64,21 @@ var _saved_hold_pos: int = 50
 var _saved_video_ms_source: Callable = Callable()
 
 var _filler_active: bool = false
+# The live speed (fillers and mini-games): the newest one asked for while another is still on its way, so only
+# the newest is sent next and a slow answer can't put an older speed after a newer one.
+var _live_wanted: Dictionary = {}
+var _live_sending: bool = false
+# Counts every new rhythm or pulse, so one still waiting on its timer knows it has been replaced.
+var _beat_run: int = 0
+# Counts every start of a script, so only the newest start's watch carries on.
+var _watch_run: int = 0
 var _range_reupload_pending: bool = false
 
 
-# Whether this build drives Autoblow devices at all.
+# Whether this build drives Autoblow devices at all. Every build does, now that both devices have been tried;
+# it was the editor only until then.
 func available() -> bool:
-	return (
-		OS.has_feature("editor") or bool(ProjectSettings.get_setting(EXPERIMENTAL_SETTING, false))
-	)
+	return true
 
 
 func has_token() -> bool:
@@ -100,14 +118,24 @@ func connect_and_check() -> bool:
 			_device_type = str(data.get("deviceType", device_type))
 			if AutoblowScript.api_prefix(_device_type) == "":
 				_device_type = device_type  # an unexpected name: trust the path that answered
-			_cluster = str(data.get("cluster", ""))
-			found = _cluster != ""
+			_cluster_host = AutoblowScript.cluster_host(str(data.get("cluster", "")))
+			found = _cluster_host != ""
 			break
 	if found:
-		await _measure_latency()
+		# Discovery only says where the device is. It's connected once that cluster answers for it too.
+		var cluster_answered: bool = await _measure_latency()
+		if not cluster_answered:
+			print("AutoblowService: the device's cluster (%s) didn't answer" % _cluster_host)
+			found = false
+	if found:
 		await apply_delay()
 		_last_check_ms = Time.get_ticks_msec()
-		print("AutoblowService: %s on %s, ~%d ms one way" % [device_name(), _cluster, _one_way_ms])
+		print(
+			(
+				"AutoblowService: %s on %s, ~%d ms one way"
+				% [device_name(), _cluster_host, _one_way_ms]
+			)
+		)
 	_set_connected(found)
 	return found
 
@@ -130,21 +158,23 @@ func _set_connected(ok: bool) -> void:
 
 
 # Half the fastest of a few round trips to the device's cluster. The API has no server clock, so a start is aimed
-# this far ahead of the video to land level with it.
-func _measure_latency() -> void:
+# this far ahead of the video to land level with it. Returns whether the cluster answered at all.
+func _measure_latency() -> bool:
 	var fastest: int = 1 << 30
 	for _i: int in LATENCY_SAMPLES:
 		var sent: int = Time.get_ticks_msec()
-		var res: Dictionary = await _device_get("/connected")
+		var res: Dictionary = await _device_get(LATENCY_PROBE_PATH)
 		if res.get("ok", false):
 			fastest = mini(fastest, Time.get_ticks_msec() - sent)
-	_one_way_ms = fastest / 2 if fastest < (1 << 30) else 0
+	var answered: bool = fastest < (1 << 30)
+	_one_way_ms = fastest / 2 if answered else 0
+	return answered
 
 
 # Sends the player's Autoblow delay as the device's own sync offset. The setting's positive means "fire later"; the
 # API's positive means the device runs AHEAD, hence the sign flip. The device keeps it until it restarts.
 func apply_delay() -> void:
-	if _cluster == "":
+	if _cluster_host == "":
 		return
 	await _device_put(
 		"/sync-script/offset", {"offsetTimeMs": -SettingsService.get_autoblow_delay_ms()}
@@ -223,13 +253,59 @@ func _start_at(video_ms: int) -> bool:
 		"/sync-script/start", {"startTimeMs": maxi(0, video_ms + _one_way_ms)}
 	)
 	_playing = res.get("ok", false)
+	if _playing:
+		_watch_while_playing()
+	else:
+		_set_connected(false)  # so the next round asks where it is, and doesn't wait a minute on an upload
+	answered.emit(_playing)
 	return _playing
+
+
+# Whether the device itself answers, within a few seconds: a question that moves nothing.
+func device_answers() -> bool:
+	var res: Dictionary = await _request(
+		_cluster_url(LATENCY_PROBE_PATH),
+		HTTPClient.METHOD_GET,
+		PackedByteArray(),
+		"",
+		WATCH_TIMEOUT_S
+	)
+	return bool(res.get("ok", false))
+
+
+# Asks every few seconds, while the script plays, whether the device still answers, and reports a drop when it
+# has not answered more than once in a row.
+func _watch_while_playing() -> void:
+	_watch_run += 1
+	var run: int = _watch_run
+	var misses: int = 0
+	while true:
+		if misses == 0:
+			await get_tree().create_timer(WATCH_EVERY_S).timeout
+		if run != _watch_run or not _playing:
+			return
+		var it_answered: bool = await device_answers()
+		if run != _watch_run or not _playing:
+			return
+		if it_answered:
+			misses = 0
+			continue
+		misses += 1
+		if misses > WATCH_MISSES_ALLOWED:
+			print("AutoblowService: the device no longer answers")
+			_playing = false
+			_set_connected(false)
+			answered.emit(false)
+			return
 
 
 func pause() -> void:
 	if _playing:
 		_playing = false
-		await _device_put("/sync-script/stop", {})
+		var res: Dictionary = await _device_put("/sync-script/stop", {})
+		if not res.get("ok", false):
+			_set_connected(false)
+		answered.emit(bool(res.get("ok", false)))
 
 
 # Starts the script again at `video_ms` (resume, seek): re-anchors to the video, so no drift carries over.
@@ -324,12 +400,44 @@ func start_filler(bottom: int, top: int, half_cycle_ms: int) -> void:
 	if not _connected or _playing:
 		return
 	_filler_active = true
-	var speed: int = AutoblowScript.filler_speed(half_cycle_ms)
+	_beat_run += 1
+	var travel: int = absi(top - bottom)
+	var span: Vector2i = AutoblowScript.oscillate_span(bottom, top)
 	if _device_type == AutoblowScript.DEVICE_ULTRA:
-		var span: Vector2i = AutoblowScript.oscillate_span(bottom, top)
-		await _device_put("/oscillate", {"speed": speed, "minY": span.x, "maxY": span.y})
+		# The Ultra has a stroke length of its own, so its speed is the rhythm's alone.
+		var rhythm_speed: int = AutoblowScript.filler_speed(half_cycle_ms) if travel > 0 else 0
+		_set_live_speed(rhythm_speed, span.x, span.y)
 	else:
-		await _device_put("/target-speed", {"targetSpeed": speed})
+		_set_live_speed(AutoblowScript.stroke_speed(half_cycle_ms, travel), span.x, span.y)
+
+
+# A rhythm of notes (Echo), `times_ms` from now: the device idles and jumps in speed on each note.
+func start_filler_notes(times_ms: Array) -> void:
+	if not _connected or _playing:
+		return
+	_filler_active = true
+	_beat_run += 1
+	var run: int = _beat_run
+	var began_ms: int = Time.get_ticks_msec()
+	for pulse: Array in AutoblowScript.note_pulses(times_ms, _one_way_ms):
+		var wait_ms: int = int(pulse[0]) - (Time.get_ticks_msec() - began_ms)
+		if wait_ms > 0:
+			await get_tree().create_timer(wait_ms / 1000.0).timeout
+		if run != _beat_run or not _filler_active:
+			return
+		_set_live_speed(int(pulse[1]))
+
+
+# One beat, now (the player's own tap in Echo): up to the beat speed for `lasts_ms`, then still.
+func beat_once(lasts_ms: int) -> void:
+	if not _connected or _playing or not _filler_active:
+		return
+	_beat_run += 1
+	var run: int = _beat_run
+	_set_live_speed(AutoblowScript.NOTE_BEAT_SPEED)
+	await get_tree().create_timer(maxi(lasts_ms, AutoblowScript.NOTE_BEAT_MS) / 1000.0).timeout
+	if run == _beat_run and _filler_active:
+		_set_live_speed(0)
 
 
 # Walking strokes have no rhythm of their own on these devices: they run at the walk's middle speed.
@@ -341,14 +449,46 @@ func stop_filler() -> void:
 	if not _filler_active:
 		return
 	_filler_active = false
-	await _stop_live_speed()
+	_beat_run += 1
+	_set_live_speed(0)
 
 
-func _stop_live_speed() -> void:
+# Sets the device's own speed, 0 to stop. `low` and `high` are the Ultra's stroke; the Vacuglide has none. One
+# command travels at a time, and of those asked for meanwhile only the newest follows.
+func _set_live_speed(speed: int, low: int = 0, high: int = 100) -> void:
+	_live_wanted = {"speed": speed, "low": low, "high": high}
+	if _live_sending:
+		return
+	_live_sending = true
+	while not _live_wanted.is_empty():
+		var live: Dictionary = _live_wanted
+		_live_wanted = {}
+		var res: Dictionary = {}
+		if int(live["speed"]) <= 0:
+			res = await _stop_live_speed()
+		elif _device_type == AutoblowScript.DEVICE_ULTRA:
+			res = await _device_put(
+				"/oscillate", {"speed": live["speed"], "minY": live["low"], "maxY": live["high"]}
+			)
+		else:
+			res = await _device_put("/target-speed", {"targetSpeed": live["speed"]})
+		# Between rounds this stroke is all the device is sent: an answer is how it is known to be working
+		# (a journey may open on a storyboard or a game, long before a round), and no answer is how a drop
+		# there is seen.
+		if res.get("ok", false):
+			answered.emit(true)
+		else:
+			_live_wanted = {}
+			_filler_active = false
+			_set_connected(false)
+			answered.emit(false)
+	_live_sending = false
+
+
+func _stop_live_speed() -> Dictionary:
 	if _device_type == AutoblowScript.DEVICE_ULTRA:
-		await _device_put("/oscillate/stop", {})
-	else:
-		await _device_put("/target-speed/stop", {})
+		return await _device_put("/oscillate/stop", {})
+	return await _device_put("/target-speed/stop", {})
 
 
 # A short burst so the player can feel the connection is live. Skipped while a round plays.
@@ -371,7 +511,11 @@ func test_stroke() -> bool:
 
 
 func _cluster_url(path: String) -> String:
-	return (CLUSTER_HOST % _cluster) + AutoblowScript.api_prefix(_device_type) + path
+	return (
+		AutoblowScript.cluster_base_url(_cluster_host)
+		+ AutoblowScript.api_prefix(_device_type)
+		+ path
+	)
 
 
 func _device_get(path: String) -> Dictionary:
@@ -453,7 +597,14 @@ func _log(
 	var remaining: String = AutoblowScript.header_value(headers, "x-ratelimit-remaining")
 	print(
 		(
-			"AutoblowService: %s %s -> %d in %d ms%s"
-			% [verb, path, status, elapsed_ms, (", %s left" % remaining) if remaining != "" else ""]
+			"AutoblowService %s: %s %s -> %d in %d ms%s"
+			% [
+				Time.get_time_string_from_system(),
+				verb,
+				path,
+				status,
+				elapsed_ms,
+				(", %s left" % remaining) if remaining != "" else "",
+			]
 		)
 	)

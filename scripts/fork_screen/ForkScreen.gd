@@ -3,6 +3,9 @@ extends Control
 
 signal path_chosen(index: int)
 signal map_requested  # player tapped the in-fork "◇ MAP" button (GameLoop owns the map)
+# ROLL FOR ME, or the auto-advance timer running out, on a Random fork the player picks at. GameLoop owns the
+# weighted draw and answers with reveal().
+signal roll_requested
 
 @onready var _backdrop: ColorRect = $Backdrop
 @onready var _center_box: VBoxContainer = $CenterBox
@@ -18,6 +21,8 @@ const LIST_WIDTH: float = 460.0
 const LIST_ROW_HEIGHT: float = 76.0
 const LIST_THUMB_SIZE: Vector2 = Vector2(96.0, 60.0)
 const DIMMED: Color = Color(1, 1, 1, 0.35)
+# Where a card keeps the panel that draws its frame.
+const CARD_FRAME_META: StringName = &"frame"
 # The reveal's roll takes at most this many steps, whatever the number of choices, so a long list doesn't spin for long.
 const REVEAL_MOST_STEPS: int = 24
 
@@ -29,6 +34,8 @@ var _paths: Array = []  # the fork's path data dicts
 var _list_rows: Array[Button] = []
 var _list_scroll: ScrollContainer = null
 var _selected: int = -1
+# The card the player is on (under the pointer, or holding the keyboard's focus): -1 for none.
+var _marked_card: int = -1
 # The frame _selected last changed on. A click focuses its row and presses it on the same frame, so a press on that
 # frame only selects; a press on an already-selected row (a second click, or Enter on a row reached with the arrows)
 # chooses it.
@@ -37,6 +44,15 @@ var _resolution: String = "choice"  # how this fork resolves
 var _cond_metric: String = "score"  # conditional metric (score/coins/item)
 var _default_path: int = 0  # conditional fallback path index
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
+# GameLoop sets this on a Random fork the player has been to in enough earlier runs (its author's PLAYER
+# CHOOSES AFTER): the fork waits for a pick as a Player Choice does, and offers ROLL FOR ME beside it.
+var player_may_choose: bool = false
+var _roll_button: Button = null
+var _map_button: Button = null
+# Set by GameLoop before the screen is added: the journey's style as the player sees it (StyleInEffect.in_effect).
+# {} = the app's own, which leaves the fork exactly as it has always been (ForkStyle).
+var journey_style: Dictionary = {}
+var _style: JourneyStyle = null
 var show_round_counts: bool = true  # GameLoop clears this when the journey hides fork "N ROUNDS" tags
 
 var _cond_decider: String = "game"  # conditional: "game" (auto-spin) or "player" (gated pick)
@@ -46,6 +62,10 @@ var _cond_counter: String = ""  # conditional "counter" metric: which named coun
 # arms a visible timer on INTERACTIVE forks (the ones that wait for the player). On expiry it picks
 # the author's timeout path (or the conditional default), else a random affordable path. 0 = off.
 var auto_advance_secs: int = 0
+# Set by GameLoop before setup(): the places of this fork's choices that are ticked ONLY WITH A SEQUEL THAT
+# CONTINUES FROM HERE and that no installed sequel continues from (JourneySequel.choices_missing_their_sequel).
+# Each one is hidden, or shown locked with its author's line; never selectable, so the timer never takes it.
+var choices_missing_their_sequel: Array = []
 var _timeout_path: int = -1  # author's on-timeout path for choice/sacrifice forks; -1 = random
 var _time_left: float = 0.0
 var _timer_active: bool = false
@@ -57,8 +77,11 @@ var _audio: AudioStreamPlayer = null
 
 
 func _ready() -> void:
+	_style = StyleInEffect.for_screen(journey_style)
 	_apply_layout()
 	_apply_base_theme()
+	if ForkStyle.has_a_header_panel(_style):
+		_put_title_on_a_header_panel()
 	_audio = AudioStreamPlayer.new()
 	_audio.bus = "Master"
 	add_child(_audio)
@@ -88,8 +111,11 @@ func setup(fork_data: Dictionary) -> void:
 	if _is_list_layout():
 		_build_list_layout()
 	else:
-		for card: Control in _cards:
-			_cards_row.add_child(card)
+		for i: int in _cards.size():
+			_cards_row.add_child(_cards[i])
+			# A hidden choice's card is made, so every card keeps its choice's place, but never shown.
+			(_cards[i] as Control).visible = not _is_hidden_for_sequel(i)
+		_mark_first_card_that_can_be_chosen()
 
 	# Interactive forks (player choice / sacrifice / conditional-player) let the player consult the
 	# journey map before committing. Auto-resolving forks play a reveal on timers instead, so the
@@ -100,6 +126,8 @@ func setup(fork_data: Dictionary) -> void:
 		_timeout_path = int(fork_data.get("timeout_path", -1))
 		if auto_advance_secs > 0:
 			_start_countdown()
+	if _offers_a_roll():
+		_add_roll_button()
 
 	# Arranged forks put their choices on the picture instead of in cards. LAST, so every path is built
 	# and _is_selectable can answer for each — a choice the player cannot afford is placed and disabled
@@ -135,6 +163,8 @@ func _apply_fork_layout(fork_data: Dictionary, backdrop: JourneyImage) -> void:
 		elements.append({"key": "description", "label": desc, "optional": true, "run": null})
 
 	for i: int in _paths.size():
+		if _is_hidden_for_sequel(i):
+			continue  # its slot stays empty, as a player without the sequel never knows of it
 		var path_data: Dictionary = _paths[i]
 		var name: String = str(path_data.get("name", "")).strip_edges()
 		var index: int = i
@@ -143,6 +173,8 @@ func _apply_fork_layout(fork_data: Dictionary, backdrop: JourneyImage) -> void:
 		var lock_text: String = (
 			"🔒 " + _conditional_req_text(i, path_data) if _cond_locked(i, path_data) else ""
 		)
+		if _is_locked_for_sequel(i):
+			lock_text = "🔒 " + _sequel_locked_line(i)
 		(
 			elements
 			. append(
@@ -157,13 +189,18 @@ func _apply_fork_layout(fork_data: Dictionary, backdrop: JourneyImage) -> void:
 					# otherwise share its final value, sending each door to the last branch.
 					"run":
 					Callable(self, "_on_path_chosen").bind(index) if _is_selectable(i) else null,
-					"tooltip": _conditional_req_text(i, path_data),
+					"tooltip":
+					(
+						_sequel_locked_line(i)
+						if _is_locked_for_sequel(i)
+						else _conditional_req_text(i, path_data)
+					),
 					"locked_text": lock_text,
 				}
 			)
 		)
 
-	if NodeLayout.apply(backdrop, fork_data, elements).is_empty():
+	if NodeLayout.apply(backdrop, fork_data, elements, _arranged_style()).is_empty():
 		return
 	# The cards live in a VBoxContainer rather than a panel, so the shared hide has nothing to find —
 	# the fork hides its own. The map button and countdown are children of this screen, not of the box,
@@ -179,9 +216,13 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card.clip_contents = true
 
+	if ForkStyle.cuts_a_card_to_its_frame(_style):
+		_cut_card_to_the_frame(card)
+
 	# Layer 1 — solid bg (always present; shows through when no image)
 	var bg: ColorRect = ColorRect.new()
-	bg.color = Color(0.055, 0.008, 0.086, 1.0)
+	bg.color = ForkStyle.card_ground(_style)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fill(bg)
 	card.add_child(bg)
 
@@ -190,6 +231,7 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 	var image_path: String = path_data.get("image_path", "")
 	if image_path != "":
 		var img_ctl: JourneyImage = JourneyImage.new()
+		img_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_fill(img_ctl)
 		card.add_child(img_ctl)
 		var fit: int = JourneyImage.stretch_for_fit(
@@ -199,31 +241,26 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 			img_ctl.queue_free()  # falls through to the solid bg layer beneath
 
 	# Layer 3 — gradient: transparent at top, dark at bottom (always, for readability)
-	var grad: Gradient = Gradient.new()
-	grad.set_color(0, Color(0.0, 0.0, 0.0, 0.0))
-	grad.set_color(1, Color(0.0, 0.0, 0.0, 0.90))
 	var grad_tex: GradientTexture2D = GradientTexture2D.new()
-	grad_tex.gradient = grad
+	grad_tex.gradient = ForkStyle.card_fade(_style)
 	grad_tex.fill_from = Vector2(0.0, 0.0)
 	grad_tex.fill_to = Vector2(0.0, 1.0)
 	var grad_rect: TextureRect = TextureRect.new()
 	grad_rect.texture = grad_tex
 	grad_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	grad_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fill(grad_rect)
 	card.add_child(grad_rect)
 
 	# Layer 4 — border (transparent fill, just the outline on top of everything)
 	var border: Panel = Panel.new()
-	var border_style: StyleBoxFlat = StyleBoxFlat.new()
-	border_style.bg_color = Color(0, 0, 0, 0)
-	border_style.border_color = UITheme.PURPLE_MID
-	border_style.border_width_left = 1
-	border_style.border_width_right = 1
-	border_style.border_width_top = 1
-	border_style.border_width_bottom = 1
-	border.add_theme_stylebox_override("panel", border_style)
+	border.add_theme_stylebox_override("panel", ForkStyle.card_frame_box(_style))
+	if StylePanel.has_drawn_frame(_style.frame):
+		border.draw.connect(func() -> void: StylePanel.draw_frame(border, _style))
+	border.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fill(border)
 	card.add_child(border)
+	card.set_meta(CARD_FRAME_META, border)
 
 	# Layer 5 — content pinned to the bottom
 	var margin: MarginContainer = MarginContainer.new()
@@ -243,16 +280,18 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 	# Spacer pushes all content to the bottom
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(spacer)
 
 	var path_name: String = path_data.get("name", "PATH %d" % (index + 1))
 	var name_lbl: Label = Label.new()
 	name_lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name_lbl.text = path_name.to_upper()
-	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	name_lbl.add_theme_color_override("font_color", _name_colour())
 	name_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(22))
+	_give_heading_font(name_lbl)
 	col.add_child(name_lbl)
 
 	var desc: String = path_data.get("description", "")
@@ -260,24 +299,29 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 		var desc_lbl: Label = Label.new()
 		desc_lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		desc_lbl.text = desc
-		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+		desc_lbl.add_theme_color_override("font_color", _quiet_colour())
 		desc_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(13))
+		StyleFiles.give_story_font(desc_lbl, _style)
 		col.add_child(desc_lbl)
 
 	# round_count = rounds distinct to this branch, up to the fork's convergence (GameState.CurrentFork fills
 	# it). Fall back to a legacy "rounds" array if ever present. The author can hide the tag per journey.
+	var rounds_tag: PanelContainer = null
 	if show_round_counts:
 		var round_count: int = int(
 			path_data.get("round_count", (path_data.get("rounds", []) as Array).size())
 		)
 		var rounds_lbl: Label = Label.new()
 		rounds_lbl.text = "%d ROUND%s" % [round_count, "S" if round_count != 1 else ""]
-		rounds_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		rounds_lbl.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
+		rounds_lbl.add_theme_color_override("font_color", _tag_colour())
 		rounds_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(13))
-		col.add_child(rounds_lbl)
+		rounds_tag = PanelContainer.new()
+		rounds_tag.add_theme_stylebox_override("panel", ForkStyle.tag_box(_style))
+		rounds_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		rounds_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rounds_tag.add_child(rounds_lbl)
 
 	# Conditional: show each path's requirement so an auto-pick reads as earned,
 	# not random.
@@ -286,10 +330,10 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 		if req_text != "":
 			var req_lbl: Label = Label.new()
 			req_lbl.text = req_text
-			req_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			req_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			req_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			req_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
-			req_lbl.add_theme_color_override("font_color", UITheme.CYAN)
+			req_lbl.add_theme_color_override("font_color", _requirement_colour())
 			col.add_child(req_lbl)
 
 	# Sacrifice: show the path's cost and gate it by affordability.
@@ -298,20 +342,33 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 	var sac_affordable: bool = (_resolution != "sacrifice") or _can_afford(sac_cost, sac_req)
 	if _resolution == "sacrifice":
 		var cost_lbl: Label = Label.new()
-		cost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		cost_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
 		if sac_cost <= 0 and sac_req == "":
 			cost_lbl.text = "FREE"
-			cost_lbl.add_theme_color_override("font_color", UITheme.SUCCESS)
+			cost_lbl.add_theme_color_override("font_color", _meaning_colour(UITheme.SUCCESS))
 		else:
 			cost_lbl.text = _cost_text(sac_cost, sac_req) + ("" if sac_affordable else "  ✕")
 			cost_lbl.add_theme_color_override(
-				"font_color", UITheme.COIN if sac_affordable else UITheme.ERROR_SOFT
+				"font_color",
+				_meaning_colour(UITheme.COIN if sac_affordable else UITheme.ERROR_SOFT)
 			)
 		col.add_child(cost_lbl)
 
+	# A choice for players with the sequel, shown locked to one without it: the author's line, under a padlock.
+	var sequel_locked: bool = _is_locked_for_sequel(index)
+	if sequel_locked:
+		var line_lbl: Label = Label.new()
+		line_lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		line_lbl.text = "🔒 " + _sequel_locked_line(index)
+		line_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		line_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
+		line_lbl.add_theme_color_override("font_color", _requirement_colour())
+		col.add_child(line_lbl)
+
 	var btn: Button = Button.new()
-	var cond_locked: bool = _cond_locked(index, path_data)
+	var cond_locked: bool = _cond_locked(index, path_data) or sequel_locked
 	if _resolution == "sacrifice" and not sac_affordable:
 		btn.text = "✕ CAN'T AFFORD"
 		btn.disabled = true
@@ -320,19 +377,76 @@ func _make_card(index: int, path_data: Dictionary) -> Control:
 		btn.disabled = true
 	else:
 		btn.text = "> CHOOSE"
-	_style_button(btn, UITheme.PURPLE_BRIGHT)
+	ForkStyle.style_choose_button(btn, _style)
 	btn.pressed.connect(_on_path_chosen.bind(index))
-	col.add_child(btn)
+	btn.focus_entered.connect(_mark_card.bind(index))
 	_choose_buttons.append(btn)
 
+	# The last line of a card: its round count on the left, CHOOSE on the right.
+	var last_line: HBoxContainer = HBoxContainer.new()
+	last_line.add_theme_constant_override("separation", 12)
+	if rounds_tag != null:
+		last_line.add_child(rounds_tag)
+	var room: Control = Control.new()
+	room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	last_line.add_child(room)
+	last_line.add_child(btn)
+	col.add_child(last_line)
+
+	# The whole card takes the choice, not only its button.
+	card.mouse_entered.connect(_mark_card.bind(index))
+	if not btn.disabled:
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		card.gui_input.connect(_on_card_input.bind(index))
+
 	return card
+
+
+# A click anywhere on a card chooses its path.
+func _on_card_input(event: InputEvent, index: int) -> void:
+	var click: InputEventMouseButton = event as InputEventMouseButton
+	if click == null or not click.pressed or click.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if index < _choose_buttons.size() and not (_choose_buttons[index] as Button).disabled:
+		_on_path_chosen(index)
+
+
+# Marks the card the player is on, and unmarks the one they were on: its frame and its CHOOSE button say so
+# (ForkStyle), so which card a click or Enter takes is told by shape and not by colour alone.
+func _mark_card(index: int) -> void:
+	if index == _marked_card or _resolved:
+		return
+	_show_card_marked(index)
+
+
+# Shows card `index` as the one the player is on, and no card at all for -1.
+func _show_card_marked(index: int) -> void:
+	_marked_card = index
+	for j: int in _cards.size():
+		var card: Control = _cards[j]
+		var frame: Panel = card.get_meta(CARD_FRAME_META, null)
+		if frame != null:
+			frame.add_theme_stylebox_override("panel", ForkStyle.card_frame_box(_style, j == index))
+		ForkStyle.style_choose_button(_choose_buttons[j], _style, j == index)
+
+
+# A fork opens with its first open choice marked, so there is always one solid button to find.
+func _mark_first_card_that_can_be_chosen() -> void:
+	if _is_auto_resolved():
+		return
+	for j: int in _choose_buttons.size():
+		var button: Button = _choose_buttons[j]
+		if not button.disabled and (_cards[j] as Control).visible:
+			_mark_card(j)
+			return
 
 
 # ── List layout ──────────────────────────────────────────────────────────────
 
 
 func _is_list_layout() -> bool:
-	return _paths.size() > CARD_LAYOUT_MOST
+	return _paths.size() - _hidden_for_sequel_count() > CARD_LAYOUT_MOST
 
 
 # The rows go in a scrolling column on the left; every card goes in the preview on the right, with only the selected
@@ -360,6 +474,7 @@ func _build_list_layout() -> void:
 		var row: Button = _make_list_row(i, _paths[i])
 		_list_rows.append(row)
 		rows.add_child(row)
+		row.visible = not _is_hidden_for_sequel(i)  # kept in its place, never shown
 		var card: Control = _cards[i]
 		card.visible = false
 		preview.add_child(card)
@@ -411,8 +526,9 @@ func _make_list_row(index: int, path_data: Dictionary) -> Button:
 	name_lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name_lbl.text = _path_display_name(index).to_upper()
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	name_lbl.add_theme_color_override("font_color", _name_colour())
 	name_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(17))
+	_give_heading_font(name_lbl)
 	words.add_child(name_lbl)
 	var detail: String = _row_detail_text(index, path_data)
 	if detail != "":
@@ -422,9 +538,10 @@ func _make_list_row(index: int, path_data: Dictionary) -> Button:
 		detail_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var blocked: bool = not _is_auto_resolved() and not _is_selectable(index)
 		detail_lbl.add_theme_color_override(
-			"font_color", UITheme.ERROR_SOFT if blocked else UITheme.PURPLE_BRIGHT
+			"font_color", _meaning_colour(UITheme.ERROR_SOFT) if blocked else _tag_colour()
 		)
 		detail_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(12))
+		StyleFiles.give_story_font(detail_lbl, _style)
 		words.add_child(detail_lbl)
 
 	_let_clicks_through(margin)
@@ -436,27 +553,7 @@ func _make_list_row(index: int, path_data: Dictionary) -> Button:
 # A row reads as selected by a tinted fill and a brighter edge, rather than the solid fill of a pressed button, so its
 # text stays readable.
 func _style_list_row(row: Button) -> void:
-	var idle: StyleBoxFlat = StyleBoxFlat.new()
-	idle.bg_color = Color(UITheme.PURPLE_BRIGHT, 0.08)
-	idle.border_color = Color(UITheme.PURPLE_MID, 0.8)
-	idle.set_border_width_all(1)
-	idle.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	var hover: StyleBoxFlat = idle.duplicate()
-	hover.bg_color = Color(UITheme.PURPLE_BRIGHT, 0.18)
-	var selected: StyleBoxFlat = idle.duplicate()
-	selected.bg_color = Color(UITheme.PURPLE_BRIGHT, 0.3)
-	selected.border_color = UITheme.PURPLE_BRIGHT
-	selected.set_border_width_all(2)
-	var focus: StyleBoxFlat = StyleBoxFlat.new()
-	focus.draw_center = false
-	focus.border_color = UITheme.WHITE_SOFT
-	focus.set_border_width_all(1)
-	focus.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	row.add_theme_stylebox_override("normal", idle)
-	row.add_theme_stylebox_override("hover", hover)
-	row.add_theme_stylebox_override("pressed", selected)
-	row.add_theme_stylebox_override("hover_pressed", selected)
-	row.add_theme_stylebox_override("focus", focus)
+	ForkStyle.style_list_row(row, _style)
 
 
 # The row's line under the name: its round count, then what it costs or needs, as its card shows them.
@@ -476,6 +573,8 @@ func _row_detail_text(index: int, path_data: Dictionary) -> String:
 		var requirement: String = _conditional_req_text(index, path_data)
 		if requirement != "":
 			parts.append(("🔒 " if _cond_locked(index, path_data) else "") + requirement)
+	if _is_locked_for_sequel(index):
+		parts.append("🔒 " + _sequel_locked_line(index))
 	return "   ·   ".join(parts)
 
 
@@ -599,6 +698,9 @@ func _process(delta: float) -> void:
 	_time_left -= delta
 	if _time_left <= 0.0:
 		_timer_active = false
+		if _offers_a_roll():
+			_roll_for_the_player()  # a Random fork left alone rolls, as it did before the player could pick
+			return
 		var idx: int = _resolve_timeout_index()
 		# -1 = nothing selectable (a sacrifice with no affordable path): don't force an invalid spend,
 		# just leave the player where they are.
@@ -610,7 +712,7 @@ func _process(delta: float) -> void:
 
 
 # The path taken when the countdown expires — the pure pick in ForkResolver, fed this fork's live
-# affordability mask (sacrifice paths gate on coins/items; every other path is always selectable).
+# affordability mask (sacrifice paths gate on coins/items, a choice missing its sequel is never selectable).
 func _resolve_timeout_index() -> int:
 	var selectable: Array = []
 	for i in _paths.size():
@@ -619,14 +721,52 @@ func _resolve_timeout_index() -> int:
 
 
 # A path the player can take (and the auto-pick may land on): a sacrifice path must be affordable, a
-# player-decided conditional one unlocked; others are always fair game.
+# player-decided conditional one unlocked, a choice only for players with the sequel offered; others are
+# always fair game.
 func _is_selectable(index: int) -> bool:
 	if index < 0 or index >= _paths.size():
 		return false
+	if _is_missing_its_sequel(index):
+		return false  # hidden or locked: as an unaffordable sacrifice choice, the timer never takes it
 	var p: Dictionary = _paths[index]
 	if _resolution == "sacrifice":
 		return _can_afford(int(p.get("cost", 0)), str(p.get("required_item", "")))
 	return not _cond_locked(index, p)
+
+
+# A choice ticked ONLY WITH A SEQUEL THAT CONTINUES FROM HERE that no installed sequel continues from.
+func _is_missing_its_sequel(index: int) -> bool:
+	return index >= 0 and index < _paths.size() and choices_missing_their_sequel.has(index)
+
+
+# Such a choice the player is not shown at all (the author's default).
+func _is_hidden_for_sequel(index: int) -> bool:
+	return (
+		_is_missing_its_sequel(index)
+		and not JourneySequel.locked_without_sequel(_paths[index] as Dictionary)
+	)
+
+
+# Such a choice shown dimmed and unclickable, with a padlock and its author's line.
+func _is_locked_for_sequel(index: int) -> bool:
+	return (
+		_is_missing_its_sequel(index)
+		and JourneySequel.locked_without_sequel(_paths[index] as Dictionary)
+	)
+
+
+func _hidden_for_sequel_count() -> int:
+	var hidden: int = 0
+	for i: int in _paths.size():
+		if _is_hidden_for_sequel(i):
+			hidden += 1
+	return hidden
+
+
+# What a locked choice says: its author's line, or the default one in the player's language.
+func _sequel_locked_line(index: int) -> String:
+	var line: String = JourneySequel.locked_line(_paths[index] as Dictionary)
+	return line if line != "" else tr(JourneySequel.LOCKED_LINE_DEFAULT)
 
 
 # A choice on a player-decided conditional fork whose requirement isn't met yet.
@@ -671,9 +811,49 @@ func _can_afford(cost: int, required_item: String) -> bool:
 	)
 
 
-# Whether a conditional fork auto-resolves (the game spins) vs. waits for the player to pick.
+# Whether the fork resolves itself (the game spins) or waits for the player to pick.
 func _is_auto_resolved() -> bool:
-	return _resolution == "random" or (_resolution == "conditional" and _cond_decider != "player")
+	if _resolution == "random":
+		return not player_may_choose
+	return _resolution == "conditional" and _cond_decider != "player"
+
+
+# A Random fork the player picks at keeps its roll on offer, for a player who would still rather not choose.
+func _offers_a_roll() -> bool:
+	return _resolution == "random" and player_may_choose
+
+
+func _add_roll_button() -> void:
+	_roll_button = Button.new()
+	_roll_button.text = "ROLL FOR ME"
+	_roll_button.tooltip_text = "Let the game pick a path at random."
+	_roll_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ForkStyle.style_map_button(_roll_button, _style)
+	_roll_button.pressed.connect(_roll_for_the_player)
+	_center_box.add_child(_roll_button)
+
+
+# Hands the pick back to the game. The screen takes no pick from here on; GameLoop answers with reveal().
+func _roll_for_the_player() -> void:
+	if _resolved:
+		return
+	_resolved = true
+	_timer_active = false
+	roll_requested.emit()
+
+
+# A roll is watched, not answered: what the player picks and plans with goes. ROLL FOR ME keeps its room, so
+# the cards do not change size as the roll starts.
+func _clear_the_screen_for_a_roll() -> void:
+	_show_card_marked(-1)
+	for control: Control in [_map_button, _countdown_lbl]:
+		if control != null:
+			control.visible = false
+	if _roll_button != null:
+		_roll_button.disabled = true
+		_roll_button.focus_mode = Control.FOCUS_NONE
+		_roll_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_roll_button.modulate.a = 0.0
 
 
 # Conditional-player gating: a path is unlocked if its metric requirement is met, OR it's the default
@@ -756,6 +936,7 @@ func reveal(index: int, caption: String = "FATE DECIDES…") -> void:
 	for row: Button in _list_rows:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.focus_mode = Control.FOCUS_NONE
+	_clear_the_screen_for_a_roll()
 	_fork_sub.text = tr(caption)
 
 	var n: int = _cards.size()
@@ -850,7 +1031,7 @@ func _add_map_button() -> void:
 	btn.text = "◇ MAP"
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.tooltip_text = "View the journey map (M)"
-	_style_button(btn, UITheme.PURPLE_BRIGHT)
+	ForkStyle.style_map_button(btn, _style)
 	btn.anchor_left = 1.0
 	btn.anchor_right = 1.0
 	btn.offset_left = -132
@@ -859,6 +1040,7 @@ func _add_map_button() -> void:
 	btn.offset_bottom = 50
 	btn.pressed.connect(func() -> void: emit_signal("map_requested"))
 	add_child(btn)
+	_map_button = btn
 
 
 func _apply_layout() -> void:
@@ -895,13 +1077,82 @@ func _apply_base_theme() -> void:
 	_fork_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_fork_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_fork_title.uppercase = true
+	_give_heading_font(_fork_title)
 
-	_fork_sub.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	_fork_sub.add_theme_color_override("font_color", UITheme.TEXT_HINT)
 	_fork_sub.add_theme_font_size_override("font_size", UITheme.story_font_size(15))
+	StyleFiles.give_story_font(_fork_sub, _style)
 	_fork_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_fork_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
-# Thin delegate to UITheme — the canonical styling lives there.
-func _style_button(btn: Button, accent: Color) -> void:
-	UITheme.style_button_subtle(btn, accent, 14, 10, 14)
+# ── The journey's style ──────────────────────────────────────────────────────
+
+
+# The style a fork arranged on its backdrop is drawn in.
+func _arranged_style() -> JourneyStyle:
+	return _style
+
+
+# The title and the line under it, moved onto a panel in the style's frame at the top of the box, so they can be
+# read over any backdrop.
+func _put_title_on_a_header_panel() -> void:
+	var header: PanelContainer = PanelContainer.new()
+	header.custom_minimum_size.x = ForkStyle.HEADER_WIDTH
+	header.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	header.add_theme_stylebox_override("panel", ForkStyle.header_box(_style))
+	if StylePanel.draws_over_its_box(_style):
+		header.draw.connect(func() -> void: StylePanel.draw_over_box(header, _style))
+	var words: VBoxContainer = VBoxContainer.new()
+	words.add_theme_constant_override("separation", 6)
+	header.add_child(words)
+	_center_box.add_child(header)
+	_center_box.move_child(header, 0)
+	for label: Label in [_fork_title, _fork_sub]:
+		_center_box.remove_child(label)
+		words.add_child(label)
+	_fork_title.add_theme_color_override("font_color", ForkStyle.title_colour(_style))
+	StyleFiles.give_heading_font(_fork_title, _style)
+	_fork_sub.add_theme_color_override("font_color", _style.text_dim)
+
+
+# Cuts everything a card holds to the shape of the style's frame, so its picture never shows outside a rounded or
+# cut corner. The card draws that shape, and its children are shown only where it did.
+func _cut_card_to_the_frame(card: Control) -> void:
+	var shape: StyleBoxFlat = ForkStyle.card_mask_box(_style)
+	card.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	card.draw.connect(func() -> void: card.draw_style_box(shape, Rect2(Vector2.ZERO, card.size)))
+
+
+# A choice's name is a heading: the style's typeface where it has one, the app's heading font in its own look.
+func _give_heading_font(label: Label) -> void:
+	if _style.is_apps_own:
+		label.add_theme_font_override("font", UITheme.heading_font())
+		return
+	StyleFiles.give_heading_font(label, _style)
+
+
+# The colours of the words on a card or a row: the style's on its surface. Where the app's own look has a shade
+# of its own for one, it is named here.
+func _name_colour() -> Color:
+	return _style.text
+
+
+func _quiet_colour() -> Color:
+	return _style.quiet_words(UITheme.DARK_TEXT)
+
+
+# The round count, and a row's line of detail.
+func _tag_colour() -> Color:
+	return _style.second_words(UITheme.PURPLE_BRIGHT)
+
+
+# What a conditional path needs.
+func _requirement_colour() -> Color:
+	return _style.accent_words(UITheme.CYAN)
+
+
+# A colour that means something (free, a cost, can't afford): the colour mode's, made readable on the style's
+# surface.
+func _meaning_colour(colour: Color) -> Color:
+	return _style.meaning_words(colour)

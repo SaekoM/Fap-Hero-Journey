@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Items · Fap Hero Journey</title>
+<meta name="description" content="Players get items from shops, from round and storyboard rewards, from mini-game rewards, and from the Gift boon. They use them from the inventory (Tab → CLICK TO ACTIVATE). Every item is used up when ">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Reference › <b>Items</b></span><a class="chip" href="../../guides/authoring/09-custom-and-override-items.html">Learn it: chapter 9 →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Reference</button>
+  <aside id="tracknav"><h2>REFERENCE</h2><ol><li><a href="../../guides/reference/builder-tour.html">Builder Screen Tour &amp; Shortcuts</a></li><li><a href="../../guides/reference/journey-settings.html">Journey Settings</a></li><li><a href="../../guides/reference/node-round.html">Round Node</a></li><li><a href="../../guides/reference/node-storyboard.html">Storyboard Node</a></li><li><a href="../../guides/reference/node-fork.html">Fork Node</a></li><li><a href="../../guides/reference/node-shop.html">Shop Node</a></li><li><a href="../../guides/reference/node-checkpoint.html">Checkpoint Node</a></li><li><a href="../../guides/reference/node-loop.html">Loop Start / Loop End</a></li><li><a href="../../guides/reference/preview-and-cut.html">Preview &amp; Cut</a></li><li><a href="../../guides/reference/boss-encounter.html">Boss Fight</a></li><li><a href="../../guides/reference/flags-and-counters.html">Flags &amp; Counters</a></li><li><a href="../../guides/reference/effect-catalog.html">The Effect Catalog</a></li><li class="now"><a href="#" aria-current="page">Items</a><ul><li><a href="#how-items-enter-and-leave-the-run">How items enter and leave the run</a></li><li><a href="#built-in-items">Built-in items</a></li><li><a href="#custom-items">Custom items</a></li><li><a href="#items-in-boss-rounds">Items in boss rounds</a></li></ul></li><li><a href="../../guides/reference/minigames.html">Mini-Games</a></li><li><a href="../../guides/reference/media-and-transcoding.html">Media &amp; Transcoding</a></li><li><a href="../../guides/reference/troubleshooting.html">Troubleshooting</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li></ul></aside>
+  <main><article><h1>Items</h1><p>Players get items from <b>shops</b>, from <b>round and storyboard rewards</b>, from <b>mini-game rewards</b>, and from the <b>Gift</b> boon. They use them from the inventory (<b>Tab</b> → <i>CLICK TO ACTIVATE</i>). Every item is used up when it's used.</p>
+<h2 id="how-items-enter-and-leave-the-run">How items enter and leave the run<a class="anchor" href="#how-items-enter-and-leave-the-run" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Source</th><th>Where it's set</th></tr></thead><tbody><tr><td>Bought</td><td>A shop's lineup (<a href="../../guides/reference/node-shop.html">Shop</a>)</td></tr><tr><td>Reward</td><td><b>ITEM REWARD</b> on a round (on completion) or storyboard (when it's finished)</td></tr><tr><td>Gift boon</td><td><b>GIFT ITEM</b> on an effect round</td></tr><tr><td>Mini-game</td><td>A tier's or rung's <b>REWARDS → ITEM GIVEN</b>; <b>REMOVES ITEMS</b> there or in <b>EACH RETRY COSTS</b> takes items away</td></tr><tr><td>Taken away</td><td><b>REMOVES ITEMS</b> on any round, storyboard, shop or fork choice</td></tr><tr><td>Spent at a fork</td><td><b>REQUIRED ITEM (CONSUMED)</b> on a Sacrifice choice</td></tr><tr><td>Checked, not spent</td><td><b>REQUIRED ITEM</b> (Conditional fork, <i>Item Owned</i>), the <b>Has item</b> loop rule, and boss rules on <b>Last Item Used</b></td></tr></tbody></table></div>
+<hr>
+<h2 id="built-in-items">Built-in items<a class="anchor" href="#built-in-items" aria-label="Link to this section">#</a></h2>
+<h3 id="modifiers">Modifiers<a class="anchor" href="#modifiers" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Item</th><th>♦</th><th>Effect</th></tr></thead><tbody><tr><td>The Long Game</td><td>30</td><td>Strokes 20% longer</td></tr><tr><td>Shrink Ray</td><td>40</td><td>Strokes 20% shorter</td></tr><tr><td>The Final Inch</td><td>35</td><td>Top 50% of the stroke range only</td></tr><tr><td>Low Tide</td><td>35</td><td>Bottom 50% of the stroke range only</td></tr><tr><td>Pleasure Band Clamp</td><td>35</td><td>Middle 30–70% of the range only</td></tr><tr><td>Mirror</td><td>50</td><td>Up becomes down, for 30 s</td></tr><tr><td>Cock Lock</td><td>60</td><td>The device ignores the script, for 10 s</td></tr><tr><td>Blackout</td><td>20</td><td>Video hidden for 20 s; the device keeps going</td></tr><tr><td>Score Rush</td><td>40</td><td>Double score from every stroke, for 30 s</td></tr><tr><td>Jackpot</td><td>40</td><td>Doubles this round's coin reward</td></tr><tr><td>Wildcard</td><td>20</td><td>Activates a random modifier</td></tr></tbody></table></div>
+<h3 id="utility">Utility<a class="anchor" href="#utility" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Item</th><th>♦</th><th>Effect</th></tr></thead><tbody><tr><td>The Safe Word</td><td>100</td><td>Saves the run at the start of the current round. Single use, used up when resumed.</td></tr><tr><td>Key</td><td>35</td><td>Opens a locked fork path; used up when the path is taken</td></tr><tr><td>Bail Out</td><td>70</td><td>Ends the current round. It counts as played, but pays nothing.</td></tr><tr><td>Cleanse</td><td>30</td><td>Lifts an effect round's effects for free</td></tr></tbody></table></div>
+<h3 id="overrides-device-takeovers">Overrides (device takeovers)<a class="anchor" href="#overrides-device-takeovers" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Item</th><th>♦</th><th>Feel</th></tr></thead><tbody><tr><td>The Undertow</td><td>30</td><td>A shallow, restless pull that never lets up</td></tr><tr><td>Clockwork</td><td>35</td><td>Precise, machine-even strokes</td></tr><tr><td>Smooth Operator</td><td>35</td><td>Effortless, flowing full strokes</td></tr><tr><td>The Sweet Spot</td><td>40</td><td>Works the middle of the range, over and over</td></tr><tr><td>Full Throttle</td><td>45</td><td>Long, steady full strokes at full power</td></tr><tr><td>The Pendulum</td><td>45</td><td>Slow strokes that swing from side to side</td></tr><tr><td>Live Wire</td><td>50</td><td>A full-length buzz, relentless and electric</td></tr><tr><td>Head Rush</td><td>55</td><td>Builds fast and drives to a hard finish</td></tr><tr><td>Cowgirl</td><td>55</td><td>Rocking hips and short, eager strokes</td></tr><tr><td>Grind</td><td>55</td><td>Stays down deep and grinds, hips rolling</td></tr><tr><td>Corkscrew</td><td>60</td><td>Full strokes that wind one way and unwind on the way back</td></tr><tr><td>Figure Eight</td><td>60</td><td>Measured strokes on a looping, figure-eight path</td></tr><tr><td>Riptide</td><td>60</td><td>Fast strokes that drag you one way, then the other</td></tr></tbody></table></div>
+<hr>
+<h2 id="custom-items">Custom items<a class="anchor" href="#custom-items" aria-label="Link to this section">#</a></h2>
+<p><b>JOURNEY INFO → LIBRARY → CUSTOM ITEMS → ⚙ MANAGE ITEMS → ＋ ADD ITEM.</b></p>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>NAME</b></td><td><b>Required.</b></td></tr><tr><td><b>DESCRIPTION</b></td><td>Shown in shops and the inventory.</td></tr><tr><td><b>TYPE</b></td><td><b>Modifier (effect bundle)</b> · <b>Key (fork gate)</b> · <b>Override (funscript takeover)</b></td></tr><tr><td><b>PRICE (♦)</b></td><td>The base shop price.</td></tr><tr><td><b>DURATION (SECONDS)</b></td><td><i>(Modifier)</i> How long its effects last. Default 30.</td></tr><tr><td><b>ITEM IMAGE (OPTIONAL)</b></td><td>Shown on the shop card and in the inventory.</td></tr></tbody></table></div>
+<h3 id="modifier-effects">Modifier effects<a class="anchor" href="#modifier-effects" aria-label="Link to this section">#</a></h3>
+<p>A modifier needs <b>at least one effect</b>, or the save refuses it. You can add the same kind more than once.</p>
+<div class="table"><table><thead><tr><th>Group</th><th>Kinds</th></tr></thead><tbody><tr><td><b>Stroke</b></td><td>Scale (depth ×), Clamp (min/max band), Reverse, Block (the device holds position)</td></tr><tr><td><b>Score &amp; coins</b></td><td>Score Multiplier · Score Add (instant score) · Coin Jackpot (× this round's payout) · Coin Penalty (fraction kept) · Toll (lose coins now) · Interest (gain a % of the balance now)</td></tr><tr><td><b>The run</b></td><td>Set flag · Change counter (±) · Fog (hide HUD for the duration)</td></tr><tr><td><b>Multi-axis</b></td><td>Axes scale · Axes clamp · Axes reverse · Axes stilled · Pose · Vortex. Players without those axes get the stroke version.</td></tr><tr><td><b>Visual / Audio</b></td><td>Any sensory effect from the <a href="../../guides/reference/effect-catalog.html">catalog</a></td></tr></tbody></table></div>
+<p>Coin jackpots and penalties are <b>settled at the end of the round</b>. Toll, Interest and Score Add happen <b>instantly</b>.</p>
+<h3 id="key">Key<a class="anchor" href="#key" aria-label="Link to this section">#</a></h3>
+<p>It has no effect when used. It exists to be <b>checked</b> by forks and loops (see the table at the top).</p>
+<h3 id="override">Override<a class="anchor" href="#override" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>MAIN FUNSCRIPT</b></td><td><b>Required.</b> Axis (<code>.L1</code>, <code>.R1</code> …) and vibration (<code>.vib1</code>, <code>.vib2</code>) files next to it are added automatically.</td></tr><tr><td><b>TRIM (SECONDS — DRAG THE HANDLES OR TYPE)</b></td><td>Use only part of the script.</td></tr><tr><td><b>Ignore active effects / curses (play raw)</b></td><td>On by default. Turn it off to let curses affect the override.</td></tr><tr><td><b>EFFECTS (OPTIONAL — APPLIED WHILE IT PLAYS)</b></td><td>Effects that only last while the override runs.</td></tr><tr><td><b>▶ TEST ON DEVICE</b></td><td>Plays it on your connected device.</td></tr></tbody></table></div>
+<p><b>How an override plays:</b> the video continues, and the device plays the override, then picks the round back up in sync with the video. Using a second override replaces the first. It stops if the round ends, and score counts normally. Axes the override doesn't script ease to centre. <b>During a boss attack</b>, overrides are refused (<i>The boss has the device. Wait for the attack to finish.</i>) and aren't spent.</p>
+<hr>
+<h2 id="items-in-boss-rounds">Items in boss rounds<a class="anchor" href="#items-in-boss-rounds" aria-label="Link to this section">#</a></h2>
+<p>Items are <b>locked</b> in boss rounds unless the boss fight enables <b>PLAYER MAY USE ITEMS</b>.</p></article></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

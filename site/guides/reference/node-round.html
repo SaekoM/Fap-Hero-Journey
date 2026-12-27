@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Round Node · Fap Hero Journey</title>
+<meta name="description" content="A round plays a video with its funscript. It&#x27;s the core of every journey. Add one: right-click the canvas → ＋ ROUND, press Ctrl + 1, or drop videos onto the canvas.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Reference › <b>Round Node</b></span><a class="chip" href="../../guides/authoring/01-your-first-journey.html">Learn it: chapter 1 →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Reference</button>
+  <aside id="tracknav"><h2>REFERENCE</h2><ol><li><a href="../../guides/reference/builder-tour.html">Builder Screen Tour &amp; Shortcuts</a></li><li><a href="../../guides/reference/journey-settings.html">Journey Settings</a></li><li class="now"><a href="#" aria-current="page">Round Node</a><ul><li><a href="#media">Media</a></li><li><a href="#rewards--flags--counters">REWARDS + FLAGS / COUNTERS</a></li><li><a href="#round-type--behaviour">Round type &amp; behaviour</a></li><li><a href="#aftercare-i-came">AFTERCARE (&quot;I CAME&quot;)</a></li><li><a href="#templates">TEMPLATES</a></li><li><a href="#right-click-menu">Right-click menu</a></li></ul></li><li><a href="../../guides/reference/node-storyboard.html">Storyboard Node</a></li><li><a href="../../guides/reference/node-fork.html">Fork Node</a></li><li><a href="../../guides/reference/node-shop.html">Shop Node</a></li><li><a href="../../guides/reference/node-checkpoint.html">Checkpoint Node</a></li><li><a href="../../guides/reference/node-loop.html">Loop Start / Loop End</a></li><li><a href="../../guides/reference/preview-and-cut.html">Preview &amp; Cut</a></li><li><a href="../../guides/reference/boss-encounter.html">Boss Fight</a></li><li><a href="../../guides/reference/flags-and-counters.html">Flags &amp; Counters</a></li><li><a href="../../guides/reference/effect-catalog.html">The Effect Catalog</a></li><li><a href="../../guides/reference/items.html">Items</a></li><li><a href="../../guides/reference/minigames.html">Mini-Games</a></li><li><a href="../../guides/reference/media-and-transcoding.html">Media &amp; Transcoding</a></li><li><a href="../../guides/reference/troubleshooting.html">Troubleshooting</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li></ul></aside>
+  <main><article><h1>Round Node</h1><p>A <b>round</b> plays a video with its funscript. It's the core of every journey. <b>Add one:</b> right-click the canvas → <b>＋ ROUND</b>, press <b>Ctrl + 1</b>, or drop videos onto the canvas.</p>
+<blockquote><p>Every node's panel keeps <b>▶ TEST</b> at the top (save and play from this node) and opens with <b>▸ TEST FROM HERE</b> (the seeds a test starts with) and <b>⚖ ON ARRIVAL</b> (what the audit says the player has when they get here). A section's row shows what it holds while it is closed, such as <i>none</i> or <i>2 set</i>. See <a href="../../guides/authoring/11-polish-and-balance.html">Polish and balance</a>.</p></blockquote>
+<hr>
+<h2 id="media">Media<a class="anchor" href="#media" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>ROUND NAME</b></td><td>Shown in the HUD. <b>Required.</b> Dropped files fill it in automatically.</td></tr><tr><td><b>VIDEO FILE</b></td><td>Any supported video (<a href="../../guides/reference/media-and-transcoding.html">Media &amp; transcoding</a>). Dropping one fills in the matching funscript and extra scripts from files with the same name.</td></tr><tr><td><b>FUNSCRIPT</b></td><td><code>.funscript</code> or <code>.json</code>. <b>Required.</b> A readout shows its length and action count; <i>⚠ funscript has no actions</i> means the file is empty. <b>✕</b> removes it.</td></tr><tr><td><b>⇅ EXTRA AXES (SERIAL ONLY)</b></td><td>Twist, roll, pitch, surge and sway scripts for OSR2 / SR6 devices.</td></tr><tr><td><b>≋ VIBRATOR SCRIPTS (BUTTPLUG ONLY)</b></td><td><b>VIB1</b> (primary motor) and <b>VIB2</b> (secondary motor).</td></tr><tr><td><b>📈 PREVIEW &amp; CUT</b></td><td>Watch the script against the video, and cut the clip. On effect rounds it's <b>📈 PREVIEW, CUT &amp; TUNE</b>, where you can also tune stroke effects live. See <a href="../../guides/reference/preview-and-cut.html">Preview &amp; Cut</a>.</td></tr><tr><td><b>✂ SEGMENTS (BAKED AT SAVE)</b></td><td>A summary of the cut: <i>No cut — the full clip plays</i>, <i>CUT 0:30 – 2:10</i>, or <i>N SEGMENTS</i>. The cut is applied when you save.</td></tr></tbody></table></div>
+<p><b>Tip:</b> to drop several scripts onto a round, drop them <b>all at once</b>. They're sorted by their name endings: <code>.twist</code> / <code>_R0</code>, <code>.roll</code> / <code>_R1</code>, <code>.pitch</code> / <code>_R2</code>, <code>.surge</code> / <code>_L1</code>, <code>.sway</code> / <code>_L2</code>, and <code>.vib1</code> / <code>.vib2</code>.</p>
+<p><b>A pool round</b> hides all of these, because each encounter brings its own media.</p>
+<h2 id="rewards--flags--counters">REWARDS + FLAGS / COUNTERS<a class="anchor" href="#rewards--flags--counters" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>COINS AWARDED</b></td><td>Paid when the round is <b>completed</b>. A skipped round (warmup skip, Bail Out) pays nothing.</td></tr><tr><td><b>ITEM REWARD (OPTIONAL)</b></td><td>An item given on completion. Custom items are listed as <i>(custom)</i>.</td></tr><tr><td><b>SETS FLAGS</b></td><td>Set (⚑) or clear (⚐) flags. These apply when the player <b>arrives</b>.</td></tr><tr><td><b>SETS COUNTERS</b></td><td><code>±</code> changes. These apply when the round is <b>completed</b>.</td></tr><tr><td><b>REMOVES ITEMS</b></td><td>Takes items from the player.</td></tr></tbody></table></div>
+<h2 id="round-type--behaviour">Round type &amp; behaviour<a class="anchor" href="#round-type--behaviour" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Section</th><th>Notes</th></tr></thead><tbody><tr><td><b>WARMUP ROUND</b></td><td>Shows a free <b>⏭ SKIP WARMUP</b> button. Skipping pays nothing. Works on any round type.</td></tr><tr><td><b>☠ BOSS ROUND</b></td><td>(This and the two below: the switch at the end of the row turns the group on and off, its name opens and closes it once it is on, and switching one on switches the other two off.) Intro card, vignette, forced modifiers and effects, and an optional <b>boss fight</b> timeline (<b>◆ BUILD BOSS FIGHT</b>). See <a href="../../guides/authoring/08-boss-rounds.html">Boss rounds</a>.</td></tr><tr><td><b>✦ EFFECT ROUND</b></td><td>Hindrances, boons and sensory effects, an intro card, a border, and optional cleanse/endure. <b>GIFT ITEM (FOR THE GIFT BOON)</b> sets which item the Gift boon gives. See <a href="../../guides/reference/effect-catalog.html">Effect catalog</a>.</td></tr><tr><td><b>🎲 POOL (RANDOM ENCOUNTER)</b></td><td>Several encounters, one picked at random by weight. Each encounter can be a boss or an effect round, with its own effects, intro card and non-gameplay modifiers. Each <b>WEIGHT</b> shows the chance it gives that encounter (<i>≈ 25%</i>). The <b>"⚔ ENCOUNTER!"</b> card (<b>SHOW "ENCOUNTER!" CARD</b>) then shows the picked encounter's name, if you wrote one; a name that is only the video's file name is not shown. On the canvas the node reads <i>ENCOUNTER POOL · N</i> (with <i>· ⚔</i> when a boss can be rolled); the player's map shows a plain round.</td></tr></tbody></table></div>
+<p>Boss and Effect can't both be on. A pool round sets its type per encounter instead.</p>
+<h2 id="aftercare-i-came">AFTERCARE ("I CAME")<a class="anchor" href="#aftercare-i-came" aria-label="Link to this section">#</a></h2>
+<ul><li><b>💧 LINK AFTERCARE…</b>, or drag the <b>rose handle</b> on the round's right side: what plays if the player presses "I came" during <b>this</b> round. The link goes to a round, a storyboard or a silent fork (a silent fork picks the aftercare by a counter, a flag or an item). <i>(none — "I came" is not offered in this round)</i> unless the journey has a default.</li><li><b>HOLD TEXT (OPTIONAL)</b>: what the hold screen says in this round.</li></ul>
+<p>See <a href="../../guides/authoring/10-settings-music-and-journey-options.html">Settings, music and journey-wide options</a> for the journey default.</p>
+<h2 id="templates">TEMPLATES<a class="anchor" href="#templates" aria-label="Link to this section">#</a></h2>
+<p>Open <b>★ TEMPLATES</b> near the end of the round's panel. Save this round's <b>setup</b> (type, effects, modifiers, rewards, cards) under a name, and apply it to other rounds. Applying a template replaces the round's setup, <b>never</b> its video, scripts, pool entries or name.</p>
+<h2 id="right-click-menu">Right-click menu<a class="anchor" href="#right-click-menu" aria-label="Link to this section">#</a></h2>
+<ul><li><b>★ SET AS START</b></li><li><b>🏁 SET AS DEFAULT AFTERCARE</b></li><li><b>→ SELECT EVERYTHING AFTER THIS</b>: selects this round and every node it leads to.</li><li><b>⏭ SPLIT INTO A SEQUEL</b>: moves the selection (or this round alone) into a new journey that continues this one. See <a href="../../guides/authoring/12-sharing-your-journey.html#splitting-a-journey-into-a-sequel">Splitting a journey into a sequel</a>.</li></ul></article></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

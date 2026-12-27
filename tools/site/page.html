@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="icon" href="{{root}}assets/img/gem.png">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body class="{{class}}" data-root="{{root}}">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="{{root}}index.html"><img src="{{root}}assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="{{root}}guides/index.html">Guides</a>
+    <a href="{{root}}changelog.html">Changelog</a>
+    <a href="{{repo}}">GitHub</a>
+    <a class="dl" href="{{download}}">DOWNLOAD {{version}}</a>
+  </nav>
+</header>
+<div id="content">
+{{body}}
+</div>
+<footer>
+  <span>Fap Hero Journey {{version}}</span>
+  <a href="{{root}}guides/index.html">Guides</a>
+  <a href="{{root}}changelog.html">Changelog</a>
+  <a href="{{repo}}">GitHub</a>
+  <a href="{{forum}}">Journeys board</a>
+  {{discord_link}}
+  <a href="{{repo}}/issues">Report a problem</a>
+</footer>
+<script src="{{root}}assets/site.js"></script>
+</body>
+</html>

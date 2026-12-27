@@ -396,6 +396,46 @@ static func is_empty(timeline: Dictionary) -> bool:
 	return JSON.stringify(normalized) == JSON.stringify(empty())
 
 
+## Whether a BOSS round carrying this timeline lets the player use items. The one rule behind both the
+## lockout at round start (GameLoop._items_allowed_here) and the intro card's "NO ITEMS" line, so the
+## card can never promise something the round then does differently. No timeline (a legacy boss round)
+## keeps the original lockout; an authored encounter allows items unless its author sealed the room.
+static func items_allowed_in(timeline: Variant) -> bool:
+	if not (timeline is Dictionary) or (timeline as Dictionary).is_empty():
+		return false
+	return bool((timeline as Dictionary).get("items_allowed", true))
+
+
+## The rules line on the boss intro card, as its separate parts in display order. Each part is said
+## only when it is true of this round, so an empty result means the card shows no rules line at all.
+static func intro_rule_parts(items_allowed: bool, forced_effect_count: int) -> Array[String]:
+	var parts: Array[String] = []
+	if not items_allowed:
+		parts.append("NO ITEMS")
+	if forced_effect_count > 0:
+		parts.append("FORCED MODIFIERS")
+	return parts
+
+
+## What the boss intro card tells the player the fight asks of them, or "" when it asks nothing they can
+## act on. Only a SCORE fight can be won or lost: a TIME bar just runs down with the clip, and a boss
+## with no timeline has no bar at all. Attempts come from the timeline's max_attempts, which normalize()
+## keeps at one or more, so there is always a count to state.
+static func intro_goal_line(timeline: Variant) -> String:
+	if not (timeline is Dictionary) or (timeline as Dictionary).is_empty():
+		return ""
+	var fight: Dictionary = timeline
+	if str(fight.get("hp_source", HP_TIME)) != HP_SCORE:
+		return ""
+	# With the bar hidden there is nothing on screen to empty, so the goal is named without it.
+	var goal: String = (
+		"EMPTY THE BAR TO WIN" if bool(fight.get("hp_bar", true)) else "DEFEAT THE BOSS TO WIN"
+	)
+	var attempts: int = maxi(1, int(fight.get("max_attempts", DEFAULT_MAX_ATTEMPTS)))
+	var attempts_text: String = "1 ATTEMPT" if attempts == 1 else "%d ATTEMPTS" % attempts
+	return "%s  ·  %s" % [goal, attempts_text]
+
+
 ## Any dictionary → the canonical timeline shape, with defaults filled and unusable entries dropped.
 ## Used on BOTH save and load (see the class comment), so a hand-edited or legacy journey.json is
 ## healed the same way a freshly authored one is. JSON hands every number back as a float, so each
@@ -1845,6 +1885,15 @@ static func allows_replay(timeline: Dictionary) -> bool:
 		str(timeline.get("hp_source", HP_TIME)) == HP_SCORE
 		and int(timeline.get("max_attempts", DEFAULT_MAX_ATTEMPTS)) > 1
 	)
+
+
+## How many attempt pips the boss bar shows: the authored count when the fight can be replayed, else 1,
+## which shows none. A health bar on TIME never replays, so an attempts value left over from SCORE must not
+## put "1 of 3" pips (and their ATTEMPTS label) on a fight that has only the one pass.
+static func attempts_shown(timeline: Dictionary) -> int:
+	if not allows_replay(timeline):
+		return 1
+	return int(timeline.get("max_attempts", DEFAULT_MAX_ATTEMPTS))
 
 
 ## What a full, uninterrupted pass of a round is worth — the score its funscript will deal on its own.

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10. Settings, Music and Journey-Wide Options · Fap Hero Journey</title>
+<meta name="description" content="Goal: give the journey a sense of place and a soundtrack. Then set the journey-wide options: the player&#x27;s map, auto-advance, and the &quot;I came&quot; aftercare.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Settings, Music and Journey-Wide Options</b></span><a class="chip" href="../../guides/reference/journey-settings.html">Look it up: Journey Settings reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li class="now"><a href="#" aria-current="page"><span class="n">10</span>Settings, Music and Journey-Wide Options</a><ul><li><a href="#part-1--journey-music">Part 1 — Journey music</a></li><li><a href="#part-2--settings-reusable-places">Part 2 — Settings (reusable places)</a></li><li><a href="#part-3--journey-wide-options">Part 3 — Journey-wide options</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>10. Settings, Music and Journey-Wide Options</h1><p><b>Goal:</b> give the journey a sense of <i>place</i> and a soundtrack. Then set the journey-wide options: the player's map, auto-advance, and the <b>"I came"</b> aftercare.</p>
+<p><b>Starting from:</b> <a href="../../guides/authoring/09-custom-and-override-items.html">chapter 9</a>.</p>
+<p>Everything in this chapter is optional polish. A journey works without any of it.</p>
+<hr>
+<h2 id="part-1--journey-music">Part 1 — Journey music<a class="anchor" href="#part-1--journey-music" aria-label="Link to this section">#</a></h2>
+<p><b>JOURNEY INFO → LIBRARY → JOURNEY MUSIC.</b> Add one or more tracks:</p>
+<ul><li>Music plays under <b>everything that isn't a round</b>: storyboards, shops, checkpoints and forks.</li><li>With several tracks, they <b>shuffle</b>.</li><li>It <b>pauses for a round</b> and picks up where it left off afterwards.</li><li>A setting's music, or a storyboard's own music, takes over from it (see below).</li></ul>
+<hr>
+<h2 id="part-2--settings-reusable-places">Part 2 — Settings (reusable places)<a class="anchor" href="#part-2--settings-reusable-places" aria-label="Link to this section">#</a></h2>
+<p>A <b>setting</b> is a named place, such as <i>The Yard</i>, <i>The Warden's Office</i> or <i>Your Cell</i>. It has a <b>background</b> and the <b>music that belongs to it</b>. You define it once, then pick it on any storyboard, shop, checkpoint or fork.</p>
+<p><b>Why bother?</b> Consistency, less clicking, and <b>music continuity</b>: consecutive scenes in the same setting keep the same track playing, instead of restarting it at every node.</p>
+<h3 id="make-one">Make one<a class="anchor" href="#make-one" aria-label="Link to this section">#</a></h3>
+<p><b>JOURNEY INFO → LIBRARY → SETTINGS → ＋ ADD SETTING</b> opens the setting editor:</p>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>SETTING NAME</b></td><td>e.g. <i>The Yard</i></td></tr><tr><td><b>MUSIC</b></td><td>Plays while the story is in this place. <b>▶ TEST</b> plays a preview.</td></tr><tr><td><b>VARIANTS (first is the default)</b></td><td>Versions of the same place: <i>Day</i>, <i>Night</i>, <i>Raining</i>. Each one has a <b>VARIANT NAME</b> and a background image. <b>＋ ADD VARIANT</b> adds another.</td></tr><tr><td><b>FIT</b></td><td><b>Crop</b> (fills the screen), <b>Fit</b> (the whole image, letterboxed) or <b>Stretch</b>. For Crop, drag the image to set its <b>focal point</b> and use <b>ZOOM</b> to zoom in; <b>⟲ RECENTRE</b> resets it. Framing works at any screen shape.</td></tr></tbody></table></div>
+<p><b>LOOK</b>, at the bottom of a setting's editor, gives the place a style of its own in place of the journey's, for every storyboard, fork, shop, checkpoint and mini-game whose node is set there. Left on <b>The journey's style</b>, the place follows the journey. See <a href="../../guides/reference/minigames.html#journey-style">Journey style</a>.</p>
+<figure><a href="../../assets/shots/authoring-10-settings-music-and-journey-options__the-setting-editor-with-two-variants-and-the-framing-preview.jpg"><img src="../../assets/shots/authoring-10-settings-music-and-journey-options__the-setting-editor-with-two-variants-and-the-framing-preview.jpg" alt="The setting editor with two variants and the framing preview" loading="lazy"></a><figcaption>The setting editor with two variants and the framing preview</figcaption></figure>
+<h3 id="use-it">Use it<a class="anchor" href="#use-it" aria-label="Link to this section">#</a></h3>
+<ul><li><b>Shops, checkpoints and forks:</b> pick it under <b>SETTING</b>.</li><li><b>Storyboards:</b> pick a setting for the <b>whole scene</b>, and optionally a different one on <b>individual lines</b>, for example when the story moves from the yard to the office mid-scene.</li></ul>
+<h3 id="which-music-wins">Which music wins?<a class="anchor" href="#which-music-wins" aria-label="Link to this section">#</a></h3>
+<p>From the most specific to the least:</p>
+<p><b>storyboard line → that line's setting → the node's own music → the node's setting → journey music</b></p>
+<h3 id="just-this-node">Just this node<a class="anchor" href="#just-this-node" aria-label="Link to this section">#</a></h3>
+<p>Every shop, checkpoint and fork also has <b>JUST THIS NODE (OPTIONAL)</b>: a one-off <b>BACKGROUND</b> and <b>SCENE MUSIC (CONTINUES BETWEEN NODES)</b>. Use it for a single special screen without making a whole setting for it.</p>
+<h3 id="one-off-sounds">One-off sounds<a class="anchor" href="#one-off-sounds" aria-label="Link to this section">#</a></h3>
+<ul><li><b>Forks</b> have an <b>AUDIO ACCENT (PLAYS ONCE, OVER THE MUSIC)</b>: a sting, a voice line or a heartbeat as the fork opens. <b>LOOP WHILE THE FORK IS OPEN</b> repeats it.</li><li><b>Storyboard lines</b> have <b>LINE AUDIO</b>, and <b>LOWER MUSIC WHILE IT PLAYS</b> keeps voice lines clear.</li></ul>
+<h3 id="arrange-controls-on-the-picture">Arrange controls on the picture<a class="anchor" href="#arrange-controls-on-the-picture" aria-label="Link to this section">#</a></h3>
+<p>Shops, forks and checkpoints have <b>⛶ ARRANGE ON BACKGROUND</b>. Drag the controls onto the picture: a campfire to save at, a doorway to carry on through, shop items on the shelves. Pull a corner to resize. Each control can have its <b>Backing</b>, <b>Outline</b> and <b>Show label</b> switched on or off. Anything you don't place keeps its usual position.</p>
+<figure><a href="../../assets/shots/authoring-10-settings-music-and-journey-options__the-arrange-editor-with-shop-slots-placed-on-shelves.jpg"><img src="../../assets/shots/authoring-10-settings-music-and-journey-options__the-arrange-editor-with-shop-slots-placed-on-shelves.jpg" alt="The arrange editor with shop slots placed on shelves" loading="lazy"></a><figcaption>The arrange editor with shop slots placed on shelves</figcaption></figure>
+<blockquote><p>The save warns you about settings that are <b>missing</b>, <b>empty</b>, <b>unused</b>, or point to <b>media that's gone</b>.</p></blockquote>
+<hr>
+<h2 id="part-3--journey-wide-options">Part 3 — Journey-wide options<a class="anchor" href="#part-3--journey-wide-options" aria-label="Link to this section">#</a></h2>
+<p>All of these are in <b>// JOURNEY INFO //</b>.</p>
+<h3 id="-player-map">🗺 PLAYER MAP<a class="anchor" href="#-player-map" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Option</th><th>Effect</th></tr></thead><tbody><tr><td><b>ALLOW JOURNEY MAP</b></td><td>The player can open a read-only map during play (<b>M</b>). Turn it off to keep the layout a surprise.</td></tr><tr><td><b>FOG OF WAR (REVEAL ON DISCOVERY)</b></td><td>Visited nodes are shown; the next steps appear as <b>?</b> ghosts; everything else is hidden. This also applies to the route map on the end screen.</td></tr><tr><td><b>STEPS REVEALED AHEAD</b></td><td>How many <b>?</b> steps to show beyond the visited trail.</td></tr><tr><td><b>REVEAL WHOLE STRUCTURE</b></td><td>Shows every node as a <b>?</b>, so the player sees the shape without the content.</td></tr><tr><td><b>SHOW LOOPS ON MAP</b></td><td>Shows the loop markers (<a href="../../guides/authoring/07-loops.html">chapter 7</a>).</td></tr></tbody></table></div>
+<h3 id="journey-preview">JOURNEY PREVIEW<a class="anchor" href="#journey-preview" aria-label="Link to this section">#</a></h3>
+<p><b>MYSTERY PREVIEW (BLUR UNTIL DISCOVERED)</b>: on the catalogue screen, the totals and the round list stay blurred until the player has reached each part.</p>
+<h3 id="fork-choices">FORK CHOICES<a class="anchor" href="#fork-choices" aria-label="Link to this section">#</a></h3>
+<p><b>SHOW ROUND COUNTS</b>: the <b>"N ROUNDS"</b> tag on fork cards (<a href="../../guides/authoring/03-forks.html">chapter 3</a>).</p>
+<h3 id="auto-advance-storyboards--forks">AUTO-ADVANCE STORYBOARDS &amp; FORKS<a class="anchor" href="#auto-advance-storyboards--forks" aria-label="Link to this section">#</a></h3>
+<p>A countdown so players can't linger to rest:</p>
+<ul><li><b>STORYBOARD LINE SECONDS</b>: how long each line stays up.</li><li><b>FORK / SHOP SECONDS</b>: how long a fork waits, or a shop stays open.</li><li>When a fork's timer runs out, it takes that fork's <b>ON AUTO-ADVANCE TIMEOUT</b> choice (set on each fork), or a random path the player can afford.</li></ul>
+<h3 id="-aftercare--the-i-came-button">🏁 AFTERCARE — the "I came" button<a class="anchor" href="#-aftercare--the-i-came-button" aria-label="Link to this section">#</a></h3>
+<p>This is how a player ends the run early, on their own terms. They press (and hold) a button during a round, and instead of cutting straight to the end screen, the journey plays an <b>aftercare sequence</b>: a winding-down storyboard, a gentle round, whatever you like.</p>
+<ol><li>Build the sequence <b>off to the side</b> of the main map, for example <i>Afterglow storyboard → Gentle cooldown round</i>. It must end in a node with no exit.</li><li>Choose one of these:<ul><li><b>DEFAULT AFTERCARE — FIRST NODE</b>: pick the sequence's first node, and <b>every round</b> offers the button. You can also right-click a node → <b>🏁 SET AS DEFAULT AFTERCARE</b>.</li><li><b>Per-round aftercare:</b> drag the <b>rose handle on a round's right side</b> to its own sequence. That round then plays its own aftercare, which is great for a scene-specific afterglow.</li><li><b>Aftercare that depends on the run:</b> a sequence starts with a round, a storyboard or a <b>silent fork</b>. Start it with a silent Conditional fork to play a different aftercare by a counter, a flag or an item: one story the first time through a loop, another on later laps.</li></ul></li><li><b>BUTTON LABEL (OPTIONAL)</b> renames the button (players can always press <b>F</b>). <b>HOLD TEXT (OPTIONAL)</b> is what the screen says while they hold it.</li></ol>
+<p>A round with neither a default nor its own link <b>doesn't show the button</b>.</p>
+<figure><a href="../../assets/shots/authoring-10-settings-music-and-journey-options__the-canvas-with-a-small-aftercare-sequence-off-to-the-side-linked-from.jpg"><img src="../../assets/shots/authoring-10-settings-music-and-journey-options__the-canvas-with-a-small-aftercare-sequence-off-to-the-side-linked-from.jpg" alt="The canvas with a small aftercare sequence off to the side, linked from a round&#x27;s rose handle" loading="lazy"></a><figcaption>The canvas with a small aftercare sequence off to the side, linked from a round&#x27;s rose handle</figcaption></figure>
+<blockquote><p>Aftercare must sit <b>off</b> the main journey. The save refuses an aftercare link that points at a node the journey already plays.</p></blockquote>
+<hr>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<p>Your practice journey now has a soundtrack, a few named places, and a proper way out. It has used nearly every feature in the builder. One chapter left before sharing it: making sure it's <b>balanced and bug-free</b>.</p>
+<p>➡ <a href="../../guides/authoring/11-polish-and-balance.html">11. Polish and balance</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/09-custom-and-override-items.html"><small>← Previous</small>9. Custom Items and Override Items</a><a class="next" href="../../guides/authoring/11-polish-and-balance.html"><small>Next →</small>11. Polish and Balance</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

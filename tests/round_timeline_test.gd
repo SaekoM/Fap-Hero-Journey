@@ -1544,6 +1544,14 @@ func test_replay_needs_both_score_hp_and_more_than_one_attempt() -> void:
 	assert_bool(RoundTimeline.allows_replay(fight)).is_true()
 
 
+func test_the_bar_shows_attempt_pips_only_for_a_fight_that_can_replay() -> void:
+	# An attempts value left over from SCORE must not put pips on a TIME bar, which never replays.
+	var time_based: Dictionary = _timeline([_cast("c1", 0)], {"max_attempts": 3})
+	assert_int(RoundTimeline.attempts_shown(time_based)).is_equal(1)
+	var fight: Dictionary = _timeline([_cast("c1", 0)], {"hp_source": "score", "max_attempts": 3})
+	assert_int(RoundTimeline.attempts_shown(fight)).is_equal(3)
+
+
 func test_attempts_are_clamped_to_at_least_one() -> void:
 	# Zero attempts would be a round that cannot be played at all.
 	assert_int(int(_timeline([_cast("c1", 0)], {"max_attempts": 0})["max_attempts"])).is_equal(1)
@@ -1878,3 +1886,59 @@ func test_the_length_an_encounter_was_built_for_is_kept() -> void:
 # It is a note about the round, so on its own it must not make a cleared encounter look authored.
 func test_a_recorded_length_alone_does_not_make_an_encounter() -> void:
 	assert_bool(RoundTimeline.is_empty({"built_for_ms": 90000})).is_true()
+
+
+# ── Items and the boss intro card's rules line ───────────────────────────────
+
+
+# A legacy boss round (no encounter) keeps the original lockout; anything not a dictionary counts as none.
+func test_a_boss_without_an_encounter_bars_items() -> void:
+	assert_bool(RoundTimeline.items_allowed_in({})).is_false()
+	assert_bool(RoundTimeline.items_allowed_in(null)).is_false()
+	assert_bool(RoundTimeline.items_allowed_in("not a timeline")).is_false()
+
+
+func test_an_encounter_allows_items_unless_its_author_sealed_the_room() -> void:
+	assert_bool(RoundTimeline.items_allowed_in(_timeline([]))).is_true()
+	assert_bool(RoundTimeline.items_allowed_in(_timeline([], {"items_allowed": false}))).is_false()
+
+
+func test_the_intro_rules_line_says_both_rules_when_both_hold() -> void:
+	assert_array(RoundTimeline.intro_rule_parts(false, 2)).is_equal(
+		["NO ITEMS", "FORCED MODIFIERS"]
+	)
+
+
+func test_the_intro_rules_line_drops_a_rule_that_does_not_hold() -> void:
+	assert_array(RoundTimeline.intro_rule_parts(true, 1)).is_equal(["FORCED MODIFIERS"])
+	assert_array(RoundTimeline.intro_rule_parts(false, 0)).is_equal(["NO ITEMS"])
+
+
+# Items allowed and nothing forced: no parts, so the card hides the line instead of showing a blank one.
+func test_the_intro_rules_line_is_empty_when_no_rule_holds() -> void:
+	assert_array(RoundTimeline.intro_rule_parts(true, 0)).is_empty()
+
+
+# ── The boss intro card's goal line ──────────────────────────────────────────
+
+
+func test_a_score_fight_names_its_goal_and_attempts() -> void:
+	var fight: Dictionary = _timeline([], {"hp_source": "score", "max_attempts": 3})
+	assert_str(RoundTimeline.intro_goal_line(fight)).is_equal("EMPTY THE BAR TO WIN  ·  3 ATTEMPTS")
+
+
+func test_a_single_attempt_is_said_in_the_singular() -> void:
+	var fight: Dictionary = _timeline([], {"hp_source": "score"})
+	assert_str(RoundTimeline.intro_goal_line(fight)).is_equal("EMPTY THE BAR TO WIN  ·  1 ATTEMPT")
+
+
+# A TIME bar runs down with the clip whatever the player does, so there is no goal to state.
+func test_a_time_bar_or_no_fight_says_nothing() -> void:
+	assert_str(RoundTimeline.intro_goal_line(_timeline([], {"hp_source": "time"}))).is_empty()
+	assert_str(RoundTimeline.intro_goal_line({})).is_empty()
+	assert_str(RoundTimeline.intro_goal_line(null)).is_empty()
+
+
+func test_a_hidden_bar_names_the_goal_without_it() -> void:
+	var fight: Dictionary = _timeline([], {"hp_source": "score", "hp_bar": false})
+	assert_str(RoundTimeline.intro_goal_line(fight)).starts_with("DEFEAT THE BOSS TO WIN")

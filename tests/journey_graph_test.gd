@@ -689,6 +689,29 @@ func test_validate_exempts_finish_node_from_unreachable() -> void:
 	assert_bool(unreachable_ids.has("b")).is_false()  # exempt as the finish node
 
 
+# A sequel's STARTS FROM node is an entry point: a branch only a continued run reaches is journey, not an
+# island, and it may not lead into aftercare any more than START's way may.
+func test_an_entry_point_makes_its_branch_part_of_the_journey() -> void:
+	var g := _g(
+		"a",
+		{"a": _n("round", []), "b": _n("round", ["c"]), "c": _n("round", []), "d": _n("round", [])}
+	)
+	var unreachable_ids: Array = []
+	for i: Dictionary in JourneyGraph.validate_graph(g, "", ["b", "gone"]):
+		if i["kind"] == "unreachable":
+			unreachable_ids.append(i["id"])
+	assert_array(unreachable_ids).is_equal(["d"])
+	assert_array(JourneyGraph.journey_ids(g, ["b"]).keys()).contains_exactly_in_any_order(
+		["a", "b", "c"]
+	)
+	assert_array(JourneyGraph.journey_ids(_g("", g["nodes"]), ["b"]).keys()).is_empty()
+	# The default aftercare `c` is played by the branch: the same fault as START's way playing it.
+	var kinds: Array = []
+	for i: Dictionary in JourneyGraph.validate_graph(g, "c", ["b"]):
+		kinds.append(i["kind"])
+	assert_bool(kinds.has("default_aftercare_in_journey")).is_true()
+
+
 # type_ordinals numbers each node within its type in insertion order, so the "N" in a save error's
 # "Storyboard N" is the same "N" GraphView draws on that node.
 func test_type_ordinals_number_per_type_in_order() -> void:
@@ -745,3 +768,103 @@ func test_max_nodes_on_path_takes_worst_branch() -> void:
 func test_max_nodes_on_path_none_targeted() -> void:
 	var g := _g("s", {"s": _n("round", ["a"]), "a": _n("round", [])})
 	assert_int(JourneyGraph.max_nodes_on_path(g, "s", {})).is_equal(0)
+
+
+# A sequel's STARTS FROM branch is a level of its own, numbered from 0, not an unreached node at the end.
+func test_catalogue_sequence_lists_a_continued_start_from_zero() -> void:
+	var g := _g(
+		"a",
+		{
+			"a": _n("round", ["b"]),
+			"b": _n("round", []),
+			"x": _n("round", ["y"]),
+			"y": _n("round", []),
+		}
+	)
+	var link: Dictionary = JourneySequel.with_start(
+		{"id": "j_part1", "name": "", "carry_over": []}, "end_1", "Ending One", "x"
+	)
+	link = JourneySequel.with_start(link, "end_2", "Ending Two", "x")
+	link = JourneySequel.with_start(link, "end_3", "Gone", "deleted_node")
+	var starts: Array = JourneyScanner._continued_starts(link, g)
+	assert_int(starts.size()).is_equal(1)
+	assert_array(starts[0]["endings"]).is_equal(["Ending One", "Ending Two"])
+
+	var seq := JourneyScanner._graph_catalogue_sequence(g, {}, starts)
+	assert_int((seq["rounds"] as Array).size()).is_equal(2)
+	var continued: Array = seq["continued_starts"]
+	assert_int(continued.size()).is_equal(1)
+	var orders: Array = []
+	for round_entry: Dictionary in continued[0]["rounds"]:
+		orders.append(int(round_entry["order"]))
+	assert_array(orders).is_equal([0, 1])
+	# A start the journey's own way already plays lists nothing a second time.
+	var on_the_way: Array = [{"start": "b", "endings": ["Ending One"]}]
+	(
+		assert_array(
+			JourneyScanner._graph_catalogue_sequence(g, {}, on_the_way)["continued_starts"]
+		)
+		. is_empty()
+	)
+
+
+# ROUNDS counts the longest run, wherever it begins: here the continued branch (x, y) beats START's (a).
+func test_the_most_rounds_in_a_run_counts_continued_starts() -> void:
+	var g := _g("a", {"a": _n("round", []), "x": _n("round", ["y"]), "y": _n("round", [])})
+	assert_int(JourneyScanner._most_rounds_in_a_run(g, [])).is_equal(1)
+	var starts: Array = [{"start": "x", "endings": ["Ending One"]}]
+	assert_int(JourneyScanner._most_rounds_in_a_run(g, starts)).is_equal(2)
+
+
+# A cut node comes back under its own id, so a sequel's STARTS FROM row still names it; a copy, or a
+# second paste of the same cut, gets a fresh one.
+func test_only_a_cut_node_whose_id_is_free_keeps_its_id_when_pasted() -> void:
+	assert_bool(JourneyGraph.pasted_node_keeps_its_id("n_1", {}, true)).is_true()
+	assert_bool(JourneyGraph.pasted_node_keeps_its_id("n_1", {"n_1": {}}, true)).is_false()
+	assert_bool(JourneyGraph.pasted_node_keeps_its_id("n_1", {}, false)).is_false()
+	assert_bool(JourneyGraph.pasted_node_keeps_its_id("", {}, true)).is_false()
+
+
+# ── ACTIONS: those of the run ROUNDS counts ──────────────────────────────────
+
+
+func _round_with(actions: int, out: Array) -> Dictionary:
+	return {"type": "round", "data": {"action_count": actions, "length_ms": 1000}, "out": out}
+
+
+# One branch of two rounds, one of a single heavy round: the run with the most rounds is the one counted.
+func test_actions_are_those_of_the_run_with_the_most_rounds() -> void:
+	var graph: Dictionary = {
+		"start": "a",
+		"nodes":
+		{
+			"a": _round_with(10, [{"to": "f"}]),
+			"f": {"type": "fork", "data": {}, "out": [{"to": "heavy"}, {"to": "c"}]},
+			"heavy": _round_with(100, []),
+			"c": _round_with(5, [{"to": "d"}]),
+			"d": _round_with(6, []),
+			"side": _round_with(40, [{"to": "side_2"}]),
+			"side_2": _round_with(1, [{"to": "side_3"}]),
+			"side_3": _round_with(1, [{"to": "side_4"}]),
+			"side_4": _round_with(1, []),
+		},
+	}
+	assert_int(JourneyScanner._actions_in_the_longest_run(graph, [])).is_equal(21)
+	# A continued run that begins elsewhere and plays more rounds is the longest run.
+	assert_int(JourneyScanner._actions_in_the_longest_run(graph, [{"start": "side"}])).is_equal(43)
+	# Rounds left out (aftercare) count for nothing.
+	assert_int(JourneyScanner._actions_in_the_longest_run(graph, [], {"d": true})).is_equal(110)
+
+
+func test_the_heaviest_path_takes_one_branch_of_a_fork() -> void:
+	var graph: Dictionary = {
+		"start": "a",
+		"nodes":
+		{
+			"a": {"type": "fork", "data": {}, "out": [{"to": "b"}, {"to": "c"}]},
+			"b": {"type": "round", "data": {}, "out": []},
+			"c": {"type": "round", "data": {}, "out": []},
+		},
+	}
+	assert_int(JourneyGraph.heaviest_path(graph, "a", {"a": 1, "b": 7, "c": 3})).is_equal(8)
+	assert_int(JourneyGraph.heaviest_path(graph, "a", {})).is_equal(0)

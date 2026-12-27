@@ -207,3 +207,45 @@ func test_limits_are_clamped_and_ordered() -> void:
 	assert_dict(DeviceRouting.oscillate_limits_for({aid: "junk"}, aid)).is_equal(
 		{"min": 0, "max": 100}
 	)
+
+
+# ── Which device is the stroker after a connect ──
+
+
+func test_the_first_stroker_to_connect_becomes_the_stroker() -> void:
+	assert_str(DeviceRouting.stroker_after_a_connect("", "", ["handy"], "handy")).is_equal("handy")
+
+
+func test_a_stroker_that_is_not_connected_gives_way_to_the_one_that_is() -> void:
+	var stale: String = "Simulated Stroker#0:linear:0"
+	assert_str(DeviceRouting.stroker_after_a_connect(stale, "", ["serial"], "serial")).is_equal(
+		"serial"
+	)
+
+
+func test_a_connected_stroker_is_kept_when_another_connects() -> void:
+	(
+		assert_str(
+			DeviceRouting.stroker_after_a_connect("serial", "", ["serial", "handy"], "handy")
+		)
+		. is_equal("serial")
+	)
+
+
+func test_the_players_own_pick_comes_back_when_it_connects() -> void:
+	# Serial connected first at launch and was taken; the Handy the player picked answers a moment later.
+	(
+		assert_str(
+			DeviceRouting.stroker_after_a_connect("serial", "handy", ["serial", "handy"], "handy")
+		)
+		. is_equal("handy")
+	)
+
+
+func test_nothing_changes_while_no_stroker_is_connected() -> void:
+	assert_str(DeviceRouting.stroker_after_a_connect("handy", "handy", [], "")).is_equal("handy")
+
+
+func test_only_intiface_devices_that_stroke_are_stroke_targets() -> void:
+	var catalog: Array = [{"id": "Edge 2#0", "linear": false}, {"id": "Keon#0", "linear": true}]
+	assert_array(DeviceRouting.intiface_stroke_targets(catalog)).is_equal(["Keon#0:linear:0"])

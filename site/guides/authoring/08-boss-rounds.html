@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8. Boss Rounds · Fap Hero Journey</title>
+<meta name="description" content="Goal: turn the climax into a boss fight with a health bar, named attacks, a taunting portrait, and a different outcome for winning or losing.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Boss Rounds</b></span><a class="chip" href="../../guides/reference/boss-encounter.html">Look it up: Boss Fight reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li class="now"><a href="#" aria-current="page"><span class="n">8</span>Boss Rounds</a><ul><li><a href="#level-1--a-simple-boss">Level 1 — A simple boss</a></li><li><a href="#level-2--the-boss-fight">Level 2 — The boss fight</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>8. Boss Rounds</h1><p><b>Goal:</b> turn the climax into a boss fight with a health bar, named attacks, a taunting portrait, and a different outcome for winning or losing.</p>
+<p><b>Starting from:</b> <a href="../../guides/authoring/07-loops.html">chapter 7</a>. We'll make a new round, <b>The Warden</b>, and put it between the training loop and the ending fork.</p>
+<p>Boss rounds work at two levels. Start simple; go deeper only if you want to:</p>
+<div class="table"><table><thead><tr><th>Level</th><th>What you get</th><th>Effort</th></tr></thead><tbody><tr><td><b>1. Simple boss</b></td><td>An intro card, a red vignette, forced modifiers the player can't remove</td><td>2 minutes</td></tr><tr><td><b>2. Boss fight</b></td><td>A <b>timeline</b>: health bar, attacks that take over the device, portraits and subtitles, sound, phases, a win/lose outcome, replays</td><td>as much as you like</td></tr></tbody></table></div>
+<hr>
+<h2 id="level-1--a-simple-boss">Level 1 — A simple boss<a class="anchor" href="#level-1--a-simple-boss" aria-label="Link to this section">#</a></h2>
+<ol><li>Add a round for <b>The Warden</b> (video + funscript), and wire it <b>⟲ Loop End → The Warden → ending fork</b>.</li><li>Turn on the switch on the <b>☠ BOSS ROUND</b> row in its panel. The section opens.</li><li>Fill in:<ul><li><b>BOSS IMAGE (OPTIONAL)</b>: shown on the intro card. It can be animated.</li><li><b>INTRO TAGLINE (OPTIONAL)</b>: <i>"Nobody leaves my yard standing."</i></li><li><b>SHOW INTRO CARD</b> / <b>SHOW BOSS VIGNETTE</b>: both on by default.</li><li><b>FORCED MODIFIERS</b> (<b>＋ ADD MODIFIER</b>): changes to the stroke or score that the player can't remove, such as a stroke scale, a clamp, reversing the stroke, or a score multiplier, plus multi-axis versions.</li><li><b>FORCED EFFECTS (OPTIONAL)</b>: any of the effect-round effects (<a href="../../guides/authoring/05-twists.html">chapter 5</a>), forced on: no cleanse, no roll.</li></ul></li></ol>
+<p><b>Items are locked during a boss round</b>, unless its boss fight allows them (Level 2). The intro card says <b>NO ITEMS</b> only when they really are locked, and <b>FORCED MODIFIERS</b> only when the boss has some.</p>
+<p>That's a complete boss. Test it and save. Many journeys never need more.</p>
+<hr>
+<h2 id="level-2--the-boss-fight">Level 2 — The boss fight<a class="anchor" href="#level-2--the-boss-fight" aria-label="Link to this section">#</a></h2>
+<p>The boss fight is a <b>timeline over the boss's video</b>, like a video editor. You place blocks on lanes, and each block fires at its moment in the clip.</p>
+<blockquote><p><b>Before you start:</b> the round needs its video (or funscript) first, because the boss fight is laid out against the clip's length. <b>If you've cut the clip in Preview &amp; Cut, save the journey first.</b> The cut only takes effect after a save, and the builder warns you if the boss fight was built for a different length.</p></blockquote>
+<p>Click <b>◆ BUILD BOSS FIGHT</b> in the boss section (under <b>BOSS FIGHT TIMELINE (OPTIONAL)</b>).</p>
+<figure><a href="../../assets/shots/authoring-08-boss-rounds__the-boss-fight-editor-preview-top-left-lanes-below-inspector-on-the-ri.jpg"><img src="../../assets/shots/authoring-08-boss-rounds__the-boss-fight-editor-preview-top-left-lanes-below-inspector-on-the-ri.jpg" alt="The boss fight editor: preview top-left, lanes below, inspector on the right" loading="lazy"></a><figcaption>The boss fight editor: preview top-left, lanes below, inspector on the right</figcaption></figure>
+<h3 id="the-editor">The editor<a class="anchor" href="#the-editor" aria-label="Link to this section">#</a></h3>
+<ul><li><b>Left:</b> the video preview with <b>▶ PLAY</b>, <b>MUTE</b> and <b>⟳ CYCLE BRANCHES</b>, and the <b>lanes</b> below it.</li><li><b>Right:</b> the <b>inspector</b>, which edits whatever you click.</li><li><b>The ADD row:</b> a button named after each lane (<b>ATTACK</b>, <b>CAST</b> and so on: click to add at the playhead, or drag onto a lane), plus <b>⚙ BOSS FIGHT</b> (the fight's own settings) and <b>＋ PHASE</b>.</li><li><b>Controls:</b> <b>Space</b> play · <b>Ctrl + wheel</b> zoom · <b>Ctrl + Z / Y</b> undo · <b>Ctrl + C / V / D</b> copy / paste / duplicate · <b>Del</b> remove.</li><li><b>Right-click the timeline</b> → <b>⚑ Skip ahead to here on win</b> (see Outcomes).</li><li><b>SAVE BOSS FIGHT</b> when you're done. <b>CANCEL</b> asks before throwing changes away.</li></ul>
+<h3 id="every-block-has-timing">Every block has timing<a class="anchor" href="#every-block-has-timing" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><b>Start (ms)</b></td><td>When it fires</td></tr><tr><td><b>Anchor</b></td><td><b>from start</b> or <b>from end</b>. <i>"10 s from the end"</i> stays correct even if you re-cut the clip later.</td></tr><tr><td><b>Duration (0 = one-shot)</b></td><td>How long it lasts. 0 means it fires once (a sound, an attack trigger).</td></tr></tbody></table></div>
+<p>Drag blocks to move them, and drag their edges to resize. On media blocks (attacks, audio), dragging the <b>left</b> edge cuts into the start of the source.</p>
+<hr>
+<h3 id="the-seven-lanes">The seven lanes<a class="anchor" href="#the-seven-lanes" aria-label="Link to this section">#</a></h3>
+<p><b>Attack</b>: the boss <b>takes over the device</b> with her own funscript for a moment, then hands it back in sync with the video.</p>
+<ul><li><b>Attack funscripts</b>: drop the main script plus any axes together. Or use <b>Build from an existing override item</b>.</li><li><b>Attack name</b>: shown on screen as the move, e.g. <i>THE GRIP</i>.</li><li><b>Dodge</b>: pick a <b>Quick-Time Event</b> from the mini-game library to let the player cancel this attack. <b>✎ EDIT GAME</b> opens its settings right here, and <b>＋ NEW QUICK-TIME EVENT</b> makes a new one and opens it. Those settings belong to the game, so <b>DISCARD</b> in the boss fight doesn't undo them, and every block playing it changes too. If the game pauses the video, it plays as the attack comes due and the attack lands afterwards. If not, its rings play over the video right before the attack and move with it, shown as a lead-in on the block. <b>Pass score</b> (default 50%) is what cancels it completely; below that, the whole attack lands. Any telegraph you placed on other lanes still plays. See <a href="../../guides/reference/minigames.html">mini-games</a>.</li><li><b>PLAY RAW (ignore effect windows)</b>: the attack ignores active effects.</li><li><b>▶ TEST ON DEVICE</b> plays it on your device right there in the editor.</li><li>Attacks <b>can't overlap</b> each other.</li></ul>
+<p><b>QTE</b>: a <b>Quick-Time Event</b> on its own, with no attack. Pick a <b>Game</b>, and its tiers pay out when it's over. If it pauses the video, it plays where the block starts, however long the block is. If not, its rings land at random times inside the block, and picking the game stretches the block to fit them. QTEs don't play in the editor preview, on an attack or on this lane, so use a test play.</p>
+<p><b>Effect</b>: any effects for a <b>window</b> of time: squeeze the stroke for 20 s, blur the screen during a taunt, hide the HUD. <b>＋ ADD EFFECT</b>, then <b>Ease in / Ease out</b> to ramp it.</p>
+<p><b>Stance</b>: how the boss <b>takes damage</b> during a window. One word appears under her health bar.</p>
+<div class="table"><table><thead><tr><th>Stance</th><th>Damage</th><th>Reads as</th></tr></thead><tbody><tr><td>NORMAL</td><td>×1</td><td>(the default)</td></tr><tr><td>GUARDING</td><td>×0.5</td><td>she's covering up</td></tr><tr><td>ATTACKING</td><td>×0</td><td>she's doing something to you. This is automatic during an attack, and you can place it yourself when the moves are written into the round's own script.</td></tr><tr><td>IMMUNE</td><td>×0</td><td>nothing lands</td></tr><tr><td>VULNERABLE</td><td>×2</td><td>an opening!</td></tr><tr><td>RECOVERING</td><td>heals</td><td>she's regaining health</td></tr></tbody></table></div>
+<p><b>Region</b>: a stretch of the <b>clip itself</b> that only plays when its rule is true, and is <b>skipped over</b> otherwise. Examples: <i>the climax only plays if she's beaten</i>, <i>skip the long intro on attempt 2</i>. Skipping a region also skips its script and the score it would have earned.</p>
+<p><b>Cast</b>: a portrait, image or animation pops up over the video, with an optional <b>subtitle line</b>.</p>
+<ul><li>Pick a <b>Character</b> and <b>Expression</b> from your CAST (<a href="../../guides/authoring/02-storyboards-and-checkpoints.html">chapter 2</a>), or drop a loose image.</li><li><b>Position</b>, <b>Size</b>, <b>Nudge X/Y</b>, <b>Entrance</b> and <b>Exit</b> (fade, cut, pop, rise, drop, slide, wipe, flip, spin, silhouette, nod, jump, lean in, shake or tremble), and <b>Text size / colour / Line Y</b>.</li><li><b>Blend (animated art only)</b>: <b>ADD</b> makes black disappear, which is perfect for flashes and energy effects. (True transparency isn't supported.)</li><li>Telegraph attacks yourself: a cast cue (<i>"⚠ She's winding up…"</i>) a second or two before the attack is the classic way.</li></ul>
+<p><b>Audio</b>: a sound effect or voice line at a moment in the clip, with <b>Audio ease in / out</b>.</p>
+<hr>
+<h3 id="-boss-fight--the-fights-settings">⚙ BOSS FIGHT — the fight's settings<a class="anchor" href="#-boss-fight--the-fights-settings" aria-label="Link to this section">#</a></h3>
+<ul><li><b>Boss name</b>: shown on the health bar.</li><li><b>PLAYER MAY USE ITEMS</b>: unlocks the inventory for this fight. Attacks still beat items: while she has the device, the player can't use an override item.</li></ul>
+<p><b>HEALTH BAR</b></p>
+<ul><li><b>SHOW HEALTH BAR</b>, <b>Bar colour</b>, <b>Health bar Y</b>.</li><li><b>Health bar follows</b>:<ul><li><b>TIME — round progress</b>: the bar drains as the clip plays.</li><li><b>SCORE — what the player earns</b>: the bar drains as score lands. Then set <b>Score to defeat</b>. The editor shows <i>"A full pass deals N"</i>, and <b>USE</b> sizes the boss to exactly one pass. Set a higher number for a fight that takes several passes.</li><li><b>Attempts</b> (SCORE only): how many passes the player gets. <b>The default is 1</b>, which means no replays: raise it for a multi-pass fight. <b>When the clip ends with the boss still standing, the round replays from the top</b>, with the damage carried over. The intro card tells the player, e.g. <i>EMPTY THE BAR TO WIN · 3 ATTEMPTS</i>. Replayed passes still log score, but <b>don't pay coins, rewards or counters again</b>.</li><li><b>Heals while paused (per sec)</b> / <b>Heals between attempts</b> (SCORE only): optional pressure.</li><li>A <b>TIME</b> bar has none of these: the round plays once. A line under the picker says which you have: <i>A countdown. This fight cannot be won or lost.</i> for TIME, <i>The player empties it by scoring. Winning, attempts and healing apply.</i> for SCORE. On TIME, <b>Score to defeat</b> and its <b>USE</b>, <b>Attempts</b>, both healing settings and the win's settings (<b>SKIP AHEAD ON WIN</b>, and the flag and <b>＋ CAST / ＋ AUDIO</b> under <b>IF THE PLAYER WINS</b>) are greyed out, not cleared: switch back to SCORE and they are as you left them.</li></ul></li></ul>
+<blockquote><p><b>Be honest with yourself about what SCORE means.</b> Score comes from the script as it plays; FHJ can't measure the player's body. So a SCORE bar is really <i>weighted time</i>: dense, deep strokes hurt her faster. The player's real levers are <b>items</b> (score boosts shorten the fight) and your <b>stances</b> (when she's open). Design around that and the fight feels great.</p></blockquote>
+<p><b>PHASES</b> (<b>＋ PHASE</b>)</p>
+<ul><li>Each phase starts at a <b>health level</b> (for example at 60%), not at a time, so it follows the bar.</li><li><b>ANNOUNCE WITH A BANNER</b>, an optional tint, and <b>SPLIT THE BAR BY PHASE</b> draws the dividers.</li></ul>
+<p><b>SEGMENTS</b>: variety and reactions. See "Making it react" below.</p>
+<p><b>HOW THE ROUND CAN END</b></p>
+<div class="table"><table><thead><tr><th>Ending</th><th>When</th><th>Set</th></tr></thead><tbody><tr><td><b>IF THE PLAYER WINS</b></td><td>the bar empties</td><td>blocks to play (▶ PLAY previews them), a flag to raise, e.g. ⚑ <code>beat_warden</code></td></tr><tr><td><b>IF THE BOSS WINS</b></td><td>the player presses "I came" / FINISH mid-fight, <b>or</b> runs out of attempts</td><td>blocks to play, a flag to raise, e.g. ⚑ <code>lost_to_warden</code></td></tr></tbody></table></div>
+<ul><li><b>Hold before the round ends (ms)</b>: how long the ending lingers.</li><li>Leave an ending empty and a <b>SCORE</b> fight shows a plain <b>VICTORY</b> or <b>DEFEATED</b> banner instead, so the player always knows how it went.</li><li><b>SKIP AHEAD ON WIN</b>: once she's beaten, jump the clip forward to a moment you chose (right-click the timeline to place the <b>⚑ WIN</b> flag). A win plays out as aftermath; it doesn't cut the round short.</li></ul>
+<p><b>Use those flags afterwards!</b> Advancing past a boss no longer means the player beat her. Add <b>CONDITION → Flag Set</b> to your ending fork (<a href="../../guides/authoring/06-flags-and-counters.html">chapter 6</a>): <code>beat_warden</code> → victory ending, and the default → defeat ending.</p>
+<hr>
+<h3 id="making-it-react-segments-and-conditions">Making it react: segments and conditions<a class="anchor" href="#making-it-react-segments-and-conditions" aria-label="Link to this section">#</a></h3>
+<p>A <b>segment</b> is a fork <i>inside</i> the fight. You give it <b>branches</b> (A, B, …) and tag blocks into a branch. One branch plays each time.</p>
+<ul><li>With <b>no rules</b>, the branch is picked at random once per pass, so each fight is a bit different.</li><li>With <b>＋ RULE</b>, a branch plays when something is true, for example:<ul><li><b>Boss Health Left (0-1)</b> &lt; 0.3 → the enrage branch</li><li><b>Attempt Number</b> ≥ 2 → <i>"You again?"</i> dialogue, skip the long telegraph</li><li><b>Last Item Used</b> is <i>Shrink Ray</i> → she mocks the player for it</li><li><b>Score</b>, <b>Strokes Per Minute</b>, <b>Small / Medium / Large Strokes</b>, <b>Items Used</b>, <b>Last Item Type Used</b></li></ul></li><li><b>ALL must hold</b> / <b>ANY may hold</b>. <b>ALWAYS PLAYS</b> keeps a block outside every branch.</li></ul>
+<p><b>PREVIEW AS IF</b> lets you pretend to be a player (score, attempt, last item…) and watch which branch wins. <b>⟲ AT REST</b> resets it.</p>
+<p>Blocks can also carry <b>＋ ALTERNATIVE</b> versions (a different line, image or framing). One is picked at random. Pin <b>◉</b> an alternative to preview it.</p>
+<hr>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<pre><code>… ⟲ LOOP END → ☠ THE WARDEN (boss fight: 2 attacks, a taunt, phase 2 at 50%, 2 attempts)
+                       └─ raises ⚑ beat_warden  /  ⚑ lost_to_warden
+             → ENDING FORK (grit tiers + beat_warden)</code></pre>
+<p>Test the boss with <b>▶ PLAY FROM HERE</b>. Try winning, then try pressing "I came" mid-fight to check the defeat ending.</p>
+<p>➡ <a href="../../guides/authoring/09-custom-and-override-items.html">9. Custom items and override items</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/07-loops.html"><small>← Previous</small>7. Loops</a><a class="next" href="../../guides/authoring/09-custom-and-override-items.html"><small>Next →</small>9. Custom Items and Override Items</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

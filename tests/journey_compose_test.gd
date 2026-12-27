@@ -227,17 +227,77 @@ func test_parent_graph_is_not_mutated() -> void:
 	assert_bool((parent["nodes"] as Dictionary).has("b")).is_false()
 
 
-func test_storyboard_name_survives_the_round_trip() -> void:
-	# The loader inflates a storyboard from a fixed key list, so a field missing from EITHER direction is
-	# dropped between the builder and the save — the same trap that has eaten several fields already.
-	var saved := JourneyData.coerce_node_save_data(
-		"storyboard", {"name": "She finds out", "coins": 5, "item": "", "lines": []}
+# ── Aftercare links ──────────────────────────────────────────────────────────
+
+
+func _node(type: String, outs: Array, aftercare: String = "") -> Dictionary:
+	var out: Array = []
+	for target: String in outs:
+		out.append({"to": target})
+	var node: Dictionary = {"type": type, "data": {}, "out": out}
+	if aftercare != "":
+		node[JourneyGraph.AFTERCARE_KEY] = aftercare
+	return node
+
+
+# start → a → boss → b (end). The boss links its own aftercare chain care1 → care2.
+func _parent_with_aftercare() -> Dictionary:
+	return {
+		"start": "a",
+		"nodes":
+		{
+			"a": _node("round", ["boss"]),
+			"boss": _node("round", ["b"], "care1"),
+			"b": _node("round", []),
+			"care1": _node("storyboard", ["care2"]),
+			"care2": _node("round", []),
+		},
+	}
+
+
+func test_compose_sets_a_parent_rounds_link() -> void:
+	var delta := {
+		"nodes": {"r_care": _node("storyboard", [])},
+		"aftercare_links": [{"node": "a", "to": "r_care"}],
+	}
+	var out := JourneyCompose.compose_graph(_parent_with_aftercare(), delta)
+	assert_array(out["errors"]).is_empty()
+	assert_str(JourneyGraph.aftercare_of(out["graph"], "a")).is_equal("r_care")
+
+
+func test_compose_replaces_the_parents_link_without_touching_the_parent() -> void:
+	var parent := _parent_with_aftercare()
+	var delta := {
+		"nodes": {"r_care": _node("storyboard", [])},
+		"aftercare_links": [{"node": "boss", "to": "r_care"}],
+	}
+	var out := JourneyCompose.compose_graph(parent, delta)
+	assert_str(JourneyGraph.aftercare_of(out["graph"], "boss")).is_equal("r_care")
+	assert_str(JourneyGraph.aftercare_of(parent, "boss")).is_equal("care1")  # parent unchanged
+
+
+func test_compose_breaks_loudly_on_a_bad_link() -> void:
+	var delta := {
+		"aftercare_links":
+		[
+			{"node": "nope", "to": "care1"},
+			{"node": "care1", "to": "care2"},  # a storyboard, not a round
+			{"node": "a", "to": "nope"},
+		]
+	}
+	var kinds: Array = []
+	for e: Dictionary in JourneyCompose.compose_graph(_parent_with_aftercare(), delta)["errors"]:
+		kinds.append(str(e["kind"]))
+	assert_array(kinds).contains_exactly(
+		["missing_aftercare_node", "aftercare_not_round", "missing_aftercare_target"]
 	)
-	assert_str(str(saved["name"])).is_equal("She finds out")
 
 
-func test_a_storyboard_without_a_name_saves_a_blank_one() -> void:
-	# Blank rather than absent: the caption falls back to "STORYBOARD n" on an empty string, and a
-	# missing key would read the same way — but writing it keeps every storyboard the same shape.
-	var saved := JourneyData.coerce_node_save_data("storyboard", {"coins": 0, "lines": []})
-	assert_str(str(saved["name"])).is_equal("")
+# The hold text travels with the link an old rendition lays over a parent round.
+func test_an_aftercare_link_carries_its_hold_text() -> void:
+	var delta := {
+		"nodes": {"r_care": _node("storyboard", [])},
+		"aftercare_links": [{"node": "a", "to": "r_care", "text": "Kneel"}],
+	}
+	var out := JourneyCompose.compose_graph(_parent_with_aftercare(), delta)
+	assert_str(JourneyGraph.aftercare_text_of(out["graph"], "a")).is_equal("Kneel")

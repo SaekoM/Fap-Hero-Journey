@@ -36,7 +36,8 @@ const BANKED_HOLD_SECS: float = 0.8
 const JACKPOT_HOLD_SECS: float = 2.4
 
 var _definition: Dictionary
-var _accent: Color = Color.WHITE  # the creator's accent colour, or the app's
+var _style: JourneyStyle = null
+var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _game: DoubleOrNothingGame
 var _device: MiniGameDevice
 var _slices: Array[Dictionary] = []
@@ -62,10 +63,12 @@ func setup(
 	definition: Dictionary,
 	game: DoubleOrNothingGame,
 	device: MiniGameDevice,
-	character: GameCharacterView
+	character: GameCharacterView,
+	style: JourneyStyle = null
 ) -> void:
 	_definition = definition
-	_accent = MiniGameLibrary.accent_color(definition)
+	_style = style if style != null else JourneyStyle.app_style(definition)
+	_accent = _style.accent
 	_character = character
 	_game = game
 	_device = device
@@ -91,14 +94,17 @@ func _build_table() -> void:
 	var odds: int = int(_definition["knobs"]["odds"])
 	_wheel = LuckWheelView.new()
 	_wheel.slices = _slices
+	_wheel.look = str(_definition.get("wheel", LuckWheel.DEFAULT_LOOK))
+	_wheel.style = _style
 	_wheel.accent = _accent
 	_wheel.custom_minimum_size = Vector2(260, 260)
 	_wheel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(_wheel)
 	# The odds in words, with each kind's shape, so neither reading rests on colour.
-	column.add_child(
-		_label("●  %d%% WIN     ✕  %d%% BUST" % [odds, 100 - odds], UITheme.WHITE_SOFT, 14)
+	var odds_in_words: String = (
+		"●  %d%% %s     ✕  %d%% %s" % [odds, _word("win"), 100 - odds, _word("bust")]
 	)
+	column.add_child(_label(odds_in_words, _style.text, 14))
 
 	_tower = VBoxContainer.new()
 	_tower.add_theme_constant_override("separation", 4)
@@ -109,10 +115,10 @@ func _build_table() -> void:
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 12)
-	_cash_btn = _button("CASH OUT", UITheme.PURPLE_BRIGHT)
+	_cash_btn = _button(_word("cash_out"), _style.second)
 	_cash_btn.pressed.connect(_cash_out)
 	buttons.add_child(_cash_btn)
-	_spin_btn = _button("SPIN  (E)", _accent)
+	_spin_btn = _button("%s  (E)" % _word("spin"), _accent)
 	_spin_btn.pressed.connect(_spin)
 	buttons.add_child(_spin_btn)
 	column.add_child(buttons)
@@ -133,17 +139,18 @@ func _refresh_tower(just_climbed: bool) -> void:
 		var label: String = str(rung.get("label", ""))
 		var prize: String = MiniGameScreen.describe_rewards(rung.get("rewards", {}))
 		var text: String = (
-			"RUNG %d%s   %s"
+			"%s %d%s   %s"
 			% [
+				_word("rung"),
 				number,
 				("  " + label.to_upper()) if label != "" else "",
 				prize if prize != "" else "—"
 			]
 		)
 		if held:
-			text = "★  " + text + "   ◀ HOLDING"
+			text = "★  " + text + "   ◀ " + _word("holding")
 		elif next:
-			text = text + "   ◀ NEXT"
+			text = text + "   ◀ " + _word("next")
 		var row: PanelContainer = _rung_row(text, held, next)
 		_tower.add_child(row)
 		if held and just_climbed:
@@ -155,14 +162,14 @@ func _refresh_tower(just_climbed: bool) -> void:
 
 func _rung_row(text: String, held: bool, next: bool) -> PanelContainer:
 	var row: PanelContainer = PanelContainer.new()
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = UITheme.PANEL_BG_DEEP if not held else Color(_accent, 0.22)
-	style.border_color = (_accent if held else Color(_accent, 0.35 if next else 0.15))
-	style.set_border_width_all(2 if held else 1)
-	style.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	style.set_content_margin_all(8)
-	row.add_theme_stylebox_override("panel", style)
-	var color: Color = UITheme.WHITE_SOFT if held or next else UITheme.TEXT_HINT
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = _style.surface_card if not held else Color(_accent, 0.22)
+	box.border_color = (_accent if held else Color(_accent, 0.35 if next else 0.15))
+	box.set_border_width_all(2 if held else 1)
+	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
+	box.set_content_margin_all(8)
+	row.add_theme_stylebox_override("panel", box)
+	var color: Color = _style.text if held or next else _style.text_dim
 	row.add_child(_label(text, color, 15 if held else 13))
 	return row
 
@@ -181,7 +188,7 @@ func _cash_out() -> void:
 	waiting_changed.emit(false)
 	# A small "banked" moment: a smart stop deserves a nod, not a win's fanfare.
 	UISound.banked()
-	_feedback.text = "BANKED"
+	_feedback.text = _word("banked")
 	_pulse(_row_for(_game.rung), 1.15)
 	await get_tree().create_timer(BANKED_HOLD_SECS).timeout
 	if is_inside_tree():
@@ -195,7 +202,7 @@ func _spin() -> void:
 	waiting_changed.emit(false)
 	_cash_btn.disabled = true
 	_spin_btn.disabled = true
-	_feedback.text = "SPINNING…"
+	_feedback.text = _word("spinning")
 	_react("idle")
 
 	var won: bool = _game.risk()  # decided now, by the seeded game; the wheel only shows it
@@ -239,13 +246,13 @@ func _landed(won: bool) -> void:
 		if is_inside_tree():
 			_device.ease_out()
 			_done = true
-			finished.emit(_game.outcome, "JACKPOT — YOU WON IT ALL")
+			finished.emit(_game.outcome, "%s — %s" % [_word("jackpot"), _word("won_all")])
 		return
 	if won:
 		var climb: float = float(_game.rung - 1) / maxf(1.0, float(_rung_count() - 1))
 		UISound.win_sting(1.0 + FANFARE_STEP * (_game.rung - 2), _game.rung >= FULL_FANFARE_RUNG)
 		_react("win")
-		_feedback.text = "WIN — UP A RUNG"
+		_feedback.text = _word("climbed")
 		_burst(climb)
 		await _fly_prize_to(_game.rung)
 		if not is_inside_tree():
@@ -253,7 +260,7 @@ func _landed(won: bool) -> void:
 	else:
 		UISound.bust_sting()
 		_react("bust")
-		_feedback.text = "BUST"
+		_feedback.text = _word("bust")
 		_crack_tower()
 		_device.stop()
 	await get_tree().create_timer(LANDED_HOLD_SECS).timeout
@@ -261,7 +268,7 @@ func _landed(won: bool) -> void:
 		return
 	if _game.is_finished():
 		_done = true
-		finished.emit(_game.outcome, "YOU WON IT ALL" if won else "BUST")
+		finished.emit(_game.outcome, _word("won_all") if won else _word("bust"))
 		return
 	# The tower already shows the new rung: the prize flew into it (_fly_prize_to).
 	_locked = false
@@ -298,7 +305,7 @@ func _pulse(row: Control, from_scale: float) -> void:
 # a first-rung win pops, a climb near the top showers.
 func _burst(strength: float) -> void:
 	var radius: float = minf(_wheel.size.x, _wheel.size.y) / 2.0 - 20.0
-	MiniGameFx.burst(_wheel, _wheel.size / 2.0 + Vector2(0.0, -radius), strength)
+	MiniGameFx.burst(_wheel, _wheel.size / 2.0 + Vector2(0.0, -radius), strength, _style)
 
 
 # The prize just won lifts off the wheel and flies to its place in the tower, which then shows it HOLDING.
@@ -333,12 +340,12 @@ func _fly_prize_to(number: int) -> void:
 func _jackpot() -> void:
 	UISound.jackpot_sting()
 	_react("win")
-	_feedback.text = "THE TOP RUNG"
+	_feedback.text = _word("top")
 	_refresh_tower(true)
 	create_tween().tween_property(_wheel, "gold", 1.0, 0.6)
 	_burst(1.0)
 	get_tree().create_timer(0.35).timeout.connect(func() -> void: _burst(1.0))
-	MiniGameFx.show_banner(self, "JACKPOT", JACKPOT_HOLD_SECS)
+	MiniGameFx.show_banner(self, _word("jackpot"), JACKPOT_HOLD_SECS, _style)
 	await get_tree().create_timer(JACKPOT_HOLD_SECS).timeout
 
 
@@ -386,27 +393,49 @@ func _react(moment: String) -> void:
 		_character.show_moment(moment)
 
 
+# One of this game's words: the creator's if they changed it, otherwise the app's own (MiniGameWords).
+func _word(key: String) -> String:
+	return MiniGameWords.word(_definition, key)
+
+
 func _label(text: String, color: Color, font_size: int) -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(label, color, UITheme.story_font_size(font_size))
+	_style.style_label(label, color, UITheme.story_font_size(font_size))
 	return label
 
 
 func _button(text: String, accent: Color) -> Button:
 	var button: Button = Button.new()
 	button.text = text
-	UITheme.style_button(button, accent)
+	StylePanel.style_button(button, accent, _style)
 	return button
 
 
-# The wheel: WIN and BUST slices round a disc that turns under a fixed pointer at the top. Each WIN slice
-# carries a ● and each BUST slice a ✕, so the wheel reads without colour.
+# The wheel: WIN and BUST slices that turn under a fixed pointer at the top. Each WIN slice carries a ● and each
+# BUST slice a ✕, so it reads without colour. It is drawn as a prize wheel, which keeps its own colours, or as a
+# plain ring made of the shared shapes, which takes the material of the journey's style.
 class LuckWheelView:
 	extends Control
 
+	const EDGE_MARGIN: float = 20.0
+	const RING_WIDTH: float = 44.0
+	# Between one slice of the ring and the next, in radians.
+	const RING_GAP: float = 0.03
+	const GLYPH_FONT_SIZE: int = 16
+	const GLYPH_OFFSET: Vector2 = Vector2(-6.0, 6.0)
+	# A slice of the ring narrower than this at its middle is left without a glyph, which wouldn't fit.
+	const GLYPH_ROOM: float = 18.0
+	const POINTER_HALF_WIDTH: float = 12.0
+	const POINTER_LENGTH: float = 26.0
+	# How far into the ring the pointer's tip reaches, as a share of the ring's width.
+	const POINTER_REACH: float = 0.35
+
 	var slices: Array[Dictionary] = []
+	var look: String = LuckWheel.DEFAULT_LOOK
+	# The game's style; the view sets it. Until then, the app's own.
+	var style: JourneyStyle = JourneyStyle.app_style()
 	var accent: Color = Color.WHITE  # the colour of the WIN slices
 	var rotation_turn: float = 0.0  # whole turns; the point -rotation_turn sits under the pointer
 	# 0–1: how far the WIN slices have turned gold (the jackpot). Faded in, never snapped.
@@ -416,8 +445,51 @@ class LuckWheelView:
 			queue_redraw()
 
 	func _draw() -> void:
+		if look == LuckWheel.LOOK_RING:
+			_draw_ring()
+		else:
+			_draw_prize_wheel()
+
+	# The plain ring: each slice an arc with a gap either side, the middle left open.
+	func _draw_ring() -> void:
 		var center: Vector2 = size / 2.0
-		var radius: float = minf(size.x, size.y) / 2.0 - 20.0
+		var outer: float = minf(size.x, size.y) / 2.0 - EDGE_MARGIN
+		var middle: float = outer - RING_WIDTH / 2.0
+		var font: Font = ThemeDB.fallback_font
+		for slice: Dictionary in slices:
+			var from: float = _angle(float(slice["start"])) + RING_GAP / 2.0
+			var to: float = _angle(float(slice["end"])) - RING_GAP / 2.0
+			var won: bool = bool(slice["win"])
+			var fill: Color = (
+				accent.lerp(UITheme.AMBER, gold) if won else style.mark_colour(UITheme.DANGER)
+			)
+			MiniGameDraw.ring_segment(self, center, middle, RING_WIDTH, from, to, fill, style)
+			if (to - from) * middle >= GLYPH_ROOM:
+				var at: Vector2 = center + Vector2.from_angle((from + to) / 2.0) * middle
+				draw_string(
+					font,
+					at + GLYPH_OFFSET,
+					"●" if won else "✕",
+					HORIZONTAL_ALIGNMENT_LEFT,
+					-1,
+					GLYPH_FONT_SIZE,
+					UITheme.text_on(fill)
+				)
+		var tip: Vector2 = center + Vector2(0.0, -outer + RING_WIDTH * POINTER_REACH)
+		draw_colored_polygon(
+			PackedVector2Array(
+				[
+					tip,
+					tip + Vector2(-POINTER_HALF_WIDTH, -POINTER_LENGTH),
+					tip + Vector2(POINTER_HALF_WIDTH, -POINTER_LENGTH),
+				]
+			),
+			style.text
+		)
+
+	func _draw_prize_wheel() -> void:
+		var center: Vector2 = size / 2.0
+		var radius: float = minf(size.x, size.y) / 2.0 - EDGE_MARGIN
 		var font: Font = ThemeDB.fallback_font
 		for slice: Dictionary in slices:
 			var from: float = _angle(float(slice["start"]))

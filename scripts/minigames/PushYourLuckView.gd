@@ -82,16 +82,17 @@ const TILE_COUNT_FONT_SIZE: int = 20
 const TILE_NAME_FONT_SIZE: int = 10
 const TILE_PULSE_SCALE: float = 1.2
 const TILE_PULSE_SECS: float = 0.3
-# The bag's tiles, in the order they're shown: [token, name, whether it's bad news].
+# The bag's tiles, in the order they're shown: [token, which of the game's words names it, whether it's bad news].
 const BAG_TILES: Array = [
-	[PushYourLuckGame.TOKEN_VALUE, "VALUE", false],
-	[PushYourLuckGame.TOKEN_TRAP, "TRAPS", true],
-	[PushYourLuckGame.TOKEN_SHIELD, "SHIELDS", false],
-	[PushYourLuckGame.TOKEN_DOUBLER, "DOUBLERS", false],
+	[PushYourLuckGame.TOKEN_VALUE, "value", false],
+	[PushYourLuckGame.TOKEN_TRAP, "traps", true],
+	[PushYourLuckGame.TOKEN_SHIELD, "shields", false],
+	[PushYourLuckGame.TOKEN_DOUBLER, "doublers", false],
 ]
 
 var _definition: Dictionary
-var _accent: Color = Color.WHITE  # the creator's accent colour, or the app's
+var _style: JourneyStyle = null
+var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _game: PushYourLuckGame
 var _character: GameCharacterView = null  # stands outside the panel; owned by MiniGameScreen
 var _device: MiniGameDevice
@@ -121,10 +122,12 @@ func setup(
 	definition: Dictionary,
 	game: PushYourLuckGame,
 	device: MiniGameDevice,
-	character: GameCharacterView
+	character: GameCharacterView,
+	style: JourneyStyle = null
 ) -> void:
 	_definition = definition
-	_accent = MiniGameLibrary.accent_color(definition)
+	_style = style if style != null else JourneyStyle.app_style(definition)
+	_accent = _style.accent
 	_game = game
 	_device = device
 	_character = character
@@ -141,6 +144,7 @@ func setup(
 func _build() -> void:
 	_stack = PushStackStage.new()
 	_stack.art = StackArt.art_for(str(_definition.get("stack", StackArt.DEFAULT_STYLE)))
+	_stack.style = _style
 	_stack.accent = _accent
 	_stack.most_pieces = _game.safe_tokens_at_start() + 1
 	_stack.custom_minimum_size.x = STACK_WIDTH
@@ -153,13 +157,14 @@ func _build() -> void:
 	add_child(column)
 	_pot_label = _label(_accent, POT_FONT_SIZE)
 	column.add_child(_pot_label)
-	_risk_label = _label(UITheme.WHITE_SOFT, 18)
+	_risk_label = _label(_style.text, 18)
 	column.add_child(_risk_label)
 	_risk_meter = RiskMeter.new()
+	_risk_meter.style = _style
 	_risk_meter.accent = _accent
 	column.add_child(_risk_meter)
 	column.add_child(_build_bag_tiles())
-	_next_label = _label(UITheme.TEXT_HINT, 13)
+	_next_label = _label(_style.text_dim, 13)
 	column.add_child(_next_label)
 	_tiers_list = VBoxContainer.new()
 	_tiers_list.add_theme_constant_override("separation", 4)
@@ -170,10 +175,10 @@ func _build() -> void:
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 12)
-	_bank_btn = _button("BANK", UITheme.PURPLE_BRIGHT)
+	_bank_btn = _button(_word("bank"), _style.second)
 	_bank_btn.pressed.connect(_bank)
 	buttons.add_child(_bank_btn)
-	_push_btn = _button("PUSH  (E)", _accent)
+	_push_btn = _button("%s  (E)" % _word("push"), _accent)
 	_push_btn.pressed.connect(_push)
 	buttons.add_child(_push_btn)
 	column.add_child(buttons)
@@ -188,7 +193,7 @@ func _build_bag_tiles() -> Control:
 	for spec: Array in BAG_TILES:
 		var token: String = spec[0]
 		if _game.tokens_at_start(token) > 0:
-			tiles.add_child(_bag_tile(token, spec[1], spec[2]))
+			tiles.add_child(_bag_tile(token, _word(spec[1]), spec[2]))
 	return tiles
 
 
@@ -196,20 +201,20 @@ func _bag_tile(token: String, tile_name: String, is_bad_news: bool) -> PanelCont
 	var colour: Color = UITheme.DANGER if is_bad_news else StackArt.kind_colour(token, _accent)
 	var tile: PanelContainer = PanelContainer.new()
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = UITheme.PANEL_BG_DEEP
-	style.border_color = Color(colour, 0.6)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	style.set_content_margin_all(4)
-	tile.add_theme_stylebox_override("panel", style)
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = _style.surface_card
+	box.border_color = Color(colour, 0.6)
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
+	box.set_content_margin_all(4)
+	tile.add_theme_stylebox_override("panel", box)
 	var stacked: VBoxContainer = VBoxContainer.new()
 	stacked.add_theme_constant_override("separation", 0)
 	tile.add_child(stacked)
 	var count: Label = _label(colour, TILE_COUNT_FONT_SIZE)
 	_tile_counts[token] = count
 	stacked.add_child(count)
-	stacked.add_child(_label(UITheme.TEXT_HINT, TILE_NAME_FONT_SIZE, tile_name))
+	stacked.add_child(_label(_style.text_dim, TILE_NAME_FONT_SIZE, tile_name))
 	return tile
 
 
@@ -251,12 +256,12 @@ func _bank() -> void:
 	_device.play_axis_moves_then(MiniGameAxes.WIN_NOD, _device.ease_out)
 	_stack.settle()
 	_stack.sweep_to(_point_in_stack(_pot_label))
-	_show_stamp("BANKED", _accent)
+	_show_stamp(_word("banked"), _accent)
 	if is_instance_valid(_held_row):
-		MiniGameFx.burst(_held_row, _held_row.size / 2.0, BANKED_BURST_STRENGTH)
+		MiniGameFx.burst(_held_row, _held_row.size / 2.0, BANKED_BURST_STRENGTH, _style)
 	await get_tree().create_timer(BANKED_HOLD_SECS).timeout
 	if is_inside_tree():
-		finished.emit(_game.final_tier_id(_tiers()), "BANKED  %d" % _game.pot)
+		finished.emit(_game.final_tier_id(_tiers()), "%s  %d" % [_word("banked"), _game.pot])
 
 
 func _push() -> void:
@@ -307,9 +312,9 @@ func _land_piece() -> void:
 	_feedback.text = _landing_words(tier_now, tier_rose)
 	_play_landing_sound(tier_rose)
 	if _game.was_big_draw():
-		MiniGameFx.burst(_stack, _stack.top_point(), BIG_DRAW_BURST_STRENGTH)
+		MiniGameFx.burst(_stack, _stack.top_point(), BIG_DRAW_BURST_STRENGTH, _style)
 	elif _game.last_token == PushYourLuckGame.TOKEN_DOUBLER:
-		MiniGameFx.burst(_stack, _stack.top_point(), DOUBLER_BURST_STRENGTH)
+		MiniGameFx.burst(_stack, _stack.top_point(), DOUBLER_BURST_STRENGTH, _style)
 	if tier_rose:
 		_celebrate_tier_up(held_row_before)
 	if _game.is_finished():
@@ -327,7 +332,7 @@ func _block_trap() -> void:
 	_stack.shields_up = _game.shields_held
 	UISound.gauge_shield_block()
 	_react("win")
-	_feedback.text = "TRAP!  THE SHIELD HELD"
+	_feedback.text = _word("shield_held")
 	_refresh()
 	if _game.is_finished():
 		_clear_bag()
@@ -349,15 +354,16 @@ func _landing_words(tier_now: String, tier_rose: bool) -> String:
 	var words: PackedStringArray = []
 	match _game.last_token:
 		PushYourLuckGame.TOKEN_SHIELD:
-			words.append("SHIELD!")
+			words.append(_word("shield_drawn"))
 		PushYourLuckGame.TOKEN_DOUBLER:
-			words.append("DOUBLED!")
+			words.append(_word("doubled"))
 	if tier_rose:
-		words.append("TIER UP — %s" % MiniGameResolver.tier_name(_definition, tier_now).to_upper())
+		var tier_reached: String = MiniGameResolver.tier_name(_definition, tier_now).to_upper()
+		words.append("%s — %s" % [_word("tier_up"), tier_reached])
 	if _game.was_close_call():
-		words.append("CLOSE CALL!")
+		words.append(_word("close_call"))
 	if _game.was_big_draw():
-		words.append("BIG DRAW!")
+		words.append(_word("big_draw"))
 	return "   ".join(words)
 
 
@@ -387,7 +393,7 @@ func _celebrate_tier_up(from: Vector2) -> void:
 	row.scale = Vector2(ROW_PULSE_SCALE, ROW_PULSE_SCALE)
 	var pulse: Tween = row.create_tween()
 	pulse.tween_property(row, "scale", Vector2.ONE, ROW_PULSE_SECS).set_trans(Tween.TRANS_BACK)
-	MiniGameFx.burst(row, row.size / 2.0, TIER_UP_BURST_STRENGTH)
+	MiniGameFx.burst(row, row.size / 2.0, TIER_UP_BURST_STRENGTH, _style)
 	if from == Vector2.ZERO:
 		return
 	var star: Label = _label(UITheme.AMBER, GAIN_FONT_SIZE, "★")
@@ -417,10 +423,11 @@ func _bust() -> void:
 	_next_label.text = ""
 	_refresh_bag()
 	_shatter_pot()
-	_show_stamp("BUST", UITheme.DANGER)
+	_show_stamp(_word("bust"), UITheme.DANGER)
 	await get_tree().create_timer(BUST_HOLD_SECS).timeout
 	if is_inside_tree():
-		finished.emit(PushYourLuckGame.OUTCOME_BUSTED, "BUST  —  LOST %d" % _game.pot)
+		var lost: String = "%s  —  %s %d" % [_word("bust"), _word("lost"), _game.pot]
+		finished.emit(PushYourLuckGame.OUTCOME_BUSTED, lost)
 
 
 # Everything worth drawing is out, so it banks by itself: the stack turns gold, with the jackpot's sound, a banner and
@@ -428,17 +435,20 @@ func _bust() -> void:
 func _clear_bag() -> void:
 	_done = true
 	UISound.jackpot_sting()
-	_feedback.text = "NOTHING LEFT BUT TRAPS"
+	_feedback.text = _word("only_traps")
 	_device.play_axis_moves_then(MiniGameAxes.WIN_NOD, _device.ease_out)
 	_stack.turn_gold()
-	MiniGameFx.burst(_stack, _stack.top_point(), 1.0)
+	MiniGameFx.burst(_stack, _stack.top_point(), 1.0, _style)
 	var second_burst: Tween = create_tween()
 	second_burst.tween_interval(TOP_SECOND_BURST_SECS)
-	second_burst.tween_callback(func() -> void: MiniGameFx.burst(_stack, _stack.top_point(), 1.0))
-	MiniGameFx.show_banner(self, "BAG CLEARED", TOP_HOLD_SECS)
+	second_burst.tween_callback(
+		func() -> void: MiniGameFx.burst(_stack, _stack.top_point(), 1.0, _style)
+	)
+	MiniGameFx.show_banner(self, _word("cleared"), TOP_HOLD_SECS, _style)
 	await get_tree().create_timer(TOP_HOLD_SECS).timeout
 	if is_inside_tree():
-		finished.emit(_game.final_tier_id(_tiers()), "BAG CLEARED  —  %d" % _game.pot)
+		var cleared: String = "%s  —  %d" % [_word("cleared"), _game.pot]
+		finished.emit(_game.final_tier_id(_tiers()), cleared)
 
 
 # Auto-advance ran out while the player was deciding: they keep what they hold.
@@ -448,14 +458,15 @@ func time_out() -> void:
 	_done = true
 	_game.bank()
 	_device.ease_out()
-	finished.emit(_game.final_tier_id(_tiers()), "TIME'S UP  —  BANKED %d" % _game.pot)
+	var kept: String = "TIME'S UP  —  %s %d" % [_word("banked"), _game.pot]
+	finished.emit(_game.final_tier_id(_tiers()), kept)
 
 
 # ── The pot ──────────────────────────────────────────────────────────────────
 
 
 func _show_pot(amount: int) -> void:
-	_pot_label.text = "POT  %d" % amount
+	_pot_label.text = "%s  %d" % [_word("pot"), amount]
 
 
 # The pot ticks up to its new amount and pulses.
@@ -526,9 +537,9 @@ func _refresh() -> void:
 		_show_risk(risk)
 		var gain: Vector2i = _game.next_gain_range()
 		_next_label.text = (
-			"NEXT VALUE  +%d TO +%d" % [gain.x, gain.y]
+			"%s  +%d TO +%d" % [_word("next_value"), gain.x, gain.y]
 			if _game.tokens_left(PushYourLuckGame.TOKEN_VALUE) > 0
-			else "NO VALUE LEFT IN THE BAG"
+			else _word("no_value")
 		)
 	_refresh_tiers()
 
@@ -536,14 +547,21 @@ func _refresh() -> void:
 # The risk in words and as a bar, with the sum behind it, so the player can check it against the bag.
 func _show_risk(risk: int) -> void:
 	if _game.shields_held > 0:
-		_risk_label.text = "BUST RISK  0%%  —  SHIELD UP (%d)" % _game.shields_held
+		_risk_label.text = (
+			"%s  0%%  —  %s (%d)" % [_word("risk"), _word("shield_up"), _game.shields_held]
+		)
 	else:
 		_risk_label.text = (
-			"BUST RISK  %d%%  (%d IN %d)"
-			% [risk, _game.tokens_left(PushYourLuckGame.TOKEN_TRAP), _game.total_tokens_left()]
+			"%s  %d%%  (%d IN %d)"
+			% [
+				_word("risk"),
+				risk,
+				_game.tokens_left(PushYourLuckGame.TOKEN_TRAP),
+				_game.total_tokens_left()
+			]
 		)
-	var colour: Color = UITheme.DANGER if risk >= WARNING_RISK_PCT else UITheme.WHITE_SOFT
-	UITheme.style_label(_risk_label, colour, UITheme.story_font_size(18))
+	var colour: Color = UITheme.DANGER if risk >= WARNING_RISK_PCT else _style.text
+	_style.style_label(_risk_label, colour, UITheme.story_font_size(18))
 	_risk_meter.set_risk(risk / 100.0)
 
 
@@ -579,13 +597,13 @@ func _refresh_tiers() -> void:
 
 func _tier_row(tier: Dictionary, held: bool) -> PanelContainer:
 	var row: PanelContainer = PanelContainer.new()
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(_accent, 0.22) if held else UITheme.PANEL_BG_DEEP
-	style.border_color = _accent if held else Color(_accent, 0.2)
-	style.set_border_width_all(2 if held else 1)
-	style.set_corner_radius_all(UITheme.CORNER_RADIUS)
-	style.set_content_margin_all(6)
-	row.add_theme_stylebox_override("panel", style)
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = Color(_accent, 0.22) if held else _style.surface_card
+	box.border_color = _accent if held else Color(_accent, 0.2)
+	box.set_border_width_all(2 if held else 1)
+	box.set_corner_radius_all(UITheme.CORNER_RADIUS)
+	box.set_content_margin_all(6)
+	row.add_theme_stylebox_override("panel", box)
 	var prize: String = MiniGameScreen.describe_rewards(tier.get("rewards", {}))
 	var text: String = (
 		"%s  %s  (%d+)%s"
@@ -596,7 +614,7 @@ func _tier_row(tier: Dictionary, held: bool) -> PanelContainer:
 			"   " + prize if prize != "" else "",
 		]
 	)
-	row.add_child(_label(UITheme.WHITE_SOFT if held else UITheme.TEXT_HINT, 13, text))
+	row.add_child(_label(_style.text if held else _style.text_dim, 13, text))
 	return row
 
 
@@ -605,7 +623,7 @@ func _float_draw() -> void:
 	var text: String = "+%d" % _game.last_gain
 	match _game.last_token:
 		PushYourLuckGame.TOKEN_SHIELD:
-			text = "SHIELD"
+			text = _word("shield")
 		PushYourLuckGame.TOKEN_DOUBLER:
 			text = "×2"
 	var font_size: int = BIG_GAIN_FONT_SIZE if _game.was_big_draw() else GAIN_FONT_SIZE
@@ -667,18 +685,23 @@ func _react(moment: String) -> void:
 		_character.show_moment(moment)
 
 
+# One of this game's words: the creator's if they changed it, otherwise the app's own (MiniGameWords).
+func _word(key: String) -> String:
+	return MiniGameWords.word(_definition, key)
+
+
 func _label(color: Color, font_size: int, text: String = "") -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(label, color, UITheme.story_font_size(font_size))
+	_style.style_label(label, color, UITheme.story_font_size(font_size))
 	return label
 
 
 func _button(text: String, accent: Color) -> Button:
 	var button: Button = Button.new()
 	button.text = text
-	UITheme.style_button(button, accent)
+	StylePanel.style_button(button, accent, _style)
 	return button
 
 
@@ -690,6 +713,8 @@ class RiskMeter:
 	const TICK_COUNT: int = 10
 	const MOVE_SECS: float = 0.3
 
+	# The game's style; the view sets it. Until then, the app's own.
+	var style: JourneyStyle = JourneyStyle.app_style()
 	var accent: Color = Color.WHITE
 	var _risk: float = 0.0  # 0–1
 
@@ -707,11 +732,11 @@ class RiskMeter:
 
 	func _draw() -> void:
 		var bar: Rect2 = Rect2(Vector2.ZERO, size)
-		draw_rect(bar, UITheme.BAR_BG)
+		MiniGameDraw.well(self, bar, style)
 		var colour: Color = accent.lerp(UITheme.DANGER, _risk)
-		draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * _risk, size.y)), colour)
-		var tick_colour: Color = Color(UITheme.TEXT_HINT, 0.5)
+		MiniGameDraw.slab(self, Rect2(Vector2.ZERO, Vector2(size.x * _risk, size.y)), colour, style)
+		var tick_colour: Color = Color(style.text_dim, 0.5)
 		for tick: int in range(1, TICK_COUNT):
 			var x: float = size.x * tick / TICK_COUNT
 			draw_line(Vector2(x, 0.0), Vector2(x, size.y), tick_colour, 1.0)
-		draw_rect(bar, UITheme.PURPLE_MID, false, 1.0)
+		MiniGameDraw.well_edge(self, bar, style)

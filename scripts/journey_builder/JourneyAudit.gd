@@ -103,6 +103,8 @@ static func audit(graph: Dictionary, ctx: Dictionary) -> Dictionary:
 	findings.append_array(_flag_findings(graph, ctx))
 	findings.append_array(_counter_name_findings(graph, ctx))
 	findings.append_array(_default_choice_findings(graph))
+	findings.append_array(_ending_choice_findings(graph))
+	findings.append_array(sequel_choice_findings(graph))
 	findings.append_array(_axis_effect_findings(graph))
 	findings.append_array(multi_axis_tag_findings(ctx))
 	findings.append_array(minigame_tag_findings(graph, ctx))
@@ -117,6 +119,21 @@ static func audit(graph: Dictionary, ctx: Dictionary) -> Dictionary:
 		"counters": visits.get("counters", []),
 		"stats": _statistics(graph, ctx, flow, visits),
 	}
+
+
+# How long a run of `graph` takes on average, in ms: the Monte-Carlo pass alone, with none of the
+# findings an audit also works out. For asking the same graph from another start (a sequel's STARTS FROM
+# node), where only the length is wanted. `ctx` as for audit.
+static func average_duration_ms(graph: Dictionary, ctx: Dictionary) -> int:
+	var rng := RandomNumberGenerator.new()
+	if ctx.has("rng_seed"):
+		rng.seed = int(ctx["rng_seed"])
+	else:
+		rng.randomize()
+	var visits: Dictionary = simulate(
+		_normalize_rounds(graph), ctx, int(ctx.get("mc_runs", DEFAULT_MC_RUNS)), rng
+	)
+	return int(visits.get("avg_duration_ms", 0.0))
 
 
 # Journey-wide summary numbers for the report's stats strip. Route bounds come
@@ -2141,6 +2158,67 @@ static func _minigame_tier_findings(graph: Dictionary, ctx: Dictionary) -> Array
 
 # A conditional fork's default choice is its fallback, so a requirement on it never applies: the player
 # can always pick it, and the game takes it whenever nothing is met.
+# A fork choice connected to nothing ends the run when it is taken. That is a way to make an ending, and also
+# what a choice the author forgot to connect looks like, so each one is listed for them to check.
+static func _ending_choice_findings(graph: Dictionary) -> Array:
+	var out: Array = []
+	for nid: Variant in graph.get("nodes", {}):
+		var node: Dictionary = (graph["nodes"] as Dictionary)[nid]
+		if str(node.get("type", "")) != "fork":
+			continue
+		for index: int in JourneyGraph.choices_that_end_the_run(node.get("out", [])):
+			(
+				out
+				. append(
+					_finding(
+						SEV_INFO,
+						"choice_ends_the_run",
+						str(nid),
+						index,
+						(
+							"Choice %d is connected to nothing, so the run ends when it is taken. Connect it if that is not meant."
+							% (index + 1)
+						)
+					)
+				)
+			)
+	return out
+
+
+# Choices ticked ONLY WITH A SEQUEL THAT CONTINUES FROM HERE (SERIES_DESIGN.md section 3.9.4). The audit and
+# the traffic play them as a player who has the sequel would, so they are counted as available; one line
+# says so, for the whole journey.
+static func sequel_choice_findings(graph: Dictionary) -> Array:
+	var nodes: Dictionary = graph.get("nodes", {})
+	var ticked: int = 0
+	for nid: Variant in nodes:
+		var node: Dictionary = nodes[nid]
+		if str(node.get("type", "")) == "fork":
+			ticked += (
+				JourneySequel
+				. choices_needing_sequel(node.get("data", {}), node.get("out", []), nodes)
+				. size()
+			)
+	if ticked == 0:
+		return []
+	return [
+		_finding(
+			SEV_INFO,
+			"choice_needs_sequel",
+			"",
+			-1,
+			(
+				(
+					"1 choice is only offered with a sequel installed."
+					if ticked == 1
+					else "%d choices are only offered with a sequel installed." % ticked
+				)
+				+ " The audit and traffic count them as available."
+			)
+		)
+	]
+
+
 static func _default_choice_findings(graph: Dictionary) -> Array:
 	var out: Array = []
 	for nid: Variant in graph.get("nodes", {}):

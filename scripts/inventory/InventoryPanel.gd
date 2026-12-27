@@ -16,6 +16,11 @@ const SLIDE_TIME: float = 0.18
 @onready var _scroll: ScrollContainer = $Panel/VBox/Scroll
 @onready var _item_list: VBoxContainer = $Panel/VBox/Scroll/ItemList
 
+# Set by GameLoop before the panel is added: the journey's style as the player sees it (StyleInEffect.in_effect).
+# {} = the app's own, which leaves the inventory exactly as it has always been (InventoryStyle).
+var journey_style: Dictionary = {}
+var _style: JourneyStyle = null
+
 # True while an activation animation is playing — blocks further card clicks
 # until the inventory list rebuilds (cleared in _refresh).
 var _activating: bool = false
@@ -38,6 +43,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.color = Color(0, 0, 0, 0)
+	_style = StyleInEffect.for_screen(journey_style)
 	_apply_layout()
 	_apply_theme()
 	_close_btn.pressed.connect(close)
@@ -69,6 +75,8 @@ func _refresh_stats() -> void:
 	var hdr: Label = Label.new()
 	hdr.text = "STATS"
 	UITheme.style_label(hdr, UITheme.PURPLE_BRIGHT, 12, true)
+	StylePanel.reletter(hdr, _style.text_colour(_style.second), _style)
+	StyleFiles.give_heading_font(hdr, _style)
 	_stats_box.add_child(HSeparator.new())
 	_stats_box.add_child(hdr)
 
@@ -78,6 +86,7 @@ func _refresh_stats() -> void:
 		n_lbl.text = JourneyData.counter_display_name(defs, str(name)).to_upper()
 		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UITheme.style_label(n_lbl, UITheme.WHITE_SOFT, 12, false)
+		StylePanel.reletter(n_lbl, _style.text, _style)
 		row.add_child(n_lbl)
 		var v_lbl: Label = Label.new()
 		# A counter with a ceiling reads as "8 / 12": the number alone doesn't say how much is left,
@@ -90,6 +99,7 @@ func _refresh_stats() -> void:
 			else str(value)
 		)
 		UITheme.style_label(v_lbl, UITheme.PURPLE_BRIGHT, 12, true)
+		StylePanel.reletter(v_lbl, _style.text_colour(_style.second), _style)
 		row.add_child(v_lbl)
 		_stats_box.add_child(row)
 
@@ -147,15 +157,20 @@ func _refresh() -> void:
 func _make_item_row(slot_idx: int, data: Dictionary) -> Control:
 	var cls: Dictionary = _class_info(data.get("kind", ""))
 
+	var boxes: Dictionary = InventoryStyle.row_boxes(
+		cls["color"], _style, _plain_row_box(cls["color"])
+	)
 	var card: PanelContainer = PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _row_stylebox(cls["color"]))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if InventoryStyle.row_has_drawn_frame(_style):
+		card.draw.connect(func() -> void: InventoryStyle.draw_row_frame(card, _style))
 
+	var room: Vector2i = InventoryStyle.room_inside_a_row(_style)
 	var margin: MarginContainer = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 10)
+	margin.add_theme_constant_override("margin_left", room.x)
+	margin.add_theme_constant_override("margin_right", room.x)
+	margin.add_theme_constant_override("margin_top", room.y)
+	margin.add_theme_constant_override("margin_bottom", room.y)
 	card.add_child(margin)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -173,35 +188,38 @@ func _make_item_row(slot_idx: int, data: Dictionary) -> Control:
 	# the row wider and running off the panel; the class tag + duration stay visible on the right.
 	name_lbl.clip_text = true
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	name_lbl.add_theme_color_override("font_color", _style.text)
 	name_lbl.add_theme_font_size_override("font_size", 14)
+	# An item's name is a heading; what it does is story text (StyleFiles.give_story_font).
+	StyleFiles.give_heading_font(name_lbl, _style)
 	top_row.add_child(name_lbl)
 
 	# Effect class tag — buff / debuff / modifier, colour-coded.
 	var class_lbl: Label = Label.new()
 	class_lbl.text = cls["glyph"] + " " + tr(cls["label"])
-	class_lbl.add_theme_color_override("font_color", cls["color"])
+	class_lbl.add_theme_color_override("font_color", _meaning_colour(cls["color"]))
 	class_lbl.add_theme_font_size_override("font_size", 10)
 	top_row.add_child(class_lbl)
 
 	var dur_lbl: Label = Label.new()
 	var dur_ms: int = JourneyData.item_play_ms(data)
 	dur_lbl.text = "%ds" % int(dur_ms / 1000.0)
-	dur_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	dur_lbl.add_theme_color_override("font_color", _quiet_colour())
 	dur_lbl.add_theme_font_size_override("font_size", 11)
 	top_row.add_child(dur_lbl)
 
 	var desc_lbl: Label = Label.new()
 	desc_lbl.text = data.get("description", "")
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	desc_lbl.add_theme_color_override("font_color", _quiet_colour())
 	desc_lbl.add_theme_font_size_override("font_size", 11)
+	StyleFiles.give_story_font(desc_lbl, _style)
 	col.add_child(desc_lbl)
 
 	var use_lbl: Label = Label.new()
 	var held: bool = _held_by_boss(data)
 	use_lbl.text = "✖ THE BOSS IS ATTACKING" if held else "> CLICK TO ACTIVATE"
-	use_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT if held else UITheme.AMBER)
+	use_lbl.add_theme_color_override("font_color", _quiet_colour() if held else _prompt_colour())
 	use_lbl.add_theme_font_size_override("font_size", 10)
 	col.add_child(use_lbl)
 	# Dimmed as well as relabelled: the card has to read as unavailable at a glance, before anyone has
@@ -211,8 +229,45 @@ func _make_item_row(slot_idx: int, data: Dictionary) -> Control:
 
 	# Let click events fall through every descendant to the card's gui_input.
 	_set_mouse_filter_recursive(margin, Control.MOUSE_FILTER_IGNORE)
-	card.gui_input.connect(_on_card_input.bind(card, use_lbl, slot_idx))
-	return card
+	var row: Dictionary = {
+		"card": card,
+		"use_label": use_lbl,
+		"boxes": boxes,
+		"words": _colours_at_rest([name_lbl, class_lbl, dur_lbl, desc_lbl, use_lbl]),
+	}
+	_dress_row(row, "normal")
+	# A card the boss is holding answers nothing: it is not on offer.
+	if not held:
+		card.mouse_entered.connect(_on_row_pointer.bind(row, "hover"))
+		card.mouse_exited.connect(_on_row_pointer.bind(row, "normal"))
+	card.gui_input.connect(_on_card_input.bind(row, slot_idx))
+	return InventoryStyle.with_room_round_it(card, _style)
+
+
+# Each of `labels` with the colour its words have while the row is at rest.
+func _colours_at_rest(labels: Array[Label]) -> Dictionary:
+	var colours: Dictionary = {}
+	for label: Label in labels:
+		colours[label] = label.get_theme_color("font_color")
+	return colours
+
+
+# Shows `row` in `state` (one of InventoryStyle.ROW_STATES): its box, and its words as they read on that box.
+func _dress_row(row: Dictionary, state: String) -> void:
+	var box: StyleBoxFlat = row["boxes"][state]
+	(row["card"] as Control).add_theme_stylebox_override("panel", box)
+	var words: Dictionary = row["words"]
+	for label: Label in words:
+		label.add_theme_color_override(
+			"font_color", InventoryStyle.words_on(words[label], box, _style)
+		)
+
+
+# The pointer comes over `row` or leaves it. A card on its way out keeps the look it left with.
+func _on_row_pointer(row: Dictionary, state: String) -> void:
+	if _activating:
+		return
+	_dress_row(row, state)
 
 
 # An override item cannot interrupt a boss attack — InventoryService refuses it. The panel has to know
@@ -244,19 +299,21 @@ func _set_mouse_filter_recursive(node: Node, filter: int) -> void:
 		_set_mouse_filter_recursive(child, filter)
 
 
-func _on_card_input(event: InputEvent, card: Control, use_lbl: Label, slot_idx: int) -> void:
+func _on_card_input(event: InputEvent, row: Dictionary, slot_idx: int) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			_activate_card(card, use_lbl, slot_idx)
+			_activate_card(row, slot_idx)
 
 
 # Plays the activation feedback — a bright flash, an "ACTIVATED" label swap, and
 # a slide-out — then actually activates the item. A panel-wide guard blocks any
 # further card clicks until the inventory list rebuilds.
-func _activate_card(card: Control, use_lbl: Label, slot_idx: int) -> void:
+func _activate_card(row: Dictionary, slot_idx: int) -> void:
 	if _activating:
 		return
+	var card: Control = row["card"]
+	var use_lbl: Label = row["use_label"]
 	# Asked BEFORE the animation, not after it. The card used to play its whole "✓ ACTIVATED" flash and
 	# slide-out and only then call ActivateItem — so a refused activation left the card visually gone
 	# with nothing to rebuild it (the refusal path emits no InventoryChanged), and the item reappeared
@@ -273,8 +330,15 @@ func _activate_card(card: Control, use_lbl: Label, slot_idx: int) -> void:
 	if str(data.get("sound", "")) == "":
 		UISound.item_use()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Pressed, as the style's button feel shows it, for as long as the card takes to leave.
+	_dress_row(row, "pressed")
 	use_lbl.text = "✓ ACTIVATED"
-	use_lbl.add_theme_color_override("font_color", UITheme.TOXIC_GREEN)
+	use_lbl.add_theme_color_override(
+		"font_color",
+		InventoryStyle.words_on(
+			_meaning_colour(UITheme.TOXIC_GREEN), row["boxes"]["pressed"], _style
+		)
+	)
 
 	var tw: Tween = create_tween()
 	# Bright flash.
@@ -331,38 +395,36 @@ func _apply_layout() -> void:
 
 	_vbox.add_theme_constant_override("separation", 12)
 	_header.add_theme_constant_override("separation", 8)
-	_item_list.add_theme_constant_override("separation", 10)
+	_item_list.add_theme_constant_override("separation", InventoryStyle.gap_between_rows(_style))
 
 
 func _apply_theme() -> void:
-	var panel_style: StyleBoxFlat = StyleBoxFlat.new()
-	panel_style.bg_color = UITheme.PANEL_BG_DEEP
-	panel_style.border_color = UITheme.PURPLE_BRIGHT
-	panel_style.border_width_left = 3
-	panel_style.content_margin_left = 18
-	panel_style.content_margin_right = 18
-	panel_style.content_margin_top = 18
-	panel_style.content_margin_bottom = 18
-	_panel.add_theme_stylebox_override("panel", panel_style)
+	_panel.add_theme_stylebox_override(
+		"panel", InventoryStyle.drawer_box(_style, UITheme.drawer_box())
+	)
+	_panel.draw.connect(_draw_drawer_picture)
 
-	_title.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
+	_title.add_theme_color_override("font_color", _style.accent_words(UITheme.PURPLE_BRIGHT))
+	StyleFiles.give_heading_font(_title, _style)
 	_title.add_theme_font_size_override("font_size", 20)
 	_title.uppercase = true
+	if _style.is_apps_own:
+		UITheme.style_heading(_title, 20)
 
-	_subtitle.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	_subtitle.add_theme_color_override("font_color", _quiet_colour())
 	_subtitle.add_theme_font_size_override("font_size", 11)
 	_subtitle.uppercase = true
 
-	_empty_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	_empty_lbl.add_theme_color_override("font_color", _quiet_colour())
 	_empty_lbl.add_theme_font_size_override("font_size", 13)
 	_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	_style_close_button(_close_btn)
+	InventoryStyle.style_close_button(_close_btn, _style)
 
 
-# `accent` colours the card outline — a bold left stripe plus a thin border —
-# so the item's effect class (buff / debuff / modifier) reads at a glance.
-func _row_stylebox(accent: Color) -> StyleBoxFlat:
+# An item's row in the app's own look. `accent` colours the card outline — a bold left stripe plus a thin
+# border — so the item's effect class (buff / debuff / modifier) reads at a glance.
+func _plain_row_box(accent: Color) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.CARD_BG
 	s.border_color = accent
@@ -377,6 +439,31 @@ func _row_stylebox(accent: Color) -> StyleBoxFlat:
 	return s
 
 
-# Thin delegate to UITheme — the canonical styling lives there.
-func _style_close_button(btn: Button) -> void:
-	UITheme.style_close_button(btn)
+# ── The journey's style ──────────────────────────────────────────────────────
+
+
+# The style's picture down the drawer. Docked to the side, so it runs the drawer's whole height, beside its edge.
+# It draws nothing for a style with no picture.
+func _draw_drawer_picture() -> void:
+	StylePanel.draw_picture_in(
+		_panel,
+		Rect2(Vector2.ZERO, _panel.size).grow_side(
+			SIDE_LEFT, -float(InventoryStyle.DRAWER_EDGE_WIDTH)
+		),
+		_style
+	)
+
+
+func _quiet_colour() -> Color:
+	return _style.quiet_words(UITheme.DARK_TEXT)
+
+
+# "CLICK TO ACTIVATE".
+func _prompt_colour() -> Color:
+	return _style.accent_words(UITheme.AMBER)
+
+
+# A colour that means something (an item's class, activated): the colour mode's, made readable on the style's
+# surface.
+func _meaning_colour(colour: Color) -> Color:
+	return _style.meaning_words(colour)

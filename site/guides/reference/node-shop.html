@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop Node · Fap Hero Journey</title>
+<meta name="description" content="A shop sells items for coins. The player leaves with Esc or the exit button. Add one: right-click → ＋ SHOP, or Ctrl + 2.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Reference › <b>Shop Node</b></span><a class="chip" href="../../guides/authoring/04-coins-shops-items.html">Learn it: chapter 4 →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Reference</button>
+  <aside id="tracknav"><h2>REFERENCE</h2><ol><li><a href="../../guides/reference/builder-tour.html">Builder Screen Tour &amp; Shortcuts</a></li><li><a href="../../guides/reference/journey-settings.html">Journey Settings</a></li><li><a href="../../guides/reference/node-round.html">Round Node</a></li><li><a href="../../guides/reference/node-storyboard.html">Storyboard Node</a></li><li><a href="../../guides/reference/node-fork.html">Fork Node</a></li><li class="now"><a href="#" aria-current="page">Shop Node</a><ul><li><a href="#fields">Fields</a></li><li><a href="#good-to-know">Good to know</a></li></ul></li><li><a href="../../guides/reference/node-checkpoint.html">Checkpoint Node</a></li><li><a href="../../guides/reference/node-loop.html">Loop Start / Loop End</a></li><li><a href="../../guides/reference/preview-and-cut.html">Preview &amp; Cut</a></li><li><a href="../../guides/reference/boss-encounter.html">Boss Fight</a></li><li><a href="../../guides/reference/flags-and-counters.html">Flags &amp; Counters</a></li><li><a href="../../guides/reference/effect-catalog.html">The Effect Catalog</a></li><li><a href="../../guides/reference/items.html">Items</a></li><li><a href="../../guides/reference/minigames.html">Mini-Games</a></li><li><a href="../../guides/reference/media-and-transcoding.html">Media &amp; Transcoding</a></li><li><a href="../../guides/reference/troubleshooting.html">Troubleshooting</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li></ul></aside>
+  <main><article><h1>Shop Node</h1><p>A <b>shop</b> sells items for coins. The player leaves with <b>Esc</b> or the exit button. <b>Add one:</b> right-click → <b>＋ SHOP</b>, or <b>Ctrl + 2</b>.</p>
+<h2 id="fields">Fields<a class="anchor" href="#fields" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><b>SETTING</b></td><td>Backdrop and music.</td></tr><tr><td><b>⛶ ARRANGE ON BACKGROUND</b></td><td>Place the item slots and buttons on the picture: pin specific items to slots, and turn each control's <b>Backing</b>, <b>Outline</b> and <b>Show label</b> on or off.</td></tr><tr><td><b>JUST THIS NODE (OPTIONAL)</b></td><td>A one-off <b>BACKGROUND</b> and <b>SCENE MUSIC</b>.</td></tr><tr><td><b>SHOP TITLE</b></td><td>Optional.</td></tr><tr><td><b>ITEM SELECTION</b></td><td><b>RANDOM FROM POOL</b>: a new random lineup on each visit. <b>FIXED LINEUP</b>: exactly the items you tick.</td></tr><tr><td><b>ITEMS SHOWN (POOL MODE)</b></td><td>How many items are drawn.</td></tr><tr><td><b>GUARANTEED IN LINEUP</b></td><td><i>(Pool)</i> Always in stock. The rest is drawn at random.</td></tr><tr><td><b>NEVER DRAWN</b></td><td><i>(Pool)</i> Never drawn at random. <i>Guaranteed</i> still wins.</td></tr><tr><td><b>ITEMS</b></td><td><i>(Fixed)</i> The exact stock.</td></tr><tr><td><b>PRICE MULTIPLIER</b></td><td>Applied to every price (0.5 = half price, 0 = free).</td></tr><tr><td><b>REWARDS + FLAGS / COUNTERS</b></td><td><b>SETS FLAGS</b>, <b>SETS COUNTERS</b>, <b>REMOVES ITEMS</b>. Counters apply when the shop is closed.</td></tr></tbody></table></div>
+<h2 id="good-to-know">Good to know<a class="anchor" href="#good-to-know" aria-label="Link to this section">#</a></h2>
+<ul><li>Everything <b>built in</b> and every <b>custom item</b> can be stocked. Custom items are marked <i>(custom)</i>.</li><li>A shop that <b>can offer more items than you've placed slots for</b> is flagged at save (<i>the rest never appear</i>). Place more slots, or lower <b>ITEMS SHOWN</b>.</li><li>With <b>auto-advance</b> on, the shop closes itself after <b>FORK / SHOP SECONDS</b>.</li><li>Use <b>⚖ ON ARRIVAL</b> on the shop to see what coins players typically have when they get here, and price to match.</li><li>An item the shop sells counts as obtainable for the audit's item gates, unless it's in <b>NEVER DRAWN</b> and not guaranteed.</li></ul></article></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

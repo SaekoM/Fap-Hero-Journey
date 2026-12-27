@@ -20,6 +20,7 @@ const DEFAULT_Y: float = 0.02
 const HEIGHT: int = 80  # name + bar + stance line + phase line
 const WIDTH_FRACTION: float = 0.44
 const BAR_HEIGHT: int = 14
+const NAME_FONT_SIZE: int = 16
 
 # Width of the gap cut between two stages of the bar. Wide enough to read as a break rather than a
 # scratch on the fill, narrow enough that a boss with several phases does not lose most of its bar to
@@ -32,6 +33,10 @@ const BAR_BACKING: Color = Color(0.10, 0.0, 0.02, 1.0)
 
 # How long a phase banner stays legible before it fades itself out.
 const PHASE_BANNER_HOLD_SECS: float = 1.6
+const PHASE_FONT_SIZE: int = 12
+const VERDICT_FONT_SIZE: int = 26  # VICTORY and DEFEATED end the fight, so they are not sized like a phase name
+# The longer hold for the banners that matter most: a replayed attempt, and VICTORY / DEFEATED.
+const KEY_BANNER_HOLD_SECS: float = 3.0
 
 # One colour per stance. They have to be told apart at a glance and at speed, so each sits in a
 # different part of the wheel rather than being shades of the same warning red — and the two ZEROS get
@@ -70,6 +75,13 @@ const BRACKET_PAD: float = 3.0  # how far the brackets sit outside the bar
 # many tries are left — which is precisely when a player wants to know.
 const PIP_SIZE: float = 5.0
 const PIP_GAP: float = 4.0
+# The word after the pips, so a player knows what they count. The stance line's size, and drawn on the same
+# line as the pips (the stance word is centred, so this left edge is free): it adds nothing to the block's
+# height, which matters because the author can put the block anywhere from the top of the screen to the
+# bottom and there may be no room above or below it.
+const ATTEMPTS_LABEL_SIZE: int = 10
+const ATTEMPTS_LABEL_GAP: float = 6.0
+const ATTEMPTS_LABEL_OUTLINE: int = 4
 
 var _bar: ProgressBar = null
 var _ghost: ProgressBar = null
@@ -86,6 +98,11 @@ var _fill_style: StyleBoxFlat = null
 # says how she is taking damage right now. They are kept apart and combined in _refresh_fill,
 # because either one writing bg_color directly would silently erase the other — a guard opening during a
 # tinted phase would drop the tint, and the next phase would drop the guard.
+# Set by GameLoop before setup(): the journey's style, or null when it brings no look of its own. A boss's display
+# is her own colour throughout, and that colour means something, so a style only gives the bar its trough and its
+# corners.
+var journey_look: JourneyStyle = JourneyStyle.app_style()
+
 var _fill_base: Color = UITheme.DANGER
 var _bg_style: StyleBoxFlat = null
 var _stance: String = RoundTimeline.STANCE_NORMAL
@@ -112,7 +129,8 @@ func setup(
 	title.text = boss_name
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.style_label(title, tint, 15, true)
+	UITheme.style_label(title, tint, NAME_FONT_SIZE, true)
+	HudStyle.make_heading(title, tint, journey_look)
 	title.add_theme_color_override("font_outline_color", UITheme.BG)
 	title.add_theme_constant_override("outline_size", 5)
 	add_child(title)
@@ -146,6 +164,12 @@ func setup(
 	_fill_style = fill
 	_bar.add_theme_stylebox_override("fill", fill)
 	bar_area.add_child(_bar)
+	# The trough takes the style's deep surface, and all three its corners. Her red is kept (the owner's choice).
+	bg.bg_color = Color(
+		journey_look.apps_own_or(BAR_BACKING, journey_look.surface_deep), bg.bg_color.a
+	)
+	for box: StyleBoxFlat in [bg, _ghost_style, fill]:
+		StylePanel.give_button_corners(box, journey_look)
 	_phase_marks = phase_marks.duplicate()
 
 	# Drawn last so the brackets frame everything, and given the whole rect so it can reach outside it —
@@ -173,7 +197,8 @@ func setup(
 	_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_phase_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_label.modulate.a = 0.0
-	UITheme.style_label(_phase_label, UITheme.WHITE_SOFT, 12, true)
+	UITheme.style_label(_phase_label, UITheme.WHITE_SOFT, PHASE_FONT_SIZE, true)
+	HudStyle.make_heading(_phase_label, UITheme.WHITE_SOFT, journey_look)
 	_phase_label.add_theme_color_override("font_outline_color", UITheme.BG)
 	_phase_label.add_theme_constant_override("outline_size", 5)
 	add_child(_phase_label)
@@ -256,6 +281,38 @@ func _draw_attempt_pips(rect: Rect2, tint: Color) -> void:
 			_overlay.draw_rect(box, tint)  # the one being played
 		else:
 			_overlay.draw_rect(box, Color(tint, 0.55), false, 1.0)  # still to come
+	_draw_attempts_label(
+		Vector2(rect.position.x + float(_max_attempts) * (PIP_SIZE + PIP_GAP), y), tint
+	)
+
+
+# "ATTEMPTS" just right of the last pip, centred on the pips' line, outlined like the HUD's other words so
+# it reads over any video.
+func _draw_attempts_label(left_at_pip_top: Vector2, tint: Color) -> void:
+	var font: Font = _overlay.get_theme_font(&"font", &"Label")
+	if font == null:
+		return
+	var text: String = tr("ATTEMPTS")
+	var middle_offset: float = (
+		(font.get_ascent(ATTEMPTS_LABEL_SIZE) - font.get_descent(ATTEMPTS_LABEL_SIZE)) * 0.5
+	)
+	var baseline: Vector2 = Vector2(
+		left_at_pip_top.x - PIP_GAP + ATTEMPTS_LABEL_GAP,
+		left_at_pip_top.y + PIP_SIZE * 0.5 + middle_offset
+	)
+	_overlay.draw_string_outline(
+		font,
+		baseline,
+		text,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1,
+		ATTEMPTS_LABEL_SIZE,
+		ATTEMPTS_LABEL_OUTLINE,
+		UITheme.BG
+	)
+	_overlay.draw_string(
+		font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ATTEMPTS_LABEL_SIZE, Color(tint, 0.85)
+	)
 
 
 # One arm of a corner bracket, so the corner loop above reads as geometry rather than node plumbing.
@@ -369,14 +426,26 @@ func _stance_color() -> Color:
 
 
 ## Announces a phase, holding it long enough to read. Calling again replaces whatever was showing.
-func show_phase(label: String) -> void:
+## A caller with more at stake than a phase change (an attempt starting over, the fight's verdict) passes
+## a longer hold, since that is the line the player most needs to have read.
+func show_phase(label: String, hold_secs: float = PHASE_BANNER_HOLD_SECS) -> void:
+	_show_line_under_bar(label, hold_secs, PHASE_FONT_SIZE)
+
+
+## The fight's own ending, in the phase line's place but large enough that it cannot be missed.
+func show_verdict(label: String, hold_secs: float = KEY_BANNER_HOLD_SECS) -> void:
+	_show_line_under_bar(label, hold_secs, VERDICT_FONT_SIZE)
+
+
+func _show_line_under_bar(label: String, hold_secs: float, font_size: int) -> void:
 	if label == "" or not is_instance_valid(_phase_label):
 		return
+	_phase_label.add_theme_font_size_override("font_size", font_size)
 	_phase_label.text = label
 	kill_phase_tween()
 	_phase_tween = create_tween()
 	_phase_tween.tween_property(_phase_label, "modulate:a", 1.0, 0.2)
-	_phase_tween.tween_interval(PHASE_BANNER_HOLD_SECS)
+	_phase_tween.tween_interval(hold_secs)
 	_phase_tween.tween_property(_phase_label, "modulate:a", 0.0, 0.4)
 
 

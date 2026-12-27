@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview &amp; Cut (the Segment Editor) · Fap Hero Journey</title>
+<meta name="description" content="The round&#x27;s clip editor. Use it to watch the script against the video, cut the clip (trim, loop a section, rearrange), and on effect and boss rounds tune stroke effects live.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Reference › <b>Preview &amp; Cut</b></span></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Reference</button>
+  <aside id="tracknav"><h2>REFERENCE</h2><ol><li><a href="../../guides/reference/builder-tour.html">Builder Screen Tour &amp; Shortcuts</a></li><li><a href="../../guides/reference/journey-settings.html">Journey Settings</a></li><li><a href="../../guides/reference/node-round.html">Round Node</a></li><li><a href="../../guides/reference/node-storyboard.html">Storyboard Node</a></li><li><a href="../../guides/reference/node-fork.html">Fork Node</a></li><li><a href="../../guides/reference/node-shop.html">Shop Node</a></li><li><a href="../../guides/reference/node-checkpoint.html">Checkpoint Node</a></li><li><a href="../../guides/reference/node-loop.html">Loop Start / Loop End</a></li><li class="now"><a href="#" aria-current="page">Preview &amp; Cut</a><ul><li><a href="#the-left-side-preview">The left side: preview</a></li><li><a href="#the-right-side-timeline-the-cut">The right side: TIMELINE (the cut)</a></li><li><a href="#what-happens-when-you-save">What happens when you save</a></li><li><a href="#save-checks">Save checks</a></li></ul></li><li><a href="../../guides/reference/boss-encounter.html">Boss Fight</a></li><li><a href="../../guides/reference/flags-and-counters.html">Flags &amp; Counters</a></li><li><a href="../../guides/reference/effect-catalog.html">The Effect Catalog</a></li><li><a href="../../guides/reference/items.html">Items</a></li><li><a href="../../guides/reference/minigames.html">Mini-Games</a></li><li><a href="../../guides/reference/media-and-transcoding.html">Media &amp; Transcoding</a></li><li><a href="../../guides/reference/troubleshooting.html">Troubleshooting</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li></ul></aside>
+  <main><article><h1>Preview &amp; Cut (the Segment Editor)</h1><p>The round's clip editor. Use it to <b>watch the script against the video</b>, <b>cut</b> the clip (trim, loop a section, rearrange), and on effect and boss rounds <b>tune stroke effects live</b>.</p>
+<p><b>Open it:</b> select a round → <b>📈 PREVIEW &amp; CUT</b> (<b>📈 PREVIEW, CUT &amp; TUNE</b> on effect rounds). The round needs a funscript first.</p>
+<figure><a href="../../assets/shots/reference-preview-and-cut__the-editor-video-and-curve-on-the-left-timeline-on-the-right.jpg"><img src="../../assets/shots/reference-preview-and-cut__the-editor-video-and-curve-on-the-left-timeline-on-the-right.jpg" alt="The editor: video and curve on the left, TIMELINE on the right" loading="lazy"></a><figcaption>The editor: video and curve on the left, TIMELINE on the right</figcaption></figure>
+<hr>
+<h2 id="the-left-side-preview">The left side: preview<a class="anchor" href="#the-left-side-preview" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Part</th><th>Notes</th></tr></thead><tbody><tr><td><b>Video</b></td><td>Plays in step with the curve. If the preview can't decode the video, the editor shows the curve only. Drag the divider to resize; your split is remembered.</td></tr><tr><td><b>Curve graph</b></td><td>The stroke script over time. <b>Click or drag on it to scrub</b>, and the video follows. <b>ZOOM −</b> / <b>ZOOM +</b> zoom out and in.</td></tr><tr><td><b>▶ PLAY / ⏸ PAUSE</b>, <b>🔊 / 🔇</b></td><td>Playback and preview audio.</td></tr><tr><td><b>SHOW … MODIFIERS</b></td><td><i>(Effect / boss rounds)</i> Overlays the curve the round's stroke effects produce, so you can see what the player actually gets.</td></tr><tr><td><b>TUNE</b></td><td><i>(Effect / boss rounds)</i> Drag to reshape scale and clamp effects. The curve updates live and the change saves to the round. Clamp's min and max are linked, so the range can't flip.</td></tr><tr><td><b>SENSORY</b></td><td><i>(Rounds with sensory effects)</i> Each effect's <b>intensity</b> (and <b>RATE</b> where it has one), previewed at full author strength, before any player's comfort setting. Tremor isn't previewed.</td></tr></tbody></table></div>
+<h2 id="the-right-side-timeline-the-cut">The right side: TIMELINE (the cut)<a class="anchor" href="#the-right-side-timeline-the-cut" aria-label="Link to this section">#</a></h2>
+<p>A round's cut is a <b>list of segments</b>: windows of the source clip, played <b>back to back, top to bottom</b>.</p>
+<div class="table"><table><thead><tr><th>Control</th><th>Does</th></tr></thead><tbody><tr><td><b>⟦ IN</b> / <b>OUT ⟧</b></td><td>Mark the window start / end at the playhead.</td></tr><tr><td><b>+ ADD</b></td><td>Adds the marked window as a new row.</td></tr><tr><td><b>✕ MARKS</b></td><td>Clears the marks.</td></tr><tr><td><b>⧉ REPEAT</b> (with the number beside it)</td><td>Turns the selected row into that many passes in total (it adds the copies).</td></tr><tr><td><b>✕ CLEAR ALL</b></td><td>Removes every segment, so the whole clip plays. Ctrl + Z brings them back.</td></tr><tr><td>Row <b>▲ / ▼</b></td><td>Move earlier / later.</td></tr><tr><td>Row <b>⧉ / ✕</b></td><td>Duplicate / remove.</td></tr><tr><td><b>▶ PLAY TIMELINE</b></td><td>Plays the segments in order, jumping at each join, so you can check the result.</td></tr><tr><td><b>✔ APPLY</b></td><td>Writes the timeline to the round. <b>It's applied at the next save.</b></td></tr><tr><td><b>Ctrl + Z / Ctrl + Y</b></td><td>Undo / redo inside the editor.</td></tr></tbody></table></div>
+<p><i>NO SEGMENTS — full clip</i> means no cut; the whole clip plays.</p>
+<h3 id="recipes">Recipes<a class="anchor" href="#recipes" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>You want</th><th>Do</th></tr></thead><tbody><tr><td><b>Trim</b> the start and end</td><td>One row: IN at the new start, OUT at the new end.</td></tr><tr><td><b>Remove a middle section</b></td><td>Two rows: start → before the section, after the section → end.</td></tr><tr><td><b>Loop a section 4 times</b></td><td>Rows: intro, the section with <b>⧉ REPEAT</b> set to 4, then the finale.</td></tr><tr><td><b>Rearrange</b></td><td>Add the windows in any order, and use <b>▲ / ▼</b>.</td></tr></tbody></table></div>
+<p>Windows may <b>overlap</b> and may run <b>out of order</b>. An OUT at the very end means <i>"to the end"</i>.</p>
+<hr>
+<h2 id="what-happens-when-you-save">What happens when you save<a class="anchor" href="#what-happens-when-you-save" aria-label="Link to this section">#</a></h2>
+<ul><li>The video is <b>cut and re-encoded</b> in its own codec family (H.264 stays H.264, and so on), and every script (main, axes, vibration) is <b>cut to match</b>, with the stroke position worked out exactly at each cut point so nothing jumps.</li><li>A window used several times is encoded <b>once</b>, so looping a section ×50 doesn't take 50 encodes.</li><li><b>The cut copy becomes the round's new starting point.</b> Later you can cut it <b>tighter</b>, but you can't <b>widen</b> it again. To get the cut-away footage back, re-drop the original video.</li><li><b>Boss fights:</b> the boss fight is laid out against the round's length, so <b>save after cutting, then build the boss fight</b>. The round's boss section warns you when the lengths differ.</li></ul>
+<h2 id="save-checks">Save checks<a class="anchor" href="#save-checks" aria-label="Link to this section">#</a></h2>
+<p><i>…starts at or past its end</i>, or <i>…starts past the end of the content</i>: fix that row, or remove it.</p></article></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

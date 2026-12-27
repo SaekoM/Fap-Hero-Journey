@@ -19,6 +19,17 @@ public partial class SerialDeviceService : Node
     // Reused by SendMoves, which runs every physics tick during play.
     private readonly StringBuilder _line = new StringBuilder();
 
+    // An unplugged USB-serial device often leaves its port "open" on Windows, and writes to it go on
+    // succeeding, so a failed write cannot be relied on to notice it. The port itself disappears from the
+    // system's list, though: that list is looked at this often while a port is open. It is a question to
+    // Windows, not to the device: nothing is sent.
+    private const double PortCheckEverySecs = 1.0;
+    // Missing from the list this many checks in a row before the device counts as unplugged, so a list
+    // that is being rebuilt for a moment does not close a working port.
+    private const int MissesBeforeUnplugged = 2;
+    private double _secsSincePortCheck = 0.0;
+    private int _portMisses = 0;
+
     public bool SerialConnected => _port?.IsOpen ?? false;
     public string ConnectedPortName => _port?.PortName ?? "";
 
@@ -32,6 +43,43 @@ public partial class SerialDeviceService : Node
         int baud = settings.Call("get_serial_baud").AsInt32();
         if (!string.IsNullOrEmpty(portName))
             Connect(portName, baud);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_port == null)
+            return;
+        _secsSincePortCheck += delta;
+        if (_secsSincePortCheck < PortCheckEverySecs)
+            return;
+        _secsSincePortCheck = 0.0;
+        if (_port.IsOpen && PortIsListed(_port.PortName))
+        {
+            _portMisses = 0;
+            return;
+        }
+        _portMisses++;
+        if (_portMisses < MissesBeforeUnplugged)
+            return;
+        GD.PrintErr($"SerialDeviceService: {_port.PortName} is gone (unplugged or switched off)");
+        Disconnect();
+    }
+
+    // Whether the system lists `portName` among its serial ports. True when the list can't be read: not
+    // being able to tell is no reason to close a port that may be working.
+    private static bool PortIsListed(string portName)
+    {
+        try
+        {
+            foreach (var listed in SerialPort.GetPortNames())
+                if (string.Equals(listed, portName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        }
+        catch (Exception)
+        {
+            return true;
+        }
     }
 
     public Godot.Collections.Array<string> GetAvailablePorts()
@@ -57,6 +105,8 @@ public partial class SerialDeviceService : Node
             };
 
             _port.Open();
+            _portMisses = 0;
+            _secsSincePortCheck = 0.0;
 
             Callable.From(() => EmitSignal(SignalName.Connected)).CallDeferred();
 

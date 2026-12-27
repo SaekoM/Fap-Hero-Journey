@@ -29,22 +29,26 @@ const EXTRA_AXIS_SUFFIXES: Array[String] = ["_L1", "_L2", "_R0", "_R1", "_R2"]
 # one in-memory tree→graph migration per journey, which is negligible.
 static func scan_all(journeys_dir: String) -> Array:
 	var result: Array = []
+	folders_with_a_broken_seal = []
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(journeys_dir)):
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(journeys_dir))
 		return result
 	var dir: DirAccess = DirAccess.open(journeys_dir)
 	if dir == null:
 		return result
-	# Rendition folders (Type: "rendition") are collected separately and attached to their parent
-	# journey by ParentId — an overlay never shows as its own catalogue card.
+	# Rendition folders (Type: "rendition") are collected separately and attached to their base journey,
+	# to be listed there for conversion or deletion — a rendition never shows as its own catalogue card.
 	var renditions: Array = []
 	dir.list_dir_begin()
 	var entry: String = dir.get_next()
 	while entry != "":
 		if dir.current_is_dir() and not entry.begins_with("."):
 			var folder_path: String = journeys_dir + "/" + entry
-			var raw: Dictionary = _read_raw_json(folder_path)
-			if not raw.is_empty():
+			var read: Dictionary = JourneySeal.read_file(folder_path + "/journey.json")
+			var raw: Dictionary = read["data"]
+			if bool(read["broken"]):
+				folders_with_a_broken_seal.append(entry)
+			elif not raw.is_empty():
 				if JourneyRendition.is_rendition(raw):
 					renditions.append(_rendition_summary(raw, folder_path, entry))
 				else:
@@ -57,52 +61,23 @@ static func scan_all(journeys_dir: String) -> Array:
 	return result
 
 
-# One base journey and every rendition that ultimately overlays it, freshly read from disk — the
-# builder's version switcher asks for this rather than scan_all, which parses every base's graph in
-# the library when only this family is wanted. Returns the base's play dict with `renditions`
-# attached (each with `chain_folders`), or {} when the base can't be read.
-static func scan_family(
-	journeys_dir: String, base_folder: String, base_folder_name: String
-) -> Dictionary:
-	var base: Dictionary = parse_graph(base_folder, base_folder_name)
-	if base.is_empty():
-		return {}
-	var renditions: Array = []
-	var dir: DirAccess = DirAccess.open(journeys_dir)
-	if dir != null:
-		dir.list_dir_begin()
-		var entry: String = dir.get_next()
-		while entry != "":
-			if dir.current_is_dir() and not entry.begins_with("."):
-				var folder_path: String = journeys_dir + "/" + entry
-				var raw: Dictionary = _read_raw_json(folder_path)
-				if not raw.is_empty() and JourneyRendition.is_rendition(raw):
-					renditions.append(_rendition_summary(raw, folder_path, entry))
-			entry = dir.get_next()
-		dir.list_dir_end()
-	group_renditions([base], renditions)
-	return base
-
-
 # Reads a folder's journey.json into its raw dict (or {} when missing/malformed). Used to peek at Type
 # before deciding whether to parse a full journey or collect a rendition summary.
+#
+# Every read of an installed journey's data comes through here, and so through JourneySeal: a locked
+# journey's file is sealed, and comes back as its data marked "Locked" and "Sealed". A sealed file that
+# was altered comes back as {}, like any file that cannot be read.
 static func _read_raw_json(folder_path: String) -> Dictionary:
-	var json_path: String = folder_path + "/journey.json"
-	if not FileAccess.file_exists(json_path):
-		return {}
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if file == null:
-		return {}
-	var parser: JSON = JSON.new()
-	var err: int = parser.parse(file.get_as_text())
-	file.close()
-	if err != OK or not (parser.data is Dictionary):
-		return {}
-	return parser.data
+	return JourneySeal.read_file(folder_path + "/journey.json")["data"]
 
 
-# The lightweight catalogue entry for a rendition (it's not a playable card on its own — it's listed
-# under its parent's detail modal as a selectable variant).
+# The folders (by name) in the last scan_all whose sealed journey data was altered or damaged. They are
+# not in the catalogue; the catalogue tells the player to import them again.
+static var folders_with_a_broken_seal: Array = []
+
+
+# The lightweight catalogue entry for a rendition (it is not a card of its own and cannot be played — it
+# is listed on its base journey's page, to convert or delete).
 static func _rendition_summary(
 	data: Dictionary, folder_path: String, folder_name: String
 ) -> Dictionary:
@@ -111,22 +86,16 @@ static func _rendition_summary(
 		"folder_name": folder_name,
 		"journey_id": str(data.get("JourneyId", "")),
 		"name": str(data.get("Name", folder_name)),
-		"author": str(data.get("Author", "")),
-		"description": str(data.get("Description", "")),
 		"parent_id": str(data.get("ParentId", "")),
-		"parent_min_version": str(data.get("ParentMinVersion", "")),
-		# Soft edit-lock: true on a rendition installed from a paid pack (see the journey summary above).
-		"locked": bool(data.get("Locked", false)),
-		"cover_path": find_cover_image(folder_path),  # its own media/cover.* if the author set one, else ""
 	}
 
 
 # Attaches each rendition to its ultimate base journey's `renditions` list. A rendition's ParentId may be
-# a base journey OR ANOTHER rendition (sibling-dependency: e.g. a free-video overlay filling a paid-script
-# overlay's slots), so each rendition's parent chain is walked to the base. Every journey gets a
+# a base journey OR ANOTHER rendition (e.g. a free-video rendition filling a paid-script rendition's
+# slots), so each rendition's parent chain is walked to the base. Every journey gets a
 # `renditions` array (all descendants, flattened). Each rendition gets `chain_folders` — the ordered list
-# of rendition folders to compose base-ward (…ancestors…, self) — which the loader/selector use to compose
-# the whole stack. An orphan (chain doesn't reach an installed base, or loops) is left out.
+# of rendition folders it is built on, base-ward first (…ancestors…, self) — which the conversion lays
+# together and a delete reads. An orphan (chain doesn't reach an installed base, or loops) is left out.
 static func group_renditions(journeys: Array, renditions: Array) -> void:
 	var base_by_id: Dictionary = {}
 	for j: Dictionary in journeys:
@@ -148,9 +117,9 @@ static func group_renditions(journeys: Array, renditions: Array) -> void:
 
 
 # Every rendition in a base's flattened `renditions` list that builds on the rendition at `folder` —
-# directly, or through other renditions in between. Each of them composes over `folder`, so none can load
-# once it is gone: deleting a rendition deletes these with it. Read off `chain_folders`, which lists
-# every ancestor a rendition composes over.
+# directly, or through other renditions in between. Each of them is built on `folder`, so none can be
+# converted once it is gone: deleting a rendition deletes these with it. Read off `chain_folders`, which
+# lists every ancestor a rendition is built on.
 static func renditions_built_on(renditions: Array, folder: String) -> Array:
 	var dependents: Array = []
 	for rend: Dictionary in renditions:
@@ -161,7 +130,7 @@ static func renditions_built_on(renditions: Array, folder: String) -> Array:
 
 
 # Walks a rendition's ParentId chain to its ultimate base journey. Returns {base, chain} where `chain` is
-# the ordered list of rendition FOLDERS to compose (base-ward first, ending with this rendition), or {} when
+# the ordered list of rendition FOLDERS it is built on (base-ward first, ending with this rendition), or {} when
 # the chain doesn't reach an installed base (orphan) or loops.
 static func _resolve_rendition_chain(
 	r: Dictionary, base_by_id: Dictionary, rend_by_id: Dictionary
@@ -182,141 +151,12 @@ static func _resolve_rendition_chain(
 	return {}  # the loop exited via `seen` → a cyclic dependency, so drop it
 
 
-# Reads a rendition folder's delta, with its media paths resolved against the RENDITION's own base
-# (per-origin). Returns the runtime delta JourneyCompose consumes, or {} when unreadable.
-static func load_rendition_delta(rendition_folder: String) -> Dictionary:
-	var data: Dictionary = _read_raw_json(rendition_folder)
-	if data.is_empty():
-		return {}
-	var delta: Dictionary = JourneyRendition.parse_rendition(data)
-	JourneyRendition.resolve_delta_paths(delta, rendition_folder)
-	delta["map_backdrops"] = _parse_map_backdrops(data.get("MapBackdrops", []), rendition_folder)
-	# The rendition's own notes and frames — editor-only, exactly as a base journey's.
-	delta["comments"] = _parse_comments(data)
-	delta["groups"] = _parse_groups(data)
-	return delta
-
-
-# The builder's `rendition_over` handoff for editing (or creating) a rendition whose parent is itself a
-# rendition: base ⊕ `ancestors` composed into the ghosted graph, plus what the builder needs to test-
-# play, extract and merge from inside it — the chain's folders, its composed places and people, and
-# the immediate parent's summary. `parent` is that parent's catalogue entry. Returns {} when the chain
-# doesn't compose cleanly (the caller says so); {} is also the right handoff for a parent that is the
-# base itself, which needs nothing composed.
-static func rendition_over_handoff(
-	base: Dictionary, ancestors: Array, parent: Dictionary
-) -> Dictionary:
-	if ancestors.is_empty():
-		return {}
-	var composed: Dictionary = compose_play_journey(
-		str(base.get("folder", "")), str(base.get("folder_name", "")), ancestors
-	)
-	if composed.is_empty() or not (composed.get("compose_errors", []) as Array).is_empty():
-		return {}
-	return {
-		"start": composed.get("start", ""),
-		"nodes": composed.get("nodes", {}),
-		"parent_id": str(parent.get("journey_id", "")),
-		"parent_name": str(parent.get("name", "a rendition")),
-		"parent_summary": parent.duplicate(true),
-		"chain_folders": ancestors.duplicate(),
-		"settings": composed.get("settings", []),
-		"characters": composed.get("characters", []),
-		"counters": composed.get("counters", []),
-		"flags": composed.get("flags", []),
-		"items": composed.get("items", []),
-	}
-
-
-# Produces a play-ready journey dict = the BASE journey (its meta, paths resolved against the base folder)
-# with its graph replaced by base ⊕ the whole rendition CHAIN. `chain_folders` is the ordered list of
-# rendition folders to compose base-ward (a single-rendition chain is just [that folder]); each is resolved
-# against its OWN folder before composing, so the merged graph carries correct absolute paths from every
-# origin. The runtime consumes it exactly like a normal journey (GameState.StartJourney); `compose_errors`
-# collects break-loudly reports from every layer for the caller to surface.
-static func compose_play_journey(
-	base_folder: String, base_folder_name: String, chain_folders: Array
-) -> Dictionary:
-	var base: Dictionary = parse_graph(base_folder, base_folder_name)
-	if base.is_empty():
-		return {}
-	var graph: Dictionary = {"start": base.get("start", ""), "nodes": base.get("nodes", {})}
-	var errors: Array = []
-	# Settings, cast and counters are ADDITIVE through the chain: the base's first, then each
-	# rendition's own, first entry wins — a rendition brings its own places, people and counters but
-	# never replaces the base's (JourneyRendition's contract), so every scene in the merged graph finds
-	# what it references and every counter keeps the bounds the base gave it.
-	var settings: Array = base.get("settings", [])
-	var characters: Array = base.get("characters", [])
-	var counters: Array = base.get("counters", [])
-	var flags: Array = base.get("flags", [])
-	var items: Array = (base.get("items", []) as Array).duplicate(true)
-	var minigames: Array = (base.get("minigames", []) as Array).duplicate(true)
-	for rf: Variant in chain_folders:
-		var delta: Dictionary = load_rendition_delta(str(rf))
-		var composed: Dictionary = JourneyCompose.compose_graph(graph, delta)
-		graph = composed["graph"]
-		errors.append_array(composed["errors"] as Array)
-		settings = JourneyData.merge_by_id(settings, delta.get("settings", []))
-		characters = JourneyData.merge_by_id(characters, delta.get("characters", []))
-		counters = JourneyData.merge_by_id(counters, delta.get("counters", []), "name")
-		flags = JourneyData.merge_by_id(flags, delta.get("flags", []), "name")
-		# Items, like the rest: the base's first, then each rendition's own; and a rendition may give a
-		# base item that has no image one.
-		items = JourneyData.merge_by_id(items, delta.get("items", []))
-		minigames = JourneyData.merge_by_id(minigames, delta.get("minigames", []))
-		JourneyRendition.apply_item_images(items, delta.get("item_images", []))
-	base["start"] = graph["start"]
-	base["nodes"] = graph["nodes"]
-	base["settings"] = settings
-	base["characters"] = characters
-	base["counters"] = counters
-	base["flags"] = flags
-	base["items"] = items
-	base["minigames"] = minigames
-	base["compose_errors"] = errors
-	base["active_rendition"] = str(chain_folders[-1]) if not chain_folders.is_empty() else ""
-	# Rebuild the catalogue preview (round/fork/shop/storyboard lists + totals) from the MERGED graph so
-	# the detail modal and stats reflect base ⊕ rendition, not just the base.
-	var mgraph: Dictionary = {"start": base["start"], "nodes": base["nodes"]}
-	# Recomputed for the MERGED graph: a rendition can add aftercare (and so the button) of its own.
-	var aftercare: Dictionary = _summary_aftercare_ids(mgraph, base)
-	base["offers_finish"] = not aftercare.is_empty()
-	var seq: Dictionary = _graph_catalogue_sequence(mgraph, aftercare)
-	base["rounds"] = seq["rounds"]
-	base["shops"] = seq["shops"]
-	base["storyboards"] = seq["storyboards"]
-	base["forks"] = seq["forks"]
-	base["total_rounds"] = JourneyGraph.longest_round_path(mgraph, str(mgraph["start"]))
-	var totals: Dictionary = _graph_node_totals(mgraph, aftercare)
-	base["total_actions"] = totals["actions"]
-	base["total_length_ms"] = totals["length_ms"]
-	# Backdrops STACK through the chain: the base's layers (bottom, resolved against the base folder) plus
-	# each rendition's own (resolved against ITS folder), so a composed rendition's map shows them all.
-	var backdrops: Array = (base.get("map_backdrops", []) as Array).duplicate(true)
-	for rf: Variant in chain_folders:
-		backdrops.append_array(
-			_parse_map_backdrops(_read_raw_json(str(rf)).get("MapBackdrops", []), str(rf))
-		)
-	base["map_backdrops"] = backdrops
-	return base
-
-
 # Parses one journey folder's journey.json into the catalogue model.
 # Returns {} if the file is missing or malformed.
 static func parse_journey(path: String, folder: String) -> Dictionary:
-	var json_path: String = path + "/journey.json"
-	if not FileAccess.file_exists(json_path):
+	var data: Dictionary = _read_raw_json(path)
+	if data.is_empty():
 		return {}
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if file == null:
-		return {}
-	var parser: JSON = JSON.new()
-	var err: int = parser.parse(file.get_as_text())
-	file.close()
-	if err != OK:
-		return {}
-	var data: Dictionary = parser.data
 
 	var journey: Dictionary = {
 		"folder": path,
@@ -355,6 +195,13 @@ static func parse_journey(path: String, folder: String) -> Dictionary:
 		# Version stamps (absent on pre-0.6.0 journeys → blank, which always passes the gate).
 		"min_version": str(data.get("MinVersion", "")),
 		"created_with": str(data.get("CreatedWith", "")),
+		# Which revision this copy is, and whether it has been released (JourneyRelease.state_of).
+		"release": JourneyRelease.state_of(path, data),
+		# Whether this folder was installed from a package or made here, and an installed copy's record.
+		"origin": JourneyUpdate.origin_of(path, data),
+		"installed": JourneyUpdate.read_installed(path),
+		# The journey this one continues, and what it accepts from a finished run of it (JourneySequel).
+		"sequel_link": JourneySequel.parse_link(data),
 		# The journey's declared counters: bounds, starting value and whether the player sees each
 		# one. A journey written before the registry migrates from its ShownCounters list.
 		"counters": JourneyData.counter_defs_from_disk(data),
@@ -364,6 +211,8 @@ static func parse_journey(path: String, folder: String) -> Dictionary:
 		# Soft edit-lock: true on a journey installed from a paid pack, so the buyer can't open it in the
 		# builder. A courtesy lock (journey.json is plaintext) — see JourneySelect._on_edit_pressed.
 		"locked": bool(data.get("Locked", false)),
+		# A locked journey whose author set a password can be unlocked with it (JourneySeal).
+		"unlockable": JourneySeal.has_password(data),
 		# Redirect overlay (skip/converge/end), composed onto the graph in parse_graph.
 		"redirects": data.get("Redirects", {}),
 		"rounds": [],
@@ -375,7 +224,7 @@ static func parse_journey(path: String, folder: String) -> Dictionary:
 		"total_actions": 0,
 		"total_length_ms": 0,
 		"total_rounds": 0,
-		"modified_time": FileAccess.get_modified_time(json_path),
+		"modified_time": FileAccess.get_modified_time(path + "/journey.json"),
 	}
 
 	var raw_shops: Array = data.get("Shops", [])
@@ -534,18 +383,9 @@ static func parse_journey(path: String, folder: String) -> Dictionary:
 # graph cutover wires them over to this. No path resolution duplication — the new-format
 # branch resolves via JourneyGraph.resolve_paths, the legacy branch inherits parse_journey's.
 static func parse_graph(path: String, folder: String) -> Dictionary:
-	var json_path: String = path + "/journey.json"
-	if not FileAccess.file_exists(json_path):
+	var data: Dictionary = _read_raw_json(path)
+	if data.is_empty():
 		return {}
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if file == null:
-		return {}
-	var parser: JSON = JSON.new()
-	var err: int = parser.parse(file.get_as_text())
-	file.close()
-	if err != OK:
-		return {}
-	var data: Dictionary = parser.data
 	if JourneyGraph.is_graph_json(data):
 		# New graph format: read the graph + journey meta straight from journey.json.
 		var graph: Dictionary = JourneyGraph.from_json(data)
@@ -561,16 +401,20 @@ static func parse_graph(path: String, folder: String) -> Dictionary:
 		# preview's list and totals — a boss's defeat scene shouldn't be spoiled or inflate the length.
 		var aftercare: Dictionary = _summary_aftercare_ids(graph, result)
 		result["offers_finish"] = not aftercare.is_empty()
-		var seq_lists: Dictionary = _graph_catalogue_sequence(graph, aftercare)
+		var continued_starts: Array = _continued_starts(result.get("sequel_link", {}), graph)
+		var seq_lists: Dictionary = _graph_catalogue_sequence(graph, aftercare, continued_starts)
 		result["rounds"] = seq_lists["rounds"]
 		result["shops"] = seq_lists["shops"]
 		result["storyboards"] = seq_lists["storyboards"]
 		result["forks"] = seq_lists["forks"]
+		# What a run continued from the earlier journey plays when it begins somewhere other than START:
+		# [{start, endings, rounds, shops, storyboards, forks}], listed on the page under its own heading.
+		result["continued_starts"] = seq_lists["continued_starts"]
 		# DAG totals: the longest round path is the most a player can hit; node sums
 		# feed the catalogue (see _graph_node_totals for the Phase-3 refinement note).
-		result["total_rounds"] = JourneyGraph.longest_round_path(graph, str(graph["start"]))
+		result["total_rounds"] = _most_rounds_in_a_run(graph, continued_starts)
 		var totals: Dictionary = _graph_node_totals(graph, aftercare)
-		result["total_actions"] = totals["actions"]
+		result["total_actions"] = _actions_in_the_longest_run(graph, continued_starts, aftercare)
 		# Prefer the saved EXPECTED single-playthrough runtime — the builder's balance audit resolves loop
 		# repeats, fork path-selection and pool picks into one number. Fall back to the node-length sum for
 		# journeys saved before it existed (0 = not stored).
@@ -628,14 +472,35 @@ static func parse_graph_for_editor(path: String, folder: String) -> Dictionary:
 # meta block. The nested rounds/forks/shops/storyboards arrays are intentionally empty
 # (graph journeys carry structure in start/nodes); the map/catalogue switch to the graph
 # in Phase 3, at which point those consumers stop reading the nested arrays.
-# Parses the journey's custom items and resolves each item's icon path (relative pooled path →
-# absolute), so the runtime (inventory / shop) can load it directly.
+# The journey's style with its files resolved (relative saved path → absolute), so they can be loaded directly.
+static func _journey_style_resolved(data: Dictionary, base: String) -> Dictionary:
+	return JourneyStyle.with_file_paths(
+		JourneyStyle.stored_in(data),
+		func(path: String) -> String: return _resolved_media(path, base)
+	)
+
+
+# Parses the mini-game library and resolves each game's pictures (relative saved path → absolute), so the game
+# can load them directly.
+static func _journey_minigames_resolved(data: Dictionary, base: String) -> Array:
+	return MiniGameLibrary.library_with_image_paths(
+		MiniGameLibrary.parse_library(data.get("MiniGames", [])),
+		func(path: String) -> String: return _resolved_media(path, base)
+	)
+
+
+# Parses the journey's custom items and resolves each item's icon and use-sound path (relative pooled
+# path → absolute), so the runtime (inventory / shop) can load them directly. A sound saved before
+# sounds were pooled is the author's own absolute path and is left as it is.
 static func _journey_items_resolved(data: Dictionary, base: String) -> Array:
 	var items: Array = JourneyData.parse_journey_items(data.get("Items", []))
 	for it: Dictionary in items:
 		var img: String = str(it.get("image", ""))
 		if img != "" and not _is_resolved_path(img):
 			it["image"] = base.path_join(img)
+		var sound: String = str(it.get("sound", ""))
+		if sound != "" and not _is_resolved_path(sound):
+			it["sound"] = base.path_join(sound)
 		if str(it.get("category", "")) == "override":
 			_resolve_override_scripts(it.get("scripts", {}), base)
 	return items
@@ -753,12 +618,21 @@ static func _graph_meta(data: Dictionary, path: String, folder: String) -> Dicti
 		# Version stamps (absent on pre-0.6.0 journeys → blank, which always passes the gate).
 		"min_version": str(data.get("MinVersion", "")),
 		"created_with": str(data.get("CreatedWith", "")),
+		# Which revision this copy is, and whether it has been released (JourneyRelease.state_of).
+		"release": JourneyRelease.state_of(path, data),
+		# Whether this folder was installed from a package or made here, and an installed copy's record.
+		"origin": JourneyUpdate.origin_of(path, data),
+		"installed": JourneyUpdate.read_installed(path),
+		# The journey this one continues, and what it accepts from a finished run of it (JourneySequel).
+		"sequel_link": JourneySequel.parse_link(data),
 		# Stable journey id. Blank for journeys written before ids existed; the builder mints one
 		# on the next save. Carried here so a re-save preserves it rather than re-minting.
 		"journey_id": str(data.get("JourneyId", "")),
 		# Soft edit-lock: true on a journey installed from a paid pack, so the buyer can't open it in the
 		# builder. A courtesy lock (journey.json is plaintext) — see JourneySelect._on_edit_pressed.
 		"locked": bool(data.get("Locked", false)),
+		# A locked journey whose author set a password can be unlocked with it (JourneySeal).
+		"unlockable": JourneySeal.has_password(data),
 		# The journey's declared counters — bounds, starting values, and which ones the player sees
 		# (HUD pop + inventory list). The runtime reads this off GameState.Journey to clamp every
 		# counter write; an undeclared counter stays unbounded and hidden, gating only.
@@ -768,8 +642,10 @@ static func _graph_meta(data: Dictionary, path: String, folder: String) -> Dicti
 		# builder's item dropdowns. Parsed to the runtime (snake-case) shape, image paths resolved.
 		"items": _journey_items_resolved(data, path),
 		# The mini-game library: each definition set up once and referenced by id from mini-game nodes.
-		# Holds no media yet, so nothing to resolve.
-		"minigames": MiniGameLibrary.parse_library(data.get("MiniGames", [])),
+		# A game's pictures are resolved against the journey's folder.
+		"minigames": _journey_minigames_resolved(data, path),
+		# The style every mini-game in the journey takes unless it has its own; {} = the app's own.
+		"journey_style": _journey_style_resolved(data, path),
 		# Storyboard cast — referenced by each storyboard line's `stage`. Each character carries its own
 		# portraits (paths resolved) and placements (position/size boxes).
 		"characters": _journey_characters_resolved(data, path),
@@ -844,9 +720,38 @@ static func _summary_aftercare_ids(graph: Dictionary, meta: Dictionary) -> Dicti
 	return ids
 
 
-# Catalogue action/length totals for a graph journey. Phase-2 placeholder: sums EVERY
-# round node (an overestimate vs. any single traversal). Phase 3 should swap this for the
-# longest-by-length path once the catalogue reads the graph directly.
+# The actions of the run ROUNDS counts: the one that plays the most rounds, from START or from any of a
+# sequel's other places to begin (`continued_starts`), and of several such runs the one with the most
+# actions. One run takes one branch of a fork, so this is not the sum of every round in the journey.
+# Rounds in `skip` (aftercare) count for nothing.
+static func _actions_in_the_longest_run(
+	graph: Dictionary, continued_starts: Array, skip: Dictionary = {}
+) -> int:
+	var actions_of: Dictionary = {}  # round id -> its actions
+	var every_action: int = 0
+	var nodes: Dictionary = graph.get("nodes", {})
+	for id: String in nodes:
+		var node: Dictionary = nodes[id]
+		if node.get("type", "") != "round" or skip.has(id):
+			continue
+		actions_of[id] = int(_round_totals(node.get("data", {}))["actions"])
+		every_action += int(actions_of[id])
+	# One weight for both: a round outweighs every action in the journey together, so the heaviest path
+	# is the one with the most rounds, and among those the one with the most actions.
+	var one_round: int = every_action + 1
+	var weight_of: Dictionary = {}
+	for id: String in actions_of:
+		weight_of[id] = one_round + int(actions_of[id])
+	var heaviest: int = JourneyGraph.heaviest_path(graph, str(graph.get("start", "")), weight_of)
+	for continued: Dictionary in continued_starts:
+		heaviest = maxi(
+			heaviest, JourneyGraph.heaviest_path(graph, str(continued.get("start", "")), weight_of)
+		)
+	return heaviest % one_round
+
+
+# The length of every round in a graph journey added up, with their actions: the catalogue's length for
+# a journey saved before the builder stored an estimate (an overestimate of any single run).
 static func _graph_node_totals(graph: Dictionary, skip: Dictionary = {}) -> Dictionary:
 	var actions: int = 0
 	var length: int = 0
@@ -854,17 +759,19 @@ static func _graph_node_totals(graph: Dictionary, skip: Dictionary = {}) -> Dict
 		var n: Dictionary = graph["nodes"][id]
 		if n.get("type", "") != "round" or skip.has(id):
 			continue
-		var data: Dictionary = n.get("data", {})
-		# A pool round has no funscript of its own — the runtime rolls one entry by weight — so it would
-		# otherwise contribute 0. Count its weighted-AVERAGE entry instead, its expected length.
-		if str(data.get("round_type", "normal")) == "pool":
-			var pa: Dictionary = _pool_avg_totals(data.get("pool_entries", []))
-			actions += int(pa["actions"])
-			length += int(pa["length_ms"])
-		else:
-			actions += int(data.get("action_count", 0))
-			length += int(data.get("length_ms", 0))
+		var round_totals: Dictionary = _round_totals(n.get("data", {}))
+		actions += int(round_totals["actions"])
+		length += int(round_totals["length_ms"])
 	return {"actions": actions, "length_ms": length}
+
+
+# One round's {actions, length_ms}, from its node's data.
+static func _round_totals(data: Dictionary) -> Dictionary:
+	# A pool round has no funscript of its own — the runtime rolls one entry by weight — so it would
+	# otherwise contribute 0. Count its weighted-AVERAGE entry instead, its expected length.
+	if str(data.get("round_type", "normal")) == "pool":
+		return _pool_avg_totals(data.get("pool_entries", []))
+	return {"actions": int(data.get("action_count", 0)), "length_ms": int(data.get("length_ms", 0))}
 
 
 # Weighted-average action count + length across a pool round's entries (the expected value, since the
@@ -896,10 +803,26 @@ static func _pool_avg_totals(entries: Array) -> Dictionary:
 # so the preview shows the real fork structure. Each fork's branches are walked up to their rejoin
 # (the earliest node ≥2 branches reach), which becomes the post-fork continuation. graph→tree is
 # lossy where branches share nodes, so this is best-effort: every node is placed exactly once.
-static func _graph_catalogue_sequence(graph: Dictionary, skip: Dictionary = {}) -> Dictionary:
+#
+# `continued_starts` are a sequel's other places to begin ([{start, endings}], see _continued_starts). Each
+# is walked as a level of its own, numbered from 0 like the journey's own start, and returned under
+# "continued_starts" with its lists. A start the journey's own way already plays lists nothing new and is
+# left out.
+static func _graph_catalogue_sequence(
+	graph: Dictionary, skip: Dictionary = {}, continued_starts: Array = []
+) -> Dictionary:
 	var depth: Dictionary = _longest_depths(graph)
 	var visited: Dictionary = {}
 	var lists: Dictionary = _walk_level(graph, str(graph.get("start", "")), {}, visited, depth)
+	lists["continued_starts"] = []
+	for continued: Dictionary in continued_starts:
+		var start: String = str(continued.get("start", ""))
+		if visited.has(start) or skip.has(start):
+			continue
+		var branch: Dictionary = _walk_level(graph, start, {}, visited, depth)
+		branch["start"] = start
+		branch["endings"] = continued.get("endings", [])
+		(lists["continued_starts"] as Array).append(branch)
 	# Defensive: append any node the walk never reached (a disconnected island) flat at the end so
 	# nothing vanishes from the preview.
 	var nodes: Dictionary = graph.get("nodes", {})
@@ -912,6 +835,51 @@ static func _graph_catalogue_sequence(graph: Dictionary, skip: Dictionary = {}) 
 			_append_node(id, nodes[id], lists, extra)
 			extra += 1
 	return lists
+
+
+# The most rounds one run can play: the longest way from START, or from any of a sequel's other places
+# to begin (`continued_starts`, see _continued_starts), whichever is longer.
+static func _most_rounds_in_a_run(graph: Dictionary, continued_starts: Array) -> int:
+	var most: int = JourneyGraph.longest_round_path(graph, str(graph.get("start", "")))
+	for continued: Dictionary in continued_starts:
+		most = maxi(most, JourneyGraph.longest_round_path(graph, str(continued.get("start", ""))))
+	return most
+
+
+# A sequel's places to begin other than START, from its STARTS FROM rows and its every other ending
+# (JourneySequel): one entry for each node that is still in the graph, in the rows' order, with the titles
+# of the earlier journey's endings that lead to it ("Any other ending" for every other ending):
+# [{start: <node id>, endings: [<ending title>, ...]}]. An ending it doesn't continue from leads nowhere.
+static func _continued_starts(link: Dictionary, graph: Dictionary) -> Array:
+	var starts: Array = []
+	var entry_of: Dictionary = {}
+	for row: Dictionary in JourneySequel.start_rows_of(link):
+		_add_continued_start(
+			starts, entry_of, graph, str(row.get("start", "")), JourneySequel.row_label(row)
+		)
+	_add_continued_start(
+		starts,
+		entry_of,
+		graph,
+		str(JourneySequel.other_endings_of(link)["start"]),
+		TranslationServer.translate("Any other ending")
+	)
+	return starts
+
+
+# Adds `ending_title` under the node `start` among `starts` (indexed by node in `entry_of`), a new entry
+# for a node not yet listed; nothing for START or a node no longer in `graph`.
+static func _add_continued_start(
+	starts: Array, entry_of: Dictionary, graph: Dictionary, start: String, ending_title: String
+) -> void:
+	if not (graph.get("nodes", {}) as Dictionary).has(start):
+		return
+	if start == str(graph.get("start", "")):
+		return
+	if not entry_of.has(start):
+		entry_of[start] = {"start": start, "endings": []}
+		starts.append(entry_of[start])
+	((entry_of[start] as Dictionary)["endings"] as Array).append(ending_title)
 
 
 # Builds one level's {rounds, shops, storyboards, forks} by walking the linear chain from `start_id`

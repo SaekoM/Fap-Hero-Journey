@@ -54,3 +54,7 @@ bin/ffprobe.exe
 
 # i18n scratch (translation fragments / extracted keys) — regenerable via i18n_tools
 /i18n_work/
+
+# The guide pictures the site is built from. Local only, like the guides themselves: the built site/
+# folder already carries a copy of each one.
+/tools/site/shots/

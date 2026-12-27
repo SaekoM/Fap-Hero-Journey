@@ -81,6 +81,26 @@ func _ready() -> void:
 	root.add_child(_spinner)
 
 
+## Changes scene for a caller that has already covered the screen in `colour`, and whose next scene opens a cover
+## of its own: no fade and no spinner. The colour is only held over the change itself, so no frame between the two
+## scenes shows through.
+func change_scene_under_a_cover(path: String, colour: Color) -> void:
+	if _busy:
+		return
+	_busy = true
+	_overlay.color = Color(colour, 1.0)
+	_overlay.visible = true
+	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	get_tree().change_scene_to_file(path)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_overlay.visible = false
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_busy = false
+
+
 func change_scene(path: String) -> void:
 	if _busy:
 		return

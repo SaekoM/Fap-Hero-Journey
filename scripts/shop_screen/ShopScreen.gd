@@ -33,6 +33,10 @@ var _price_mult: float = 1.0  # per-shop price multiplier from journey config
 var _cards_flow: HFlowContainer = null
 
 var show_map_button: bool = true  # GameLoop clears this when the journey hides the map
+# Set by GameLoop before the screen is added: the journey's style as the player sees it (StyleInEffect.in_effect).
+# {} = the app's own, which leaves the shop exactly as it has always been (ShopStyle).
+var journey_style: Dictionary = {}
+var _style: JourneyStyle = null
 
 # Auto-advance countdown (journey opt-in). GameLoop sets auto_advance_secs before setup(); when >0 the
 # shop auto-continues after that many seconds (so a player can't linger to "rest"). Mirrors ForkScreen.
@@ -40,9 +44,19 @@ var auto_advance_secs: int = 0
 var _time_left: float = 0.0
 var _timer_active: bool = false
 var _countdown_lbl: Label = null
+# On the app's own page: "10 items · you can afford 8", in the footer beside CONTINUE.
+var _summary_lbl: Label = null
+
+const CARD_SIZE_IN_A_PANEL: Vector2 = Vector2(240, 340)
+const CARD_SIZE_ON_THE_PAGE: Vector2 = Vector2(250, 270)
+const PAGE_TITLE_FONT_SIZE: int = 20
+const PANEL_TITLE_FONT_SIZE: int = 30
+# Where a card keeps what it holds, so one the player can't afford can step back without its frame fading.
+const CARD_CONTENT_META: StringName = &"content"
 
 
 func _ready() -> void:
+	_style = StyleInEffect.for_screen(journey_style)
 	_apply_layout()
 	_apply_theme()
 	_add_map_button()
@@ -63,16 +77,18 @@ func _add_map_button() -> void:
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.tooltip_text = "View the journey map (M)"
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_style_button(btn, UITheme.PURPLE_BRIGHT)
+	ShopStyle.style_button(btn, UITheme.PURPLE_BRIGHT, _style.second, _style, false)
 	btn.pressed.connect(func() -> void: emit_signal("map_requested"))
 	_header.add_child(btn)
-	_header.move_child(btn, _coin_badge.get_index())  # Title | MAP | CoinBadge
+	if not _is_a_page():
+		_header.move_child(btn, _coin_badge.get_index())  # Title | MAP | CoinBadge
 
 
 func _animate_in() -> void:
 	_backdrop.modulate.a = 0.0
 	_panel.modulate.a = 0.0
-	_panel.scale = Vector2(0.88, 0.88)
+	# A framed panel pops in; a whole page only fades.
+	_panel.scale = Vector2.ONE if _is_a_page() else Vector2(0.88, 0.88)
 	# Wait one frame so the panel has a real size before we set pivot_offset.
 	await get_tree().process_frame
 	_panel.pivot_offset = _panel.size / 2.0
@@ -91,9 +107,12 @@ func _animate_in() -> void:
 func setup(shop_data: Dictionary) -> void:
 	_shop_data = shop_data
 	var backdrop: JourneyImage = SettingBackdrop.attach(self, _backdrop, shop_data)
+	# With no picture behind it, a style's page stands on the style's own ground rather than on black.
+	if backdrop == null and _is_a_page() and not _style.is_apps_own:
+		_backdrop.color = ShopStyle.page_ground(_style)
 	var title: String = shop_data.get("title", "")
 	if title != "":
-		_title.text = "// %s //" % title.to_upper()
+		_title.text = title.to_upper() if _is_a_page() else "// %s //" % title.to_upper()
 
 	_price_mult = float(shop_data.get("price_multiplier", 1.0))
 
@@ -113,6 +132,7 @@ func setup(shop_data: Dictionary) -> void:
 	# An arranged shop puts its stock on the shelf instead of in a row of cards. LAST, so the offer is
 	# resolved and every price is known.
 	_apply_shop_layout(shop_data, backdrop)
+	_refresh_summary()
 
 	if auto_advance_secs > 0:
 		_start_countdown()
@@ -158,7 +178,7 @@ func _apply_shop_layout(shop_data: Dictionary, backdrop: JourneyImage) -> void:
 		}
 	)
 
-	_slot_controls = NodeLayout.apply(backdrop, shop_data, elements)
+	_slot_controls = NodeLayout.apply(backdrop, shop_data, elements, _arranged_style())
 	if _slot_controls.is_empty():
 		return
 	_arranged = true
@@ -190,6 +210,8 @@ func _slot_element(index: int, id: String) -> Dictionary:
 		"image_fit":
 		str(JourneyData.layout_slot(_shop_data, "slot_%d" % index).get("image_fit", "")),
 		"accent": accent,
+		# Owned, affordable or not: a colour that says something, so a style leaves the slot's outline in it.
+		"accent_means_something": true,
 		# An owned or unaffordable slot is placed and inert rather than missing — the same thing its
 		# card does, and the shelf keeps its shape either way.
 		"run":
@@ -224,7 +246,10 @@ func _refresh_slots() -> void:
 	# walked in with, however much they spent.
 	if _slot_controls.has("coins"):
 		NodeLayout.refill(
-			_slot_controls["coins"], {"key": "coins", "label": _coin_lbl.text}, UITheme.WHITE_SOFT
+			_slot_controls["coins"],
+			_shop_data,
+			{"key": "coins", "label": _coin_lbl.text},
+			_arranged_style()
 		)
 	for i: int in _slot_items.size():
 		var key: String = "slot_%d" % i
@@ -234,7 +259,7 @@ func _refresh_slots() -> void:
 		if element.is_empty():
 			continue
 		var control: Button = _slot_controls[key]
-		NodeLayout.refill(control, element, UITheme.WHITE_SOFT)
+		NodeLayout.refill(control, _shop_data, element, _arranged_style())
 		control.disabled = not (element.get("run", null) is Callable)
 
 
@@ -284,10 +309,10 @@ func _show_purchase_toast(item_name: String) -> void:
 	s.set_border_width_all(2)
 	s.set_corner_radius_all(8)
 	s.set_content_margin_all(12)
-	toast.add_theme_stylebox_override("panel", s)
+	toast.add_theme_stylebox_override("panel", ShopStyle.toast_box(_style, s))
 	var lbl: Label = Label.new()
 	lbl.text = tr("✓  %s  ADDED TO INVENTORY") % item_name.to_upper()
-	lbl.add_theme_color_override("font_color", UITheme.SUCCESS)
+	lbl.add_theme_color_override("font_color", _on_deep(UITheme.SUCCESS))
 	lbl.add_theme_font_size_override("font_size", 16)
 	toast.add_child(lbl)
 	_purchase_toast = toast
@@ -355,8 +380,10 @@ func _price_text(price: int) -> String:
 func _make_card(id: String, data: Dictionary) -> Control:
 	# Fixed card size — the HFlowContainer wraps cards into rows at this size.
 	var card: PanelContainer = PanelContainer.new()
-	card.custom_minimum_size = Vector2(240, 340)
+	card.custom_minimum_size = CARD_SIZE_ON_THE_PAGE if _is_a_page() else CARD_SIZE_IN_A_PANEL
 	card.add_theme_stylebox_override("panel", _card_stylebox(false))
+	if StylePanel.draws_over_its_box(_style):
+		card.draw.connect(func() -> void: StylePanel.draw_over_box(card, _style))
 
 	var inner: MarginContainer = MarginContainer.new()
 	inner.add_theme_constant_override("margin_left", 16)
@@ -364,6 +391,7 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	inner.add_theme_constant_override("margin_top", 14)
 	inner.add_theme_constant_override("margin_bottom", 14)
 	card.add_child(inner)
+	card.set_meta(CARD_CONTENT_META, inner)
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
@@ -385,16 +413,23 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	var category: String = data.get("category", "modifier")
 	var badge: Label = Label.new()
 	badge.text = "[ %s ]" % category.to_upper()
-	badge.add_theme_color_override("font_color", UITheme.AMBER)
+	badge.add_theme_color_override("font_color", _on_card(_style.glow, UITheme.PURPLE_TEXT))
 	badge.add_theme_font_size_override("font_size", 10)
+	if _is_a_page():
+		badge.text = category.to_upper()
+		badge.add_theme_stylebox_override("normal", ShopStyle.chip_box(_style))
+		badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	col.add_child(badge)
 
 	# Name
 	var name_lbl: Label = Label.new()
 	name_lbl.text = (data.get("name", "?") as String).to_upper()
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	name_lbl.add_theme_color_override("font_color", _style.text)
 	name_lbl.add_theme_font_size_override("font_size", 18)
+	StyleFiles.give_heading_font(name_lbl, _style)
+	if _style.is_apps_own:
+		name_lbl.add_theme_font_override("font", UITheme.heading_font())
 	col.add_child(name_lbl)
 
 	# Description
@@ -402,35 +437,25 @@ func _make_card(id: String, data: Dictionary) -> Control:
 	desc_lbl.text = data.get("description", "")
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc_lbl.add_theme_color_override("font_color", UITheme.DARK_TEXT)
-	desc_lbl.add_theme_font_size_override("font_size", 12)
+	desc_lbl.add_theme_color_override("font_color", _style.quiet_words(UITheme.PURPLE_TEXT))
+	desc_lbl.add_theme_font_size_override("font_size", 13)
+	StyleFiles.give_story_font(desc_lbl, _style)
 	col.add_child(desc_lbl)
 
-	# Stats row: duration
+	# How long it lasts once used.
 	var dur_ms: int = JourneyData.item_play_ms(data)
 	var dur_lbl: Label = Label.new()
-	dur_lbl.text = tr("DURATION: %ds") % int(dur_ms / 1000.0)
-	dur_lbl.add_theme_color_override("font_color", UITheme.TOXIC_GREEN)
+	dur_lbl.text = tr("LASTS %d S") % int(dur_ms / 1000.0)
+	dur_lbl.add_theme_color_override("font_color", _on_card(_style.second, UITheme.TEXT_HINT))
 	dur_lbl.add_theme_font_size_override("font_size", 11)
+	dur_lbl.visible = dur_ms > 0  # something used up at once (a key, a bail out) lasts no time at all
 	col.add_child(dur_lbl)
 
-	# Price row
-	var price: int = _price_of(data)
-	var price_row: HBoxContainer = HBoxContainer.new()
-	price_row.add_theme_constant_override("separation", 6)
-	col.add_child(price_row)
-
-	var price_lbl: Label = Label.new()
-	price_lbl.text = _price_text(price)
-	price_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
-	price_lbl.add_theme_font_size_override("font_size", 22)
-	price_row.add_child(price_lbl)
-
-	# BUY button
+	# BUY button, which carries the price.
 	var buy: Button = Button.new()
 	buy.text = "> BUY"
 	buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(buy, UITheme.PURPLE_BRIGHT)
+	ShopStyle.style_button(buy, UITheme.PURPLE_BRIGHT, _style.accent, _style)
 	buy.pressed.connect(_on_buy_pressed.bind(id, buy, card))
 	col.add_child(buy)
 
@@ -467,6 +492,23 @@ func _on_balance_changed(_balance: int) -> void:
 		var id: String = buy.get_meta("item_id", "")
 		if id != "":
 			_update_buy_button(id, buy, child as PanelContainer)
+	_refresh_summary()
+
+
+# The footer's line on the app's own page: how many things are on offer, and how many the purse still reaches.
+func _refresh_summary() -> void:
+	if _summary_lbl == null:
+		return
+	var within_reach: int = 0
+	for id: String in _offered_ids:
+		var data: Dictionary = InventoryService.GetItemData(id)
+		if data.is_empty() or _purchased.get(id, false):
+			continue
+		if CoinService.CanAfford(_price_of(data)):
+			within_reach += 1
+	_summary_lbl.text = (
+		tr("%d ITEMS  ·  YOU CAN AFFORD %d") % [_cards_flow.get_child_count(), within_reach]
+	)
 
 
 func _first_button(node: Node) -> Button:
@@ -488,17 +530,23 @@ func _update_buy_button(id: String, buy: Button, card: PanelContainer) -> void:
 		buy.text = "✓ OWNED"
 		buy.disabled = true
 		card.add_theme_stylebox_override("panel", _card_stylebox(true))
-		buy.add_theme_color_override("font_color", UITheme.TOXIC_GREEN)
-		buy.add_theme_color_override("font_disabled_color", UITheme.TOXIC_GREEN)
+		buy.add_theme_color_override("font_color", _on_deep(UITheme.TOXIC_GREEN))
+		buy.add_theme_color_override("font_disabled_color", _on_deep(UITheme.TOXIC_GREEN))
+		var owned_content: Control = card.get_meta(CARD_CONTENT_META, null)
+		if owned_content != null:
+			owned_content.modulate.a = 1.0
 		return
 
-	if CoinService.CanAfford(price):
-		buy.text = tr("> BUY") + "  " + _price_text(price)
-		buy.disabled = false
+	# What can't be afforded steps back and says how much is missing. Red is kept for things that go wrong.
+	var affordable: bool = CoinService.CanAfford(price)
+	if affordable:
+		buy.text = tr("BUY") + "  ·  " + _price_text(price)
 	else:
-		buy.text = tr("✕ INSUFFICIENT  ♦ %d") % price
-		buy.disabled = true
-		buy.add_theme_color_override("font_disabled_color", UITheme.DANGER)
+		buy.text = tr("♦ %d  ·  %d SHORT") % [price, price - CoinService.Balance]
+	buy.disabled = not affordable
+	var content: Control = card.get_meta(CARD_CONTENT_META, null)
+	if content != null:
+		content.modulate.a = 1.0 if affordable else ShopStyle.OUT_OF_REACH_ALPHA
 
 
 func _refresh_coins() -> void:
@@ -520,7 +568,8 @@ func _on_continue_pressed() -> void:
 	# is opaque (don't fade the backdrop out or self-free, or the play area
 	# behind would flash before the fade covers it).
 	var tween: Tween = create_tween().set_parallel(true)
-	tween.tween_property(_panel, "scale", Vector2(0.92, 0.92), 0.16).set_ease(Tween.EASE_IN)
+	var leaving_scale: Vector2 = Vector2.ONE if _is_a_page() else Vector2(0.92, 0.92)
+	tween.tween_property(_panel, "scale", leaving_scale, 0.16).set_ease(Tween.EASE_IN)
 	tween.tween_property(_panel, "modulate:a", 0.0, 0.16).set_ease(Tween.EASE_IN)
 	tween.chain().tween_callback(func() -> void: emit_signal("closed"))
 
@@ -617,6 +666,59 @@ func _apply_layout() -> void:
 	_vbox.add_child(cards_scroll)
 	_vbox.move_child(cards_scroll, row_idx)
 	_cards_row.queue_free()
+	if _is_a_page():
+		_lay_out_as_a_page(cards_margin)
+
+
+# Whether the shop is a whole page or a framed panel: the journey's style says which, and the app's own look is
+# always a page.
+func _is_a_page() -> bool:
+	return ShopStyle.fills_the_page(_style)
+
+
+# The shop as a whole page: a header (the shop's name, its line, the purse, MAP), the stock below it across the
+# window, and a footer that holds CONTINUE and stays in view.
+func _lay_out_as_a_page(cards_margin: MarginContainer) -> void:
+	_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_vbox.add_theme_constant_override("separation", 0)
+
+	var header_strip: PanelContainer = PanelContainer.new()
+	header_strip.add_theme_stylebox_override("panel", ShopStyle.header_box(_style))
+	header_strip.custom_minimum_size.y = UITheme.HEADER_HEIGHT
+	_vbox.remove_child(_header)
+	header_strip.add_child(_header)
+	_vbox.add_child(header_strip)
+	_vbox.move_child(header_strip, 0)
+	_header.add_theme_constant_override("separation", 16)
+
+	# The shop's line sits beside its name and takes the room up to the purse.
+	_vbox.remove_child(_subtitle)
+	_header.add_child(_subtitle)
+	_header.move_child(_subtitle, _title.get_index() + 1)
+	_title.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_subtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_subtitle.clip_text = true
+	for in_the_header: Control in [_title, _subtitle]:
+		in_the_header.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	cards_margin.add_theme_constant_override("margin_left", ShopStyle.PAGE_PAD_X)
+	cards_margin.add_theme_constant_override("margin_right", ShopStyle.PAGE_PAD_X)
+	cards_margin.add_theme_constant_override("margin_top", ShopStyle.PAGE_PAD_Y)
+	cards_margin.add_theme_constant_override("margin_bottom", ShopStyle.PAGE_PAD_Y)
+	_cards_flow.alignment = FlowContainer.ALIGNMENT_BEGIN
+
+	var footer_row: HBoxContainer = _continue.get_parent()
+	var footer_strip: PanelContainer = PanelContainer.new()
+	footer_strip.add_theme_stylebox_override("panel", ShopStyle.footer_box(_style))
+	_vbox.remove_child(footer_row)
+	footer_strip.add_child(footer_row)
+	_vbox.add_child(footer_strip)
+	_summary_lbl = Label.new()
+	_summary_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UITheme.style_label(_summary_lbl, UITheme.TEXT_HINT, 13)
+	StylePanel.reletter(_summary_lbl, _style.text_dim, _style)
+	footer_row.add_child(_summary_lbl)
+	footer_row.move_child(_summary_lbl, 0)
 
 
 # --------------------------------------------------------------------------
@@ -639,10 +741,22 @@ func _apply_theme() -> void:
 	panel_style.content_margin_right = 28
 	panel_style.content_margin_top = 22
 	panel_style.content_margin_bottom = 22
-	_panel.add_theme_stylebox_override("panel", panel_style)
+	if _is_a_page():
+		# Nothing is drawn round a page, and its name needs no marks to set it off from a panel's edge.
+		_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		if _title.text.begins_with("//"):
+			_title.text = _title.text.trim_prefix("//").trim_suffix("//").strip_edges()
+		if _style.is_apps_own:
+			_dress_the_apps_own_page()
+			return
+	else:
+		StylePanel.dress(_panel, ShopStyle.panel_box(_style, panel_style), _style)
 
-	_title.add_theme_color_override("font_color", UITheme.MAGENTA)
-	_title.add_theme_font_size_override("font_size", 30)
+	_title.add_theme_color_override("font_color", _style.accent_words(UITheme.MAGENTA))
+	StyleFiles.give_heading_font(_title, _style)
+	_title.add_theme_font_size_override(
+		"font_size", PAGE_TITLE_FONT_SIZE if _is_a_page() else PANEL_TITLE_FONT_SIZE
+	)
 	_title.uppercase = true
 
 	# Coin badge
@@ -657,22 +771,65 @@ func _apply_theme() -> void:
 	coin_style.content_margin_right = 14
 	coin_style.content_margin_top = 6
 	coin_style.content_margin_bottom = 6
-	_coin_badge.add_theme_stylebox_override("panel", coin_style)
+	_coin_badge.add_theme_stylebox_override("panel", ShopStyle.coin_badge_box(_style, coin_style))
 	# Shrink-center like the MAP button (_add_map_button) instead of filling the header row: the
 	# row is as tall as the 30 px Title, so a FILL badge stretched to that height and read as
 	# bigger than the button beside it. Their content heights already match to within a pixel.
 	_coin_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_coin_lbl.add_theme_color_override("font_color", UITheme.COIN)
+	_coin_lbl.add_theme_color_override("font_color", _on_deep(UITheme.COIN))
 	_coin_lbl.add_theme_font_size_override("font_size", 18)
 
-	_subtitle.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	_subtitle.add_theme_color_override("font_color", _style.quiet_words(UITheme.DARK_TEXT))
 	_subtitle.add_theme_font_size_override("font_size", 12)
+	StyleFiles.give_story_font(_subtitle, _style)
 	_subtitle.uppercase = true
 
-	_style_button(_continue, UITheme.AMBER)
+	ShopStyle.style_continue_button(_continue, _style)
+
+
+# The app's own page: a heading for its name, the purse as a plain figure in the colour of coins, and CONTINUE
+# solid.
+func _dress_the_apps_own_page() -> void:
+	UITheme.style_heading(_title, PAGE_TITLE_FONT_SIZE)
+	_title.uppercase = true
+
+	_coin_badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_coin_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_coin_lbl.add_theme_color_override("font_color", UITheme.COIN)
+	_coin_lbl.add_theme_font_size_override("font_size", 18)
+	_coin_lbl.add_theme_font_override("font", BrandFont.figures())
+
+	UITheme.style_label(_subtitle, UITheme.TEXT_HINT, 12)
+	_subtitle.uppercase = true
+	ShopStyle.style_continue_button(_continue, _style)
+
+
+# ── The journey's style ──────────────────────────────────────────────────────
+
+
+# The style a shop arranged on its backdrop is drawn in.
+func _arranged_style() -> JourneyStyle:
+	return _style
+
+
+# A decorative colour for words on a card: the style's `styled` made readable on its surface, or in the app's own
+# look `plain`, the colour the shop has always used there.
+func _on_card(styled: Color, plain: Color) -> Color:
+	return _style.apps_own_or(plain, _style.text_colour(styled))
+
+
+# A colour that means something (coins, owned, insufficient, success), where it sits on a button, the coin badge or
+# the banner: the colour mode's, made readable on the style's deep surface.
+func _on_deep(colour: Color) -> Color:
+	return ShopStyle.on_deep(colour, _style)
 
 
 func _card_stylebox(owned: bool) -> StyleBoxFlat:
+	return ShopStyle.card_box(_style, owned, _plain_card_box(owned))
+
+
+# An item's card in the app's own look.
+func _plain_card_box(owned: bool) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.CARD_BG_DIM if owned else UITheme.CARD_BG
 	s.border_color = UITheme.TOXIC_GREEN if owned else UITheme.PURPLE_MID
@@ -685,8 +842,3 @@ func _card_stylebox(owned: bool) -> StyleBoxFlat:
 	s.content_margin_top = 0
 	s.content_margin_bottom = 0
 	return s
-
-
-# Thin delegate to UITheme — the canonical styling lives there (incl. the disabled state).
-func _style_button(btn: Button, accent: Color) -> void:
-	UITheme.style_button_subtle(btn, accent)

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Effect Catalog · Fap Hero Journey</title>
+<meta name="description" content="Effects are used by effect rounds, boss rounds (forced effects), boss fight windows, and custom items. Every effect can be renamed and given new flavour text on the round that uses it, and most can be">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Reference › <b>The Effect Catalog</b></span><a class="chip" href="../../guides/authoring/05-twists.html">Learn it: chapter 5 →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Reference</button>
+  <aside id="tracknav"><h2>REFERENCE</h2><ol><li><a href="../../guides/reference/builder-tour.html">Builder Screen Tour &amp; Shortcuts</a></li><li><a href="../../guides/reference/journey-settings.html">Journey Settings</a></li><li><a href="../../guides/reference/node-round.html">Round Node</a></li><li><a href="../../guides/reference/node-storyboard.html">Storyboard Node</a></li><li><a href="../../guides/reference/node-fork.html">Fork Node</a></li><li><a href="../../guides/reference/node-shop.html">Shop Node</a></li><li><a href="../../guides/reference/node-checkpoint.html">Checkpoint Node</a></li><li><a href="../../guides/reference/node-loop.html">Loop Start / Loop End</a></li><li><a href="../../guides/reference/preview-and-cut.html">Preview &amp; Cut</a></li><li><a href="../../guides/reference/boss-encounter.html">Boss Fight</a></li><li><a href="../../guides/reference/flags-and-counters.html">Flags &amp; Counters</a></li><li class="now"><a href="#" aria-current="page">The Effect Catalog</a><ul><li><a href="#hindrances">Hindrances</a></li><li><a href="#boons">Boons</a></li><li><a href="#sensory-effects">Sensory effects</a></li><li><a href="#boss-forced-modifiers">Boss forced modifiers</a></li><li><a href="#where-effects-appear-to-the-player">Where effects appear to the player</a></li></ul></li><li><a href="../../guides/reference/items.html">Items</a></li><li><a href="../../guides/reference/minigames.html">Mini-Games</a></li><li><a href="../../guides/reference/media-and-transcoding.html">Media &amp; Transcoding</a></li><li><a href="../../guides/reference/troubleshooting.html">Troubleshooting</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/authoring/00-before-you-start.html">Learning Track ›</a></li></ul></aside>
+  <main><article><h1>The Effect Catalog</h1><p>Effects are used by <b>effect rounds</b>, <b>boss rounds</b> (forced effects), <b>boss fight windows</b>, and <b>custom items</b>. Every effect can be <b>renamed</b> and given new <b>flavour text</b> on the round that uses it, and most can be <b>tuned</b>.</p>
+<ul><li><b>Stroke</b> strengths (scale and clamp) are tuned live in <b>📈 PREVIEW, CUT &amp; TUNE</b>, against the actual curve.</li><li><b>Coin and score</b> values are tuned in the side panel.</li><li><b>Sensory</b> effects have an <b>intensity</b> slider, and some also have a <b>rate</b>.</li></ul>
+<hr>
+<h2 id="hindrances">Hindrances<a class="anchor" href="#hindrances" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Effect</th><th>Default</th><th>What it does</th><th>Tunable</th></tr></thead><tbody><tr><td><b>Shrunken</b></td><td>scale ×0.6</td><td>Strokes shortened to 60% of their length.</td><td>factor</td></tr><tr><td><b>Choked</b></td><td>clamp 40–60</td><td>Strokes confined to the middle of the range.</td><td>min / max</td></tr><tr><td><b>Sunken</b></td><td>clamp 0–45</td><td>Strokes confined to the bottom of the range.</td><td>min / max</td></tr><tr><td><b>Inverted</b></td><td>—</td><td>Up and down are flipped.</td><td>—</td></tr><tr><td><b>Numbed</b></td><td>—</td><td>The device ignores the script entirely.</td><td>—</td></tr><tr><td><b>Greed</b></td><td>coins ×0.5</td><td>Coins earned this round are halved.</td><td>fraction kept</td></tr><tr><td><b>Pauper</b></td><td>coins ×0</td><td>No coins are earned this round.</td><td>fraction kept</td></tr><tr><td><b>Toll</b></td><td>40</td><td>Lose 40 coins immediately.</td><td>amount</td></tr><tr><td><b>Fog</b></td><td>—</td><td>The HUD is hidden for the whole round.</td><td>—</td></tr><tr><td><b>Restless</b></td><td>—</td><td>You can't pause this round.</td><td>—</td></tr></tbody></table></div>
+<h3 id="multi-axis-hindrances">Multi-axis hindrances<a class="anchor" href="#multi-axis-hindrances" aria-label="Link to this section">#</a></h3>
+<p>These only reach serial multi-axis devices. <b>A player whose device or round doesn't have the axis gets the stroke effect in brackets instead.</b> The turning axes (twist, roll, pitch) use their own, gentler values.</p>
+<div class="table"><table><thead><tr><th>Effect</th><th>What it does</th><th>Falls back to</th></tr></thead><tbody><tr><td><b>Stiffened</b></td><td>Twist, roll and pitch move 40% as far; surge and sway 60%.</td><td>(Shrunken)</td></tr><tr><td><b>Braced</b></td><td>Every axis but the stroke is held close to centre.</td><td>(Choked)</td></tr><tr><td><b>Contrary</b></td><td>Every axis but the stroke moves the opposite way.</td><td>(Inverted)</td></tr><tr><td><b>Stilled</b></td><td>Every axis but the stroke freezes where it is.</td><td>(Numbed)</td></tr><tr><td><b>Posed</b></td><td>Held at a tilt: roll and pitch stop following the video. Pitch / roll tilt −50 to +50.</td><td>(Choked)</td></tr></tbody></table></div>
+<hr>
+<h2 id="boons">Boons<a class="anchor" href="#boons" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Effect</th><th>Default</th><th>What it does</th><th>Tunable</th></tr></thead><tbody><tr><td><b>Fervor</b></td><td>score ×2</td><td>Double score this round.</td><td>factor</td></tr><tr><td><b>Fortune</b></td><td>coins ×2</td><td>Double the coins earned this round.</td><td>factor</td></tr><tr><td><b>Surge</b></td><td>scale ×1.35</td><td>Stronger, longer strokes.</td><td>factor</td></tr><tr><td><b>Gift</b></td><td>—</td><td>Start the round holding a free item. Set it with <b>GIFT ITEM (FOR THE GIFT BOON)</b>.</td><td>the item</td></tr><tr><td><b>Lingering</b></td><td>—</td><td>Your active item effects don't run out this round.</td><td>—</td></tr><tr><td><b>Interest</b></td><td>25%</td><td>Gain coins equal to 25% of your balance.</td><td>percent</td></tr></tbody></table></div>
+<h3 id="multi-axis-boons">Multi-axis boons<a class="anchor" href="#multi-axis-boons" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Effect</th><th>What it does</th><th>Falls back to</th></tr></thead><tbody><tr><td><b>Limber</b></td><td>Every axis but the stroke swings wider, the turns and tilts most of all.</td><td>(Surge)</td></tr><tr><td><b>Vortex</b></td><td>Roll and pitch circle once with every stroke, and the twist turns with it. Its size is tunable.</td><td>(Surge)</td></tr></tbody></table></div>
+<hr>
+<h2 id="sensory-effects">Sensory effects<a class="anchor" href="#sensory-effects" aria-label="Link to this section">#</a></h2>
+<p>Visual and audio only. They never affect the device, coins or controls. Players can soften all of them with <b>SENSORY STRENGTH</b> (it never turns them off), and <b>REDUCE FLASHING</b> slows down and softens Flicker.</p>
+<h3 id="visual">Visual<a class="anchor" href="#visual" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Effect</th><th>What it does</th><th>Rate</th></tr></thead><tbody><tr><td><b>Blinded</b></td><td>The video is hidden; the device plays on in the dark. <i>(on/off)</i></td><td></td></tr><tr><td><b>Murk</b></td><td>The screen is dimmed.</td><td></td></tr><tr><td><b>Tunnel</b></td><td>Vision closes to a narrow tunnel.</td><td></td></tr><tr><td><b>Strobe</b></td><td>The screen fades to black and back every few seconds.</td><td></td></tr><tr><td><b>Drained</b></td><td>Colour is drained from the video.</td><td></td></tr><tr><td><b>Bleary</b></td><td>The video blurs out of focus.</td><td></td></tr><tr><td><b>Censored</b></td><td>The video is pixelated.</td><td></td></tr><tr><td><b>Negative</b></td><td>The video's colours are inverted.</td><td></td></tr><tr><td><b>Faded</b></td><td>The video washes out to sepia.</td><td></td></tr><tr><td><b>Banded</b></td><td>The video's colours crush into harsh bands.</td><td></td></tr><tr><td><b>Feverish</b></td><td>The video's colours run hot and oversaturated.</td><td></td></tr><tr><td><b>Fracture</b></td><td>The video's colours split apart.</td><td></td></tr><tr><td><b>Swoon</b></td><td>The video ripples and sways.</td><td></td></tr><tr><td><b>Bloodshot</b></td><td>A red haze pulses over the screen.</td><td>✓ seconds per pulse</td></tr><tr><td><b>Interference</b></td><td>Static crawls across the screen.</td><td></td></tr><tr><td><b>Flicker</b></td><td>The screen flickers erratically.</td><td>✓ seconds per burst</td></tr><tr><td><b>Tremor</b></td><td>The screen shakes. <i>(It can't be previewed in the builder.)</i></td><td>✓ Hz</td></tr></tbody></table></div>
+<h3 id="audio">Audio<a class="anchor" href="#audio" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Effect</th><th>What it does</th></tr></thead><tbody><tr><td><b>Silence</b></td><td>The audio is muted. <i>(on/off)</i></td></tr><tr><td><b>Muffled</b></td><td>The audio is muffled, as if underwater.</td></tr><tr><td><b>Cavern</b></td><td>The audio echoes in a vast space.</td></tr><tr><td><b>Distorted</b></td><td>The audio is distorted and harsh.</td></tr><tr><td><b>Faltering</b></td><td>The audio swells and fades.</td></tr></tbody></table></div>
+<p>Below these is <b>REPLACE THE VIDEO'S SOUND</b>: drop an audio file (ogg, mp3 or wav) and the player hears it instead of the video's own sound for that round. It keeps time with the video when the player pauses or seeks, loops if it is shorter than the video and stops with the video if it is longer. The audio effects above act on it too. It is always your choice, never part of a random roll. <b>✕ REMOVE REPLACEMENT AUDIO</b> takes it off.</p>
+<p>Every sensory effect except Blinded and Silence has an <b>intensity</b> slider. <b>Intensity</b> sets how strong it is; <b>rate</b> sets its rhythm. The two are independent.</p>
+<hr>
+<h2 id="boss-forced-modifiers">Boss forced modifiers<a class="anchor" href="#boss-forced-modifiers" aria-label="Link to this section">#</a></h2>
+<p>A boss's <b>FORCED MODIFIERS</b> are raw stroke and score changes: <b>scale</b>, <b>clamp</b>, <b>reverse</b>, <b>score multiplier</b>, plus the multi-axis kinds. Use them alongside, or instead of, named effects from the catalog above (<b>FORCED EFFECTS</b>).</p>
+<h2 id="where-effects-appear-to-the-player">Where effects appear to the player<a class="anchor" href="#where-effects-appear-to-the-player" aria-label="Link to this section">#</a></h2>
+<ul><li>An <b>intro card</b> lists the round's effects with their names and flavour text. Hindrances and boons are coloured differently, and players can choose colour-blind-safe colours.</li><li>Items show their active effects with timers in the inventory (<b>Tab</b>).</li></ul></article></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

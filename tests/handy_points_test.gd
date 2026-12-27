@@ -308,3 +308,47 @@ func test_a_walk_reaches_the_top_then_comes_back_down() -> void:
 
 func test_a_walk_fits_in_one_upload() -> void:
 	assert_int(_walk().size()).is_less_equal(HandyPoints.MAX_POINTS_PER_ADD)
+
+
+# ── Strokes told ahead ───────────────────────────────────────────────────────
+
+
+func _times_and_positions(points: Array) -> Array:
+	return points.map(func(point: Dictionary) -> Array: return [int(point["t"]), int(point["x"])])
+
+
+# 2 s of 600 ms strokes from the bottom: three whole ones, then a third of a fourth, stopped on time.
+func test_strokes_told_ahead_stop_on_time_where_they_have_got_to() -> void:
+	assert_array(_times_and_positions(HandyPoints.timed_strokes(0, [[600, 2000]]))).is_equal(
+		[[0, 0], [600, 100], [1200, 0], [1800, 100], [2000, 67]]
+	)
+
+
+func test_a_stroke_under_way_carries_on_at_the_new_pace() -> void:
+	(
+		assert_array(_times_and_positions(HandyPoints.timed_strokes(0, [[600, 900], [1200, 600]])))
+		. is_equal([[0, 0], [600, 100], [900, 50], [1500, 0]])
+	)
+
+
+# From high up it heads down first, and that first part-stroke takes its share of a whole one.
+func test_strokes_told_ahead_start_from_where_the_device_is() -> void:
+	var points: Array = _times_and_positions(HandyPoints.timed_strokes(80, [[500, 1000]]))
+	assert_array(points.slice(0, 3)).is_equal([[0, 80], [400, 0], [900, 100]])
+	assert_int(points[-1][0]).is_equal(1000)
+
+
+func test_strokes_told_ahead_keep_time_in_order_and_fit_in_one_upload() -> void:
+	var points: Array = HandyPoints.timed_strokes(37, [[600, 5000], [1100, 1000]])
+	assert_int(points.size()).is_less_equal(HandyPoints.MAX_POINTS_PER_ADD)
+	assert_int(int(points[-1]["t"])).is_equal(6000)
+	for index: int in range(1, points.size()):
+		assert_bool(int(points[index]["t"]) > int(points[index - 1]["t"])).is_true()
+		assert_int(int(points[index]["x"])).is_between(0, 100)
+
+
+func test_a_pace_with_no_time_to_it_adds_nothing() -> void:
+	(
+		assert_array(_times_and_positions(HandyPoints.timed_strokes(0, [[600, 0], [1000, 500]])))
+		. is_equal([[0, 0], [500, 50]])
+	)

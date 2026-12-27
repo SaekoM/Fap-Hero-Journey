@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0. Before You Start: Tips, Tricks &amp; Builder Controls · Fap Hero Journey</title>
+<meta name="description" content="The builder is big, but you don&#x27;t need all of it at once. This Learning Track builds a single practice journey a little at a time, and every chapter ends with something you can play. When you want the">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Before You Start</b></span><a class="chip" href="../../guides/reference/builder-tour.html">Look it up: Builder Screen Tour &amp; Shortcuts reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li class="now"><a href="#" aria-current="page"><span class="n">0</span>Before You Start</a><ul><li><a href="#get-your-files-ready-first">Get your files ready first</a></li><li><a href="#opening-the-builder">Opening the builder</a></li><li><a href="#the-screen">The screen</a></li><li><a href="#builder-controls">Builder controls</a></li><li><a href="#tips--tricks">Tips &amp; tricks</a></li><li><a href="#next">Next</a></li></ul></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li><a href="../../guides/authoring/07-loops.html"><span class="n">7</span>Loops</a></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>0. Before You Start: Tips, Tricks &amp; Builder Controls</h1><p>The builder is big, but you don't need all of it at once. This <b>Learning Track</b> builds a single practice journey a little at a time, and every chapter ends with something you can play. When you want the full detail on a field, the <b>Reference</b> pages have it.</p>
+<blockquote><p><b>The one idea that makes everything click:</b> a journey is a <b>map of nodes joined by arrows</b>. The player starts at the <b>start node</b> and follows the arrows. A <b>round</b> plays a video. A <b>fork</b> splits the path. A <b>shop</b> sells items. A <b>storyboard</b> tells story. When there's no arrow left to follow, the journey ends.</p></blockquote>
+<hr>
+<h2 id="get-your-files-ready-first">Get your files ready first<a class="anchor" href="#get-your-files-ready-first" aria-label="Link to this section">#</a></h2>
+<p>A little preparation saves a lot of clicking.</p>
+<p><b>1. Keep each video and its scripts together, with matching names.</b> The builder pairs files by name automatically:</p>
+<pre><code>Round 01.mp4
+Round 01.funscript          ← main stroke
+Round 01.twist.funscript    ← multi-axis (also .roll, .pitch, .surge, .sway, _L1, _R0 …)
+Round 01.vib1.funscript     ← vibration</code></pre>
+<p><b>2. Leave the source files where they are until you've saved.</b> The builder reads your originals when you save, and copies them into the journey. If you move or delete one before saving, that round can't be saved.</p>
+<p><b>3. Prefer 1080p H.264 MP4.</b> It plays smoothly on almost every PC. 4K or very high-bitrate video can stutter on weaker machines. (Other formats such as HEVC, AV1, MKV and WebM are fine; the builder converts anything that needs it when you save.)</p>
+<p><b>4. Install ffmpeg.</b> You need it to save journeys. Go to <b>OPTIONS → GENERAL → TRANSCODING → ⭳ GET FFMPEG</b>.</p>
+<p><b>5. Sketch the shape on paper.</b> Even five boxes and some arrows help: <i>intro → 3 rounds → fork (soft / hard) → shop → boss → ending</i>.</p>
+<hr>
+<h2 id="opening-the-builder">Opening the builder<a class="anchor" href="#opening-the-builder" aria-label="Link to this section">#</a></h2>
+<ul><li><b>A new journey:</b> main menu → <b>BUILD JOURNEY</b>.</li><li><b>An existing journey:</b> <b>START</b> → select the journey → <b>✎ EDIT JOURNEY</b>.</li></ul>
+<figure><a href="../../assets/shots/authoring-00-before-you-start__the-builder-canvas-in-the-middle-side-panel-on-the-right-top-bar.jpg"><img src="../../assets/shots/authoring-00-before-you-start__the-builder-canvas-in-the-middle-side-panel-on-the-right-top-bar.jpg" alt="The builder: canvas in the middle, side panel on the right, top bar" loading="lazy"></a><figcaption>The builder: canvas in the middle, side panel on the right, top bar</figcaption></figure>
+<h2 id="the-screen">The screen<a class="anchor" href="#the-screen" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Area</th><th>What it's for</th></tr></thead><tbody><tr><td><b>Canvas</b> (centre)</td><td>Your journey's map. Nodes and the arrows between them.</td></tr><tr><td><b>Side panel</b> (right)</td><td>Edits whatever you've selected. With <b>nothing selected</b>, it shows <b>// JOURNEY INFO //</b> in three tabs: <b>JOURNEY</b> (the name, cover, tags, and journey-wide settings), <b>STATE</b> (counters and flags) and <b>LIBRARY</b> (items, mini-games, style, music, settings and cast).</td></tr><tr><td><b>Top bar</b></td><td><b>🔍</b> (find a node, Ctrl + F), <b>⊡ FIT</b> (show everything), <b>⊞ ARRANGE</b> (tidy the layout automatically), <b>📷 IMAGE</b> (export a picture of the map), <b>⚖ AUDIT</b>, <b>🔥 TRAFFIC</b>, <b>± STATE</b> (later chapters), <b>⚙ OPTIONS</b>, <b>CHANGES</b> (what you've changed since the last save), <b>SAVE DRAFT</b> and <b>SAVE JOURNEY</b>.</td></tr></tbody></table></div>
+<h2 id="builder-controls">Builder controls<a class="anchor" href="#builder-controls" aria-label="Link to this section">#</a></h2>
+<p><b>Adding nodes</b></p>
+<ul><li><b>Right-click empty canvas</b> → <b>＋ ROUND / ＋ SHOP / ＋ STORYBOARD / ＋ FORK / ＋ CHECKPOINT / ＋ MINI-GAME / ＋ LOOP</b>, plus <b>🗒 NOTE</b>, <b>▭ GROUP</b> and <b>⌨ SHORTCUTS</b>.</li><li><b>Ctrl + 1 / 2 / 3 / 4</b> adds a round / shop / storyboard / fork next to whatever is selected.</li><li><b>Drop videos or a whole folder onto the canvas</b> to create a chain of rounds, one per video, with their scripts already matched up.</li></ul>
+<p><b>Connecting nodes</b></p>
+<ul><li>Hover a node to show the <b>handle on its bottom edge</b>. <b>Drag it onto another node</b> to draw an arrow.</li><li>A normal node has <b>one</b> way out. Dragging a new arrow from it replaces the old one.</li><li>A <b>fork</b> has <b>one handle per choice</b>.</li><li>An arrow that would loop back to an earlier node turns <b>red</b> and is refused. (For deliberate repeats, use a <b>Loop</b>; see chapter 7.)</li></ul>
+<p><b>Selecting &amp; moving</b></p>
+<div class="table"><table><thead><tr><th>Do this</th><th>To</th></tr></thead><tbody><tr><td>Click a node</td><td>Select it and edit it in the side panel</td></tr><tr><td>Ctrl + click</td><td>Add a node to the selection, or remove it</td></tr><tr><td>Shift + click</td><td>Add a node to the selection</td></tr><tr><td>Drag a box on empty space</td><td>Select everything inside it</td></tr><tr><td>Drag a node</td><td>Move it, or the whole selection</td></tr><tr><td>Escape</td><td>Cancel the arrow you're drawing, or clear the selection</td></tr></tbody></table></div>
+<p><b>Navigating</b>: drag with the <b>middle mouse button</b> or <b>Space + drag</b>, use the <b>arrow keys / WASD</b> to pan, the <b>mouse wheel</b> to zoom, and <b>⊡ FIT</b> to see everything. On a big map, <b>Ctrl + F</b> (or <b>🔍</b>) finds a node by name, or by a line, file, flag or choice inside it, and takes you there.</p>
+<p><b>Editing</b></p>
+<div class="table"><table><thead><tr><th>Keys</th><th>Does</th></tr></thead><tbody><tr><td>Ctrl + S</td><td>Save</td></tr><tr><td>Ctrl + Shift + S</td><td>Save a draft</td></tr><tr><td>Ctrl + Z / Ctrl + Y</td><td>Undo / redo. Every change can be undone.</td></tr><tr><td>Ctrl + C / X / V</td><td>Copy / cut / paste. Works between branches, and copies whole sections including forks.</td></tr><tr><td>Ctrl + D</td><td>Duplicate in place</td></tr><tr><td>Delete</td><td>Delete the selected nodes</td></tr></tbody></table></div>
+<blockquote><p>The full list is always one right-click away: <b>⌨ SHORTCUTS</b>.</p></blockquote>
+<hr>
+<h2 id="tips--tricks">Tips &amp; tricks<a class="anchor" href="#tips--tricks" aria-label="Link to this section">#</a></h2>
+<ul><li><b>Warning badges are your to-do list.</b> A node flags its problems as you build: a missing funscript, a fork with too few choices, a file that has moved. Clear them all and your save will go through.</li><li><b>Test any part of the journey without playing from the start.</b> Select a node, then press <b>▶ TEST</b> at the top of its panel. To start the test with a score, coins, flags, items or counters already set, open <b>▸ TEST FROM HERE</b> first. While test-playing, <b>→</b> completes the current round instantly and grants its rewards.</li><li><b>Use notes and groups.</b> A <b>🗒 NOTE</b> is a sticky note for your own reminders. A <b>▭ GROUP</b> puts a labelled box around a section and can be collapsed. Players never see either.</li><li><b>⊞ ARRANGE</b> tidies a messy map in one click, and <b>Ctrl + Z</b> puts it back if you don't like the result. Select two or more nodes first and it tidies just those (the button reads <b>⊞ ARRANGE 5</b>, say), leaving the rest of the map alone.</li><li><b>Round templates</b> (at the bottom of a round's panel) save a round's setup, such as its type, effects and rewards, so you can apply it to other rounds. The video isn't included.</li><li><b>Saving clears your own saved run and high scores.</b> Re-saving a journey clears the save and the high scores it has on your computer, because the old ones may no longer fit. Players keep theirs when they update, unless you ask for a reset when you release (<a href="../../guides/authoring/12-sharing-your-journey.html">chapter 12</a>).</li></ul>
+<h2 id="next">Next<a class="anchor" href="#next" aria-label="Link to this section">#</a></h2>
+<p>➡ <a href="../../guides/authoring/01-your-first-journey.html">1. Your first journey</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><span></span><a class="next" href="../../guides/authoring/01-your-first-journey.html"><small>Next →</small>1. Your First Journey: Three Rounds, Start to Finish</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

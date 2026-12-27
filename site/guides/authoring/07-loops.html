@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7. Loops · Fap Hero Journey</title>
+<meta name="description" content="Goal: a training ground that repeats until the player has built up enough grit, or until they&#x27;ve been through it four times.">
+<link rel="icon" href="../../assets/img/gem.png">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body class="guide" data-root="../../">
+<a class="skip" href="#content">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="../../index.html"><img src="../../assets/img/gem.png" alt=""><span>FAP HERO JOURNEY</span></a>
+  <div class="search" role="search">
+    <input type="search" placeholder="Search the guides…" aria-label="Search the guides" autocomplete="off">
+    <div class="results" hidden></div>
+  </div>
+  <nav aria-label="Site">
+    <a href="../../guides/index.html">Guides</a>
+    <a href="../../changelog.html">Changelog</a>
+    <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+    <a class="dl" href="https://github.com/SaekoM/Fap-Hero-Journey/releases/latest">DOWNLOAD 1.0</a>
+  </nav>
+</header>
+<div id="content">
+
+<div class="crumbbar"><span><a href="../../guides/index.html">Guides</a> › Learning Track › <b>Loops</b></span><a class="chip" href="../../guides/reference/node-loop.html">Look it up: Loop Start / Loop End reference →</a></div>
+<div class="cols">
+  <button class="navtoggle" aria-expanded="false" aria-controls="tracknav">☰ Learning Track</button>
+  <aside id="tracknav"><h2>LEARNING TRACK</h2><ol><li><a href="../../guides/authoring/00-before-you-start.html"><span class="n">0</span>Before You Start</a></li><li><a href="../../guides/authoring/01-your-first-journey.html"><span class="n">1</span>Your First Journey</a></li><li><a href="../../guides/authoring/02-storyboards-and-checkpoints.html"><span class="n">2</span>Storyboards and Checkpoints</a></li><li><a href="../../guides/authoring/03-forks.html"><span class="n">3</span>Forks</a></li><li><a href="../../guides/authoring/04-coins-shops-items.html"><span class="n">4</span>Coins, Shops and Items</a></li><li><a href="../../guides/authoring/05-twists.html"><span class="n">5</span>Twists</a></li><li><a href="../../guides/authoring/06-flags-and-counters.html"><span class="n">6</span>Remembering Choices</a></li><li class="now"><a href="#" aria-current="page"><span class="n">7</span>Loops</a><ul><li><a href="#how-loops-work">How loops work</a></li><li><a href="#step-1--drop-in-a-loop">Step 1 — Drop in a loop</a></li><li><a href="#step-2--fill-in-the-body">Step 2 — Fill in the body</a></li><li><a href="#step-3--set-the-exit-rules">Step 3 — Set the exit rules</a></li><li><a href="#step-4--test-it">Step 4 — Test it</a></li><li><a href="#the-safety-check">The safety check</a></li><li><a href="#tips">Tips</a></li><li><a href="#-checkpoint">✅ Checkpoint</a></li></ul></li><li><a href="../../guides/authoring/08-boss-rounds.html"><span class="n">8</span>Boss Rounds</a></li><li><a href="../../guides/authoring/09-custom-and-override-items.html"><span class="n">9</span>Custom Items and Override Items</a></li><li><a href="../../guides/authoring/10-settings-music-and-journey-options.html"><span class="n">10</span>Settings, Music and Journey-Wide Options</a></li><li><a href="../../guides/authoring/11-polish-and-balance.html"><span class="n">11</span>Polish and Balance</a></li><li><a href="../../guides/authoring/12-sharing-your-journey.html"><span class="n">12</span>Sharing Your Journey</a></li><li><a href="../../guides/authoring/13-mini-games.html"><span class="n">13</span>Mini-Games</a></li></ol><h2>OTHER GUIDES</h2><ul class="tracks"><li><a href="../../guides/player/01-storage.html">Players ›</a></li><li><a href="../../guides/randomizer/01-randomizer.html">Randomizer ›</a></li><li><a href="../../guides/reference/builder-tour.html">Reference ›</a></li></ul></aside>
+  <main><article><h1>7. Loops</h1><p><b>Goal:</b> a <b>training ground</b> that repeats until the player has built up enough grit, or until they've been through it four times.</p>
+<p><b>Starting from:</b> <a href="../../guides/authoring/06-flags-and-counters.html">chapter 6</a>. The journey already has a <code>grit</code> counter and an ending fork that reads it.</p>
+<hr>
+<h2 id="how-loops-work">How loops work<a class="anchor" href="#how-loops-work" aria-label="Link to this section">#</a></h2>
+<p>Arrows on the map can't point backwards; the builder refuses an arrow that would make a cycle. To repeat a stretch on purpose, you use a <b>Loop</b>: a pair of markers.</p>
+<ul><li><b>⟲ Loop Start</b> marks the top of the repeated stretch.</li><li><b>⟲ Loop End</b> marks the bottom, and holds the <b>exit rules</b>.</li></ul>
+<p>Everything between the two plays, then the Loop End checks its rules. If none are met (or not all, depending on the setting), the player goes back to Loop Start. Once the rules are met, they carry on to whatever the Loop End is connected to.</p>
+<pre><code>… → ⟲ LOOP START → Training Round → Pep-talk Storyboard → ⟲ LOOP END → Ending fork
+           ↑_________________ replays until grit ≥ 5 _______________|</code></pre>
+<h2 id="step-1--drop-in-a-loop">Step 1 — Drop in a loop<a class="anchor" href="#step-1--drop-in-a-loop" aria-label="Link to this section">#</a></h2>
+<p>Right-click empty canvas → <b>＋ LOOP</b>. You get a <b>linked pair</b>: Loop Start above Loop End, already connected, with an exit rule of <b>after 3 loops</b> so it works straight away.</p>
+<blockquote><p>Always create loops with <b>＋ LOOP</b>. A Loop End that isn't paired with its Loop Start won't save.</p></blockquote>
+<h2 id="step-2--fill-in-the-body">Step 2 — Fill in the body<a class="anchor" href="#step-2--fill-in-the-body" aria-label="Link to this section">#</a></h2>
+<ol><li>Re-wire <b>Round 3 → ⟲ Loop Start</b> (instead of Round 3 → ending fork).</li><li>Put the body nodes between the markers: <b>Loop Start → Training Round → Pep-talk Storyboard → Loop End</b>.<ul><li>Tip: make the Training Round a <b>🎲 pool round</b> (<a href="../../guides/authoring/05-twists.html">chapter 5</a>), so each lap plays a different clip.</li></ul></li><li>Have the body change the counter you'll exit on: the Pep-talk storyboard <b>SETS COUNTERS: <code>grit +1</code></b>.</li><li>Connect <b>⟲ Loop End → the ending fork</b>. That's where the player goes once the loop is done.</li></ol>
+<figure><a href="../../assets/shots/authoring-07-loops__the-loop-pair-on-the-canvas-with-two-body-nodes-between-them.jpg"><img src="../../assets/shots/authoring-07-loops__the-loop-pair-on-the-canvas-with-two-body-nodes-between-them.jpg" alt="The loop pair on the canvas with two body nodes between them" loading="lazy"></a><figcaption>The loop pair on the canvas with two body nodes between them</figcaption></figure>
+<h2 id="step-3--set-the-exit-rules">Step 3 — Set the exit rules<a class="anchor" href="#step-3--set-the-exit-rules" aria-label="Link to this section">#</a></h2>
+<p>Select the <b>Loop End</b>. It already has one rule, <b>After N loops</b>. Change that rule's kind to <b>Counter ≥ value</b> and fill it in, then click <b>＋ ADD CONDITION</b> for the second rule. <b>EXIT WHEN</b> shows its ANY / ALL choice once there are two rules.</p>
+<div class="table"><table><thead><tr><th>Field</th><th>Set it to</th></tr></thead><tbody><tr><td>Rule 1</td><td><b>Counter ≥ value</b>: COUNTER <code>grit</code>, COMPARISON <b>Reaches (≥) the value</b>, <b>VALUE</b> 5</td></tr><tr><td>Rule 2 (<b>＋ ADD CONDITION</b>)</td><td><b>After N loops</b>: <b>LOOP COUNT</b> 4</td></tr><tr><td><b>EXIT WHEN</b></td><td><b>ANY condition is met</b></td></tr><tr><td><b>REPLAY FROM</b></td><td>shows the paired Loop Start (set automatically)</td></tr><tr><td><b>CONTINUES TO</b></td><td>shows the ending fork</td></tr></tbody></table></div>
+<p>At the top, the panel reads the loop back to you in plain English: <i>"Replays from Loop Start until …, then continues to …"</i>. Check that it says what you mean.</p>
+<figure><a href="../../assets/shots/authoring-07-loops__the-loop-end-panel-with-two-rules-and-the-read-back-sentence.jpg"><img src="../../assets/shots/authoring-07-loops__the-loop-end-panel-with-two-rules-and-the-read-back-sentence.jpg" alt="The Loop End panel with two rules and the read-back sentence" loading="lazy"></a><figcaption>The Loop End panel with two rules and the read-back sentence</figcaption></figure>
+<h3 id="the-four-kinds-of-rule">The four kinds of rule<a class="anchor" href="#the-four-kinds-of-rule" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Rule</th><th>Exits when</th></tr></thead><tbody><tr><td><b>After N loops</b></td><td>the body has played N times</td></tr><tr><td><b>Counter ≥ value</b></td><td>a counter <b>reaches (≥)</b> or <b>drops to (≤)</b> a value</td></tr><tr><td><b>Flag is set</b></td><td>a flag has been set, for example by a fork <i>inside</i> the loop ("✓ I've had enough")</td></tr><tr><td><b>Has item</b></td><td>the player holds an item</td></tr></tbody></table></div>
+<ul><li><b>ANY condition is met</b>: the first rule to come true ends the loop.</li><li><b>ALL conditions are met</b>: every rule has to be true at once.</li><li><b>No rules at all</b>: the body plays once, then the player continues. That's not really a loop.</li></ul>
+<h2 id="step-4--test-it">Step 4 — Test it<a class="anchor" href="#step-4--test-it" aria-label="Link to this section">#</a></h2>
+<p>Select <b>Loop Start</b> → <b>▶ PLAY FROM HERE</b>, and press <b>→</b> to skip through each lap. Try it again with <b>SEED COUNTERS</b> <code>grit = 4</code>, so that one lap is enough.</p>
+<hr>
+<h2 id="the-safety-check">The safety check<a class="anchor" href="#the-safety-check" aria-label="Link to this section">#</a></h2>
+<p>The save <b>refuses a loop that could never end</b>. For example, <i>exit when the flag <code>escaped</code> is set</i> when nothing inside the loop ever sets <code>escaped</code>, or <i>ALL conditions</i> when one of them can't come true. The message says which rule is the problem.</p>
+<p><b>The easy guarantee:</b> with <b>EXIT WHEN → ANY</b>, always include an <b>After N loops</b> rule as a backstop.</p>
+<h2 id="tips">Tips<a class="anchor" href="#tips" aria-label="Link to this section">#</a></h2>
+<ul><li><b>Counters keep counting across laps.</b> <code>grit +1</code> in the body means +1 on every lap. That's the point!</li><li><b>Keep branches inside a loop simple</b>, and make sure every path inside it comes back to its Loop End.</li><li><b>Player map:</b> loop markers are hidden on the player's map by default, so looped rounds look like one straight run. To show them, go to <b>JOURNEY INFO → 🗺 PLAYER MAP → SHOW LOOPS ON MAP</b>.</li><li><b>± STATE</b> shows each Loop End's exit as a <b>⟲</b> chip, for example <i>⟲ exit at grit ≥ 5</i>.</li></ul>
+<hr>
+<h2 id="-checkpoint">✅ Checkpoint<a class="anchor" href="#-checkpoint" aria-label="Link to this section">#</a></h2>
+<pre><code>… R3 → ⟲ START → Training (pool) → Pep-talk (+1 grit) → ⟲ END ─→ ENDING FORK (grit tiers)
+            ↑______________ until grit ≥ 5, or 4 laps ______________|</code></pre>
+<p>That's the whole core toolkit: rounds, story, choices, economy, twists, memory and repetition. Next comes the showpiece: <b>boss fights</b>.</p>
+<p>➡ <a href="../../guides/authoring/08-boss-rounds.html">8. Boss rounds</a></p></article><nav class="prevnext" aria-label="Previous and next guide"><a class="" href="../../guides/authoring/06-flags-and-counters.html"><small>← Previous</small>6. Remembering Choices: Flags and Counters</a><a class="next" href="../../guides/authoring/08-boss-rounds.html"><small>Next →</small>8. Boss Rounds</a></nav></main>
+</div>
+</div>
+<footer>
+  <span>Fap Hero Journey 1.0</span>
+  <a href="../../guides/index.html">Guides</a>
+  <a href="../../changelog.html">Changelog</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey">GitHub</a>
+  <a href="https://discuss.eroscripts.com/c/software/journeys/45">Journeys board</a>
+  <a href="https://discord.gg/7mm59JGZSp">Discord</a>
+  <a href="https://github.com/SaekoM/Fap-Hero-Journey/issues">Report a problem</a>
+</footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

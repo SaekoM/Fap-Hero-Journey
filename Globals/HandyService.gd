@@ -30,6 +30,13 @@ extends Node
 # ---------------------------------------------------------------------------
 
 signal connection_changed(connected: bool)
+## The round's stream has taken nothing for DROP_AFTER_FAILING_MS: the Handy has dropped. `reason` is a
+## DeviceHealth.REASON_*. Only a report: the stream goes on being fed and recovered exactly as before, and
+## came_back follows when it takes points again. `needs_reseating`: it came back by taking a top-up, so
+## what was sent while it took nothing is lost and it should be seated again where the video is (a
+## stream that came back by being played afresh is already there).
+signal dropped(reason: String)
+signal came_back(needs_reseating: bool)
 
 const API_V3: String = "https://www.handyfeeling.com/api/handy-rest/v3"
 # The app's registered application ID (the X-Api-Key value). SAFE to ship in
@@ -44,6 +51,11 @@ const LOOKAHEAD_MS: int = 8000  # keep the buffer filled this far ahead of the c
 const FEED_INTERVAL_MS: int = 1000  # min gap between refill calls (GameLoop drives feed)
 const SERVERTIME_SAMPLES: int = 5  # /servertime probes for the client-clock estimate
 const REQUEST_TIMEOUT_S: float = 10.0
+# How long the round's stream may take nothing before the Handy is said to have dropped. Longer than a
+# WiFi blip, which the stream rides out on what the device has buffered.
+const DROP_AFTER_FAILING_MS: int = 5000
+# The one question asked about a drop (is the device connected?) does not wait long for its answer.
+const WHY_TIMEOUT_S: float = 4.0
 # Re-run the (slow) clock sync only when the cached one is older than this. The clocks are
 # session-stable, so ensure_ready() reuses the cache round-to-round — killing the per-round
 # ~9-call handshake that delayed the device by several seconds at every round start.
@@ -84,6 +96,31 @@ var _setup_inflight: bool = false
 # Resilience: a run of failed stream calls triggers a full re-establish from the current position.
 var _consecutive_failures: int = 0
 var _recovering: bool = false
+# When the round's stream began taking nothing (0 while it is taking points), and whether that has gone
+# on long enough to be reported as a drop.
+var _failing_since_ms: int = 0
+# When the top-up now waiting for an answer was sent; 0 while none is. A Handy that has lost power is not
+# refused: the servers hold the request until it times out (10 s), so one that has waited long is, for the
+# report, a stream taking nothing. The request itself is left to finish, since a slow one may still land.
+var _add_sent_at_ms: int = 0
+# Counts the streams set up on the device by device_answers. A top-up sent before one is set up and answered
+# after it is for a session that is gone: its answer is ignored.
+var _stream_generation: int = 0
+# Counts the times the stream took points, so that the report can tell whether it did while it was asking.
+var _times_taken: int = 0
+var _dropped: bool = false
+var _reporting_a_drop: bool = false
+# Counts the streams this service has played, so that an answer which arrives after its round has ended
+# is not taken for the next round's.
+var _stream_run: int = 0
+# Whether the last request got no answer at all (no connection, a timeout), as against an answer that
+# refused it, and the HTTP status of a refusal. What tells "FHJ can't reach the servers" from "the device
+# isn't there".
+var _last_request_got_no_answer: bool = false
+var _last_refusal_status: int = 0
+# How each endpoint was last answered ("ok", "no answer", "HTTP 400 …"). A line is printed whenever that
+# changes, so the output shows what the servers say when a device drops, without a line per second.
+var _last_outcome_of: Dictionary = {}
 
 
 func is_connected_ok() -> bool:
@@ -123,6 +160,10 @@ func connect_and_sync() -> bool:
 		await _clocksync()  # syncs the DEVICE clock to the server
 		await _estimate_server_offset()  # syncs OUR clock to the server (for server_time)
 		_last_sync_ms = Time.get_ticks_msec()
+		# The device answered: a drop reported before this is over. If the stream still takes nothing,
+		# that is found and reported anew.
+		_dropped = false
+		_failing_since_ms = 0
 	_set_connected(ok)
 	return ok
 
@@ -237,6 +278,7 @@ func prewarm() -> void:
 	if _session_ready or _setup_inflight:  # state may have changed across the await
 		return
 	_setup_inflight = true
+	_filler_session_open = false
 	var setup: Dictionary = await _api_put("/hsp/setup", {})
 	_setup_inflight = false
 	_session_ready = not setup.is_empty()
@@ -266,6 +308,7 @@ func start(video_ms_source: Callable) -> bool:
 		if setup.is_empty():
 			return false
 	_playing = true
+	_filler_session_open = false
 	_last_feed_ms = -100000
 	_video_ms_source = video_ms_source  # kept for the deferred engage in feed()
 	var video_ms: int = int(video_ms_source.call())  # live, paired with _server_now() in _send_play
@@ -284,9 +327,11 @@ func start(video_ms_source: Callable) -> bool:
 		_deferred_play = true
 		return true  # session is set up; the real /hsp/play waits for strokes
 	_deferred_play = false
-	if (await _send_play(video_ms)).is_empty():
+	var played: Dictionary = await _send_play(video_ms)
+	if played.is_empty():
 		return false
 	_note_stream_ok()  # clear the failure counter on a clean (re)start
+	_stream_took(not played.has("error"), true)
 	return true
 
 
@@ -321,6 +366,7 @@ func _send_play(video_ms: int) -> Dictionary:
 # Fire-and-forget (no await at the call site).
 func feed(video_ms: int) -> void:
 	_last_video_ms = video_ms  # kept fresh even when we don't send, so recovery anchors to the live clock
+	_report_a_drop_when_due()
 	# Deferred engage: no stroke is within lookahead yet — either a long no-action INTRO (round start) or a
 	# long no-action GAP mid-round (the empty-window arm below sets the flag). Once the next unsent stroke
 	# (`_send_idx`) comes within reach, fire the real anchored play now — a FRESH /hsp/setup (the prior one
@@ -344,6 +390,7 @@ func feed(video_ms: int) -> void:
 			)
 			if not (await _send_play(eng_ms)).is_empty():
 				_note_stream_ok()
+				_stream_took(true, true)
 		_feed_inflight = false
 		return
 	if not _playing or _recovering or _feed_inflight or _send_idx >= _transformed.size():
@@ -364,15 +411,139 @@ func feed(video_ms: int) -> void:
 	_last_feed_ms = now
 	var next_idx: int = int(win["next_idx"])  # NOT committed until the add succeeds — a dropped packet
 	_feed_inflight = true  # would otherwise skip these points forever, starving the device
+	_add_sent_at_ms = Time.get_ticks_msec()
+	var generation: int = _stream_generation
 	var res: Dictionary = await _api_put(
 		"/hsp/add", {"points": win["batch"], "flush": false, "tail_point_stream_index": next_idx}
 	)
+	if generation != _stream_generation:
+		return  # sent before the device dropped and came back: device_answers has moved on from it
+	_add_sent_at_ms = 0
 	_feed_inflight = false
 	if res.is_empty():
+		_stream_took(false)
 		_note_stream_failure()  # keep _send_idx; the same batch retries next feed
 	else:
 		_send_idx = next_idx
 		_note_stream_ok()
+		# An answer that carries an error took no points: the servers are there and the device is not.
+		# Noted for the report only; the stream itself is fed as it always was.
+		_stream_took(not res.has("error"))
+
+
+# ── Reporting a drop ─────────────────────────────────────────────────────────
+# Nothing here changes what is sent. The stream is fed, and re-established when it fails, exactly as
+# below; this only watches whether it is taking points, and says so when it has not for a while.
+
+
+# The stream took points (`took`), or was refused or got no answer. `by_a_fresh_play`: what it took was a
+# whole new play at the video's position, not a top-up.
+func _stream_took(took: bool, by_a_fresh_play: bool = false) -> void:
+	if not took:
+		if _failing_since_ms == 0:
+			_failing_since_ms = Time.get_ticks_msec()
+			print(
+				(
+					"HandyService: the stream is taking nothing; a drop is reported after %d s of this"
+					% (DROP_AFTER_FAILING_MS / 1000)
+				)
+			)
+		return
+	_failing_since_ms = 0
+	_times_taken += 1
+	if _dropped:
+		_dropped = false
+		print("HandyService: the stream is taking points again")
+		came_back.emit(not by_a_fresh_play)
+
+
+# Called every frame a round plays: once the stream has taken nothing for long enough, asks why and says
+# the Handy has dropped.
+func _report_a_drop_when_due() -> void:
+	if _dropped or _reporting_a_drop or not _playing:
+		return
+	var taking_nothing_since: int = _taking_nothing_since_ms()
+	if taking_nothing_since == 0:
+		return
+	if Time.get_ticks_msec() - taking_nothing_since < DROP_AFTER_FAILING_MS:
+		return
+	_reporting_a_drop = true
+	print("HandyService: still taking nothing; asking the servers whether the device is connected")
+	var run: int = _stream_run
+	var times_taken: int = _times_taken
+	var reason: String = await _why_it_dropped()
+	_reporting_a_drop = false
+	# The round ended, or the stream took points again, while the servers were being asked.
+	if run != _stream_run or times_taken != _times_taken:
+		return
+	_dropped = true
+	print("HandyService: dropped mid-round (%s)" % reason)
+	dropped.emit(reason)
+
+
+# Whether the Handy itself answers now, asked without moving it: an HSP session is set up on it, which only
+# the device can answer, since the servers go on listing a Handy that has lost power. On an answer the clocks
+# are synced again (a Handy that was switched off has a new clock), and the session is kept for the round's
+# start to use, as prewarm keeps one. One call while the device stays gone, so it can be asked every few
+# seconds.
+func device_answers() -> bool:
+	if _app_id() == "" or _connection_key() == "":
+		return false
+	_filler_session_open = false
+	var setup: Dictionary = await _request(
+		"/hsp/setup", HTTPClient.METHOD_PUT, JSON.stringify({}).to_utf8_buffer(), WHY_TIMEOUT_S
+	)
+	if setup.is_empty() or setup.has("error"):
+		return false
+	if not await connect_and_sync():
+		return false
+	_session_ready = true
+	# A top-up still waiting from before the drop belongs to the old session: it is let go.
+	_stream_generation += 1
+	_add_sent_at_ms = 0
+	_feed_inflight = false
+	return true
+
+
+# Since when the stream has taken nothing, as far as can be told now: the first of its failures, or the
+# top-up that has waited longest for an answer. 0 while it is taking points.
+func _taking_nothing_since_ms() -> int:
+	if _add_sent_at_ms == 0:
+		return _failing_since_ms
+	if _failing_since_ms == 0:
+		return _add_sent_at_ms
+	return mini(_failing_since_ms, _add_sent_at_ms)
+
+
+# Asks the servers once whether the device is connected. The one call made about a drop, and only after
+# the stream has already been failing for seconds, so it is not a heartbeat.
+func _why_it_dropped() -> String:
+	var res: Dictionary = await _request(
+		"/connected", HTTPClient.METHOD_GET, PackedByteArray(), WHY_TIMEOUT_S
+	)
+	if _last_request_got_no_answer:
+		return DeviceHealth.REASON_NETWORK
+	if res.is_empty():
+		# The servers answered and refused: their fault (5xx) says nothing of the device.
+		return (
+			DeviceHealth.REASON_UNKNOWN
+			if _last_refusal_status >= 500
+			else DeviceHealth.REASON_DEVICE
+		)
+	# Answered either way, so FHJ reaches the servers: it is the device that does not answer them. They go on
+	# listing a Handy that has lost power for a while (seen 2026-12-03), so "connected" is no sign it is there.
+	return DeviceHealth.REASON_DEVICE
+
+
+# Why the last attempt to reach the Handy failed, for a round that could not start on it.
+func why_unreachable() -> String:
+	return (
+		DeviceHealth.REASON_NETWORK if _last_request_got_no_answer else DeviceHealth.REASON_DEVICE
+	)
+
+
+func has_dropped() -> bool:
+	return _dropped
 
 
 # ── Resilience / recovery ─────────────────────────────────────────────────────
@@ -414,11 +585,17 @@ func pause() -> void:
 func stop() -> void:
 	_session_ready = false  # the session is gone — the next round prewarms a fresh one
 	_deferred_play = false  # drop any pending deferred engage
+	_filler_session_open = false
 	_override_active = false  # a stop cancels any active override
 	_saved_points = []
 	_saved_effects = []
 	_consecutive_failures = 0
 	_recovering = false
+	# A drop belongs to the round it happened in: the next round finds out afresh.
+	_stream_run += 1
+	_failing_since_ms = 0
+	_add_sent_at_ms = 0
+	_dropped = false
 	if _playing:
 		_playing = false
 		await _api_put("/hsp/stop", {})
@@ -432,10 +609,20 @@ func stop() -> void:
 # here as the smallest script that can say it: two points, played on loop by the device itself. No
 # feeding, so nothing has to keep ticking it, and it survives the app being busy.
 #
-# Changing the stroke means a new script: two round trips. A caller can ask for changes far faster than that,
-# so uploads run one at a time, no closer than FILLER_MIN_UPLOAD_GAP_MS, and only the newest request is sent.
+# A change reaches the device one round trip after it is asked for, so each is kept to a single request. The
+# session is set up once and then reused: a new script goes in one /hsp/play that flushes the old one (as a
+# round's seek does). A loop that only changes pace takes no script at all, just /hsp/playbackrate, so the stroke
+# carries on from where it is without a restart. What a game knows ahead it sends ahead (start_filler_timed,
+# start_filler_notes), and then nothing trails.
+#
+# A caller can ask for changes far faster than a round trip, so requests run one at a time, no closer than
+# FILLER_MIN_UPLOAD_GAP_MS, and only the newest is sent.
 
-const FILLER_MIN_UPLOAD_GAP_MS: int = 500
+const FILLER_MIN_UPLOAD_GAP_MS: int = 100
+# A loop's pace is changed in place only within these rates of the script the device holds; beyond them the
+# stroke is sent again as a script.
+const FILLER_SLOWEST_RATE: float = 0.25
+const FILLER_QUICKEST_RATE: float = 4.0
 const FILLER_EASE_HOME_MS: int = 700
 const FILLER_HOME_POSITION: int = 50
 
@@ -448,9 +635,16 @@ var _filler_gen: int = 0
 var _filler_next_script: Callable = Callable()
 var _filler_uploading: bool = false
 var _filler_last_upload_ms: int = -FILLER_MIN_UPLOAD_GAP_MS
-# The script the device is playing, as {points, loop, start_time}, and when its clock read zero.
+# The script the device is playing, as {points, loop, start_time}; a looping stroke also has {bottom, top, half}.
 var _filler_live: Dictionary = {}
-var _filler_live_since_ms: int = 0
+# The rate it is playing at, and what its clock read at a moment we know (`..._at_ms`, in ticks): its clock runs on
+# from there at that rate.
+var _filler_live_rate: float = 1.0
+var _filler_clock_base_ms: int = 0
+var _filler_clock_base_at_ms: int = 0
+# The filler has set up a session on the device that is still its own, so a new script needs no set-up first.
+# Anything else that uses the device (a round, the test stroke, a stop) ends it.
+var _filler_session_open: bool = false
 
 
 func is_filler_active() -> bool:
@@ -477,6 +671,24 @@ func start_filler_walk(fastest_ms: int, slowest_ms: int, slowdown_ms: int) -> vo
 	_queue_filler_script(_walk_script.bind(fastest_ms, slowest_ms, slowdown_ms))
 
 
+## A rhythm of notes as one script: `points` as HandyPoints.notes builds them.
+func start_filler_notes(points: Array) -> void:
+	if not _can_fill():
+		return
+	_filler_active = true
+	_queue_filler_script(_notes_script.bind(points, Time.get_ticks_msec()))
+
+
+## A stroke whose changes are known ahead, as one script. `strokes` are [half_cycle_ms, lasts_ms] in order: full
+## strokes at that pace for that long, and after the last of them the device is still. It starts from wherever the
+## stroke is, and joins as far in as it was sent late, as a rhythm of notes does.
+func start_filler_timed(strokes: Array) -> void:
+	if not _can_fill():
+		return
+	_filler_active = true
+	_queue_filler_script(_timed_script.bind(strokes, Time.get_ticks_msec()))
+
+
 ## Ends the stroke by gliding from wherever it is to the middle. With no stroke playing yet there's nothing to
 ## glide from, so it stops instead.
 func ease_filler_home() -> void:
@@ -499,6 +711,7 @@ func stop_filler() -> void:
 	_filler_active = false
 	_filler_next_script = Callable()
 	_filler_live = {}
+	_filler_session_open = false
 	_session_ready = false  # that session is spent; the next round prewarms a fresh one
 	await _api_put("/hsp/stop", {})
 
@@ -530,23 +743,57 @@ func _upload_filler_scripts() -> void:
 
 func _upload_next_filler_script() -> void:
 	var gen: int = _filler_gen
-	var setup: Dictionary = await _api_put("/hsp/setup", {})
-	if gen != _filler_gen:
-		return  # stopped on the way; anything queued since is newer than that stop
-	if setup.is_empty():
-		_filler_next_script = Callable()  # dropped, not retried: the next change tries again
-		return
+	if not _filler_session_open:
+		var setup: Dictionary = await _api_put("/hsp/setup", {})
+		if gen != _filler_gen:
+			return  # stopped on the way; anything queued since is newer than that stop
+		if setup.is_empty():
+			_filler_next_script = Callable()  # dropped, not retried: the next change tries again
+			return
+		_filler_session_open = true
 	var script: Dictionary = _filler_next_script.call()
 	_filler_next_script = Callable()
+	if script.has("playback_rate"):
+		await _change_filler_pace(script, gen)
+		return
 	var sent_ms: int = Time.get_ticks_msec()
 	var res: Dictionary = await _send_filler_play(script)
 	if gen != _filler_gen:
 		# The stop went out before this play, so the device would be left looping.
 		await _api_put("/hsp/stop", {})
 		return
+	if res.is_empty():
+		_filler_session_open = false  # the next change sets a session up afresh
+		return
+	_filler_live = script
+	_filler_live_rate = 1.0
+	_filler_clock_base_ms = int(script["start_time"])
+	_filler_clock_base_at_ms = sent_ms
+	if not _filler_active:
+		_filler_session_open = false  # that was the glide home, the session's last script
+
+
+# Changes the pace of the loop the device is playing with one small request and no new script, so the stroke
+# carries on from where it is. `change` is what _looping_script gave for it. If the device won't take it, the
+# stroke is sent as a whole script instead.
+func _change_filler_pace(change: Dictionary, gen: int) -> void:
+	var rate: float = float(change["playback_rate"])
+	var clock_ms: int = _filler_clock_ms()
+	var sent_ms: int = Time.get_ticks_msec()
+	var res: Dictionary = await _api_put("/hsp/playbackrate", {"playback_rate": rate})
+	if gen != _filler_gen:
+		return  # stopped on the way, and a change of pace starts nothing again
 	if not res.is_empty():
-		_filler_live = script
-		_filler_live_since_ms = sent_ms - int(script["start_time"])
+		_filler_live_rate = rate
+		_filler_clock_base_ms = clock_ms
+		_filler_clock_base_at_ms = sent_ms
+		return
+	_filler_session_open = false
+	if _filler_active and not _filler_next_script.is_valid():
+		var send_whole: bool = true
+		_filler_next_script = _looping_script.bind(
+			int(change["bottom"]), int(change["top"]), int(change["half"]), send_whole
+		)
 
 
 func _send_filler_play(script: Dictionary) -> Dictionary:
@@ -563,7 +810,18 @@ func _send_filler_play(script: Dictionary) -> Dictionary:
 	return await _api_put("/hsp/play", play)
 
 
-func _looping_script(bottom: int, top: int, half: int) -> Dictionary:
+# The next looping stroke. Where the device already loops the same stroke at another pace, this is only a change of
+# rate, {playback_rate, bottom, top, half}; otherwise, or with `as_a_whole_script`, it is a script.
+func _looping_script(
+	bottom: int, top: int, half: int, as_a_whole_script: bool = false
+) -> Dictionary:
+	if not as_a_whole_script and _live_loop_differs_only_in_pace(bottom, top, half):
+		return {
+			"playback_rate": float(_filler_live["half"]) / half,
+			"bottom": bottom,
+			"top": top,
+			"half": half,
+		}
 	var start_time: int = 0
 	if not _filler_live.is_empty():
 		var points: Array = _filler_live["points"]
@@ -579,7 +837,21 @@ func _looping_script(bottom: int, top: int, half: int) -> Dictionary:
 		"points": HandyPoints.stroke_cycle(bottom, top, half),
 		"loop": true,
 		"start_time": start_time,
+		"bottom": bottom,
+		"top": top,
+		"half": half,
 	}
+
+
+# Whether the device is looping a stroke between `bottom` and `top` already, at a pace near enough to `half` for a
+# change of rate to reach it.
+func _live_loop_differs_only_in_pace(bottom: int, top: int, half: int) -> bool:
+	if top <= bottom or not _filler_live.has("half"):
+		return false
+	if int(_filler_live["bottom"]) != bottom or int(_filler_live["top"]) != top:
+		return false
+	var rate: float = float(_filler_live["half"]) / half
+	return rate >= FILLER_SLOWEST_RATE and rate <= FILLER_QUICKEST_RATE
 
 
 func _walk_script(fastest_ms: int, slowest_ms: int, slowdown_ms: int) -> Dictionary:
@@ -590,6 +862,31 @@ func _walk_script(fastest_ms: int, slowest_ms: int, slowdown_ms: int) -> Diction
 		"points": HandyPoints.walking_strokes(from_position, fastest_ms, slowest_ms, slowdown_ms),
 		"loop": false,
 		"start_time": 0,
+	}
+
+
+# A rhythm asked for at `asked_ms`. It is built at the moment it is sent, which is later by the device's set-up
+# round trip, so it starts that far in: the device joins the rhythm where the screen has got to, rather than
+# playing the whole of it late.
+func _notes_script(points: Array, asked_ms: int) -> Dictionary:
+	return {
+		"points": points,
+		"loop": false,
+		"start_time": HandyPoints.catch_up_ms(points, Time.get_ticks_msec() - asked_ms),
+	}
+
+
+# A stroke told ahead at `asked_ms` (start_filler_timed), from wherever the device is. Like a rhythm, it is built
+# as it is sent and starts as far in as that is late.
+func _timed_script(strokes: Array, asked_ms: int) -> Dictionary:
+	var from_position: int = 0
+	if not _filler_live.is_empty():
+		from_position = HandyPoints.sample_pos(_filler_live["points"], _filler_clock_ms())
+	var points: Array = HandyPoints.timed_strokes(from_position, strokes)
+	return {
+		"points": points,
+		"loop": false,
+		"start_time": HandyPoints.catch_up_ms(points, Time.get_ticks_msec() - asked_ms),
 	}
 
 
@@ -607,9 +904,10 @@ func _ease_home_script() -> Dictionary:
 
 # Where the live script's clock should be by now. An estimate: the device has no way to report it.
 func _filler_clock_ms() -> int:
+	var since_base_ms: int = Time.get_ticks_msec() - _filler_clock_base_at_ms
 	return HandyPoints.script_time(
 		_filler_live["points"],
-		Time.get_ticks_msec() - _filler_live_since_ms,
+		_filler_clock_base_ms + roundi(since_base_ms * _filler_live_rate),
 		bool(_filler_live["loop"])
 	)
 
@@ -755,6 +1053,7 @@ func resync_timing() -> void:
 func test_stroke() -> bool:
 	if not _connected or _playing:
 		return false
+	_filler_session_open = false
 	var setup: Dictionary = await _api_put("/hsp/setup", {})
 	if setup.is_empty():
 		return false
@@ -829,20 +1128,55 @@ func _api_put(endpoint: String, payload: Dictionary) -> Dictionary:
 
 # One request on a transient HTTPRequest node. Returns the parsed JSON object,
 # or {} on transport/HTTP/parse failure (the API always answers with an object).
-func _request(endpoint: String, method: HTTPClient.Method, body: PackedByteArray) -> Dictionary:
+#
+# Whether a failure got no answer at all, or an answer that refused it, is kept in
+# _last_request_got_no_answer: the first is the network, the second the device or the request. It is
+# true of the request that finished last, so it is read straight after the await of the one asked about.
+func _request(
+	endpoint: String,
+	method: HTTPClient.Method,
+	body: PackedByteArray,
+	timeout_s: float = REQUEST_TIMEOUT_S
+) -> Dictionary:
 	var req: HTTPRequest = HTTPRequest.new()
-	req.timeout = REQUEST_TIMEOUT_S
+	req.timeout = timeout_s
 	add_child(req)
+	var asked_at_ms: int = Time.get_ticks_msec()
 	var err: Error = req.request_raw(API_V3 + endpoint, _headers(), method, body)
 	if err != OK:
 		req.queue_free()
+		_last_request_got_no_answer = true
+		_note_outcome(endpoint, "not sent (error %d)" % err, 0)
 		return {}
 	var result: Array = await req.request_completed
 	req.queue_free()
+	var took_ms: int = Time.get_ticks_msec() - asked_at_ms
 	# result: [result_code, response_code, headers, body]
-	if int(result[0]) != HTTPRequest.RESULT_SUCCESS or int(result[1]) >= 400:
+	var body_text: String = (result[3] as PackedByteArray).get_string_from_utf8()
+	_last_request_got_no_answer = int(result[0]) != HTTPRequest.RESULT_SUCCESS
+	if _last_request_got_no_answer:
+		_note_outcome(endpoint, "no answer (HTTPRequest result %d)" % int(result[0]), took_ms)
+		return {}
+	if int(result[1]) >= 400:
+		_last_refusal_status = int(result[1])
+		_note_outcome(endpoint, "HTTP %d: %s" % [int(result[1]), body_text.left(300)], took_ms)
 		return {}
 	var parser: JSON = JSON.new()
-	if parser.parse((result[3] as PackedByteArray).get_string_from_utf8()) != OK:
+	if parser.parse(body_text) != OK:
+		_note_outcome(endpoint, "unreadable answer: %s" % body_text.left(300), took_ms)
 		return {}
-	return parser.data if parser.data is Dictionary else {}
+	var answer: Dictionary = parser.data if parser.data is Dictionary else {}
+	# Written down, since what the API says when a device is gone is what a drop is told by.
+	if answer.has("error"):
+		_note_outcome(endpoint, "answered with an error: %s" % str(answer["error"]), took_ms)
+	else:
+		_note_outcome(endpoint, "ok", took_ms)
+	return answer
+
+
+# Prints how `endpoint` was answered when that is not how it was answered last time.
+func _note_outcome(endpoint: String, outcome: String, took_ms: int) -> void:
+	if str(_last_outcome_of.get(endpoint, "")) == outcome:
+		return
+	_last_outcome_of[endpoint] = outcome
+	print("HandyService: %s -> %s (%d ms)" % [endpoint, outcome, took_ms])

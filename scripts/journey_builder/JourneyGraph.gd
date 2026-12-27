@@ -16,7 +16,8 @@ extends RefCounted
 #                           #   sequence, played when the player presses "I came" here
 #   }
 #   Edge = { "to": <id>, ...fork-choice config: name/description/image_path/
-#                            weight/threshold/required_item/cost }
+#                            weight/threshold/required_item/cost, and only when set
+#                            needs_sequel/locked_without_sequel/locked_line (JourneySequel) }
 #
 # Non-fork nodes have exactly one out-edge (or zero = an end). Fork nodes have
 # one out-edge per choice, each carrying that choice's resolution config. `to == ""`
@@ -38,10 +39,6 @@ const AFTERCARE_KEY := "aftercare"
 # Optional text that link brings with it: what the "I came" hold overlay says in this round (blank = the
 # journey's hold text). Belongs to the link — set, carried and dropped together with AFTERCARE_KEY.
 const AFTERCARE_TEXT_KEY := "aftercare_text"
-# Builder-only marker on a PARENT round whose aftercare link a rendition being authored has set: its value
-# is the parent's own link, {to, text} ("" = none), restored if the overlay link is removed. Its presence
-# is what makes the link the rendition's to save. Never serialized (to_json writes only the link keys).
-const AFTERCARE_PARENT_MARK := "_aftercare_parent"
 
 
 # Migrates a scanned (nested tree) journey — JourneyScanner.parse_journey output with
@@ -222,6 +219,32 @@ static func is_fork(graph: Dictionary, id: String) -> bool:
 	return (node(graph, id) as Dictionary).get("type", "") == FORK_TYPE
 
 
+# Whether `edge` is connected to nothing: a run that takes it ends there.
+static func edge_leads_nowhere(edge: Variant) -> bool:
+	return not (edge is Dictionary) or str((edge as Dictionary).get("to", "")) == ""
+
+
+# Which of a fork's choices end the run, as their places in `out` (its out-edges): the ones connected to
+# nothing. A fork with such a choice is an ending that is easy to leave by accident, since its other choices
+# lead on and nothing else about it says a run can stop there.
+static func choices_that_end_the_run(out: Array) -> Array:
+	var ending: Array = []
+	for index: int in out.size():
+		if edge_leads_nowhere(out[index]):
+			ending.append(index)
+	return ending
+
+
+# The words for those choices, counted from 1 as the author sees them: "CHOICE 2 ENDS THE RUN".
+static func ending_choices_text(ending: Array) -> String:
+	if ending.is_empty():
+		return ""
+	var numbers: Array = ending.map(func(index: int) -> String: return str(index + 1))
+	if numbers.size() == 1:
+		return "CHOICE %s ENDS THE RUN" % numbers[0]
+	return "CHOICES %s END THE RUN" % ", ".join(numbers)
+
+
 # A node ends the journey when it has no outgoing edges (or it's the "" sentinel).
 static func is_end(graph: Dictionary, id: String) -> bool:
 	return id == "" or out_edges(graph, id).is_empty()
@@ -257,6 +280,32 @@ static func reachable_ids(graph: Dictionary, from_id: String = "") -> Dictionary
 	return seen
 
 
+# The set of nodes the journey itself plays: what START leads to, and what each of `entry_points` (other
+# nodes a run can begin at, see validate_graph) leads to. {} without a valid start.
+static func journey_ids(graph: Dictionary, entry_points: Array = []) -> Dictionary:
+	var nodes: Dictionary = graph.get("nodes", {})
+	var start: String = str(graph.get("start", ""))
+	if not nodes.has(start):
+		return {}
+	var ids: Dictionary = reachable_ids(graph, start)
+	for entry: Variant in entry_points:
+		if nodes.has(str(entry)) and not ids.has(str(entry)):
+			ids.merge(reachable_ids(graph, str(entry)))
+	return ids
+
+
+# Whether `n` can be the first node of an aftercare sequence. A round or a storyboard can, as something
+# for the player to land on. So can a fork that routes with no screen (a silent fork), so the aftercare
+# played can depend on the run: a counter, a flag, an item. A fork that shows its screen cannot start one.
+static func can_begin_aftercare(n: Dictionary) -> bool:
+	match str(n.get("type", "")):
+		"round", "storyboard":
+			return true
+		"fork":
+			return JourneyData.fork_is_silent(n.get("data", {}))
+	return false
+
+
 # The aftercare entry a round links to itself ("" when it has none, or `id` isn't a round). Only rounds
 # carry one: the "I came" button only exists during rounds.
 static func aftercare_of(graph: Dictionary, id: String) -> String:
@@ -273,6 +322,30 @@ static func aftercare_text_of(graph: Dictionary, id: String) -> String:
 	return str((node(graph, id) as Dictionary).get(AFTERCARE_TEXT_KEY, ""))
 
 
+# Whether a pasted node keeps the id it was copied with, rather than getting a fresh one: only a node that
+# was CUT (`after_a_cut`), so moved, and only while its id is free in `nodes` (a second paste of the same
+# cut is a copy). Its id is how a sequel's STARTS FROM row names it, in this journey and in others.
+static func pasted_node_keeps_its_id(
+	copied_id: String, nodes: Dictionary, after_a_cut: bool
+) -> bool:
+	return after_a_cut and copied_id != "" and not nodes.has(copied_id)
+
+
+# Where a pasted round's aftercare link leads. `linked_to` is the link of the round that was copied or
+# cut, `pasted_id_of` maps each pasted node's old id to its new one, and `nodes` is the graph's nodes.
+# A link into the pasted nodes follows them to their copies. A link to a node outside them is kept only
+# for a paste after a CUT (`after_a_cut`), which moves the round, and only while that node is still in
+# the graph; a copied round starts unlinked (the owner's call). "" for no link.
+static func pasted_aftercare_link(
+	linked_to: String, pasted_id_of: Dictionary, nodes: Dictionary, after_a_cut: bool
+) -> String:
+	if linked_to == "":
+		return ""
+	if pasted_id_of.has(linked_to):
+		return str(pasted_id_of[linked_to])
+	return linked_to if after_a_cut and nodes.has(linked_to) else ""
+
+
 # Sets a round's aftercare link and its hold text, in place ("" text = the journey's hold text).
 static func set_aftercare_link(n: Dictionary, to: String, text: String) -> void:
 	n[AFTERCARE_KEY] = to
@@ -282,26 +355,10 @@ static func set_aftercare_link(n: Dictionary, to: String, text: String) -> void:
 		n.erase(AFTERCARE_TEXT_KEY)
 
 
-# Remembers a PARENT round's own link before a rendition being authored overrides it — once, so a second
-# override still restores the parent's, not the first override's.
-static func mark_parent_aftercare(n: Dictionary) -> void:
-	if not n.has(AFTERCARE_PARENT_MARK):
-		n[AFTERCARE_PARENT_MARK] = {
-			"to": str(n.get(AFTERCARE_KEY, "")), "text": str(n.get(AFTERCARE_TEXT_KEY, ""))
-		}
-
-
-# Removes a round's aftercare link and its text, in place. A link a rendition being authored set on its
-# PARENT's round carries the parent's own link (AFTERCARE_PARENT_MARK) — that comes back instead of none.
+# Removes a round's aftercare link and its text, in place.
 static func drop_aftercare_link(n: Dictionary) -> void:
-	var parent: Variant = n.get(AFTERCARE_PARENT_MARK, {})
-	n.erase(AFTERCARE_PARENT_MARK)
 	n.erase(AFTERCARE_KEY)
 	n.erase(AFTERCARE_TEXT_KEY)
-	if parent is Dictionary and str((parent as Dictionary).get("to", "")) != "":
-		set_aftercare_link(
-			n, str((parent as Dictionary)["to"]), str((parent as Dictionary).get("text", ""))
-		)
 
 
 # Every aftercare ENTRY in the graph that resolves to a node: each round's own link, plus the journey's
@@ -387,13 +444,17 @@ static func _skip_markers(to: String, redirect: Dictionary) -> String:
 #   "no_start"    — start is empty or not a node (graph non-empty)
 #   "dangling"    — node `id` has an out-edge whose target `to` is not a node
 #   "cycle"       — node `id` is closed onto by a back-edge (it participates in a loop)
-#   "unreachable" — node `id` can't be reached from start (it would never play)
+#   "unreachable" — node `id` can't be reached from start or an entry point (it would never play)
 #   "aftercare_in_journey" — round `id` links its aftercare to `to`, a node the journey already plays
 #   "default_aftercare_in_journey" — the journey's default aftercare entry `id` is played by the journey
 #   "aftercare_rejoins" — aftercare node `id` has an out-edge back into the journey (to `to`)
 # Aftercare sequences are the run's ending rounds: they sit off the main journey and must never lead
 # back into it, so the last three block a save. `finish_id` is the journey's default aftercare entry.
-static func validate_graph(graph: Dictionary, finish_id: String = "") -> Array:
+# `entry_points` are other nodes a run can begin at, a sequel's STARTS FROM nodes (JourneySequel): what
+# they lead to is part of the journey, as what START leads to is.
+static func validate_graph(
+	graph: Dictionary, finish_id: String = "", entry_points: Array = []
+) -> Array:
 	var issues: Array = []
 	var nodes: Dictionary = graph.get("nodes", {})
 	if nodes.is_empty():
@@ -416,7 +477,7 @@ static func validate_graph(graph: Dictionary, finish_id: String = "") -> Array:
 		issues.append({"kind": "cycle", "id": id})
 	if not start_ok:
 		return issues  # reachability (and so the aftercare rules) needs a valid start
-	var journey_reach: Dictionary = reachable_ids(graph, start)
+	var journey_reach: Dictionary = journey_ids(graph, entry_points)
 	_check_aftercare_separation(graph, finish_id, journey_reach, issues)
 	# Unreachable nodes. Aftercare sequences live off the main graph — reachable only via the "I came"
 	# button — so they count as reachable rather than being flagged as islands.
@@ -473,17 +534,39 @@ static func _find_cycle_nodes(graph: Dictionary) -> Dictionary:
 	return found
 
 
+# Iterative on purpose. GDScript's call stack holds 1024 frames, and a recursive walk needs one frame per
+# node on the current path, so a long mostly-linear journey (1,000+ nodes) overflowed it. The explicit
+# stack below visits nodes and edges in exactly the order the recursion did, so `found` is filled in the
+# same order and validate_graph reports cycles in the same order as before.
 static func _cycle_dfs(graph: Dictionary, id: String, color: Dictionary, found: Dictionary) -> void:
+	var nodes: Dictionary = graph.get("nodes", {})
+	# One entry per node on the current DFS path: its id, its out-edges and the next edge to look at.
+	var path_ids: Array[String] = [id]
+	var path_edges: Array[Array] = [out_edges(graph, id)]
+	var path_next_edge: Array[int] = [0]
 	color[id] = 1
-	for e: Dictionary in out_edges(graph, id):
-		var to: String = str(e.get("to", ""))
-		if to == "" or not (graph.get("nodes", {}) as Dictionary).has(to):
+	while not path_ids.is_empty():
+		var top: int = path_ids.size() - 1
+		var edges: Array = path_edges[top]
+		var edge_index: int = path_next_edge[top]
+		if edge_index >= edges.size():
+			color[path_ids[top]] = 2  # every edge explored → finished, off the stack
+			path_ids.pop_back()
+			path_edges.pop_back()
+			path_next_edge.pop_back()
+			continue
+		path_next_edge[top] = edge_index + 1
+		var edge: Dictionary = edges[edge_index]
+		var to: String = str(edge.get("to", ""))
+		if to == "" or not nodes.has(to):
 			continue
 		if color.get(to, 0) == 1:
 			found[to] = true  # back-edge onto a node still on the stack → cycle
 		elif not color.has(to):
-			_cycle_dfs(graph, to, color, found)
-	color[id] = 2
+			color[to] = 1
+			path_ids.append(to)
+			path_edges.append(out_edges(graph, to))
+			path_next_edge.append(0)
 
 
 # Longest count of `round` nodes along any path from `from_id` to an end (inclusive of
@@ -495,22 +578,17 @@ static func longest_round_path(graph: Dictionary, from_id: String) -> int:
 
 # `memo` caches results; `seen` guards against a malformed (non-DAG) input so a stray
 # back-edge can't spin forever. Both are owned by the public entry point above.
+# Counting rounds is counting the nodes of one set (every round), so this is _max_nodes_on_path with
+# that set: the same walk, and the same answer on cyclic input too.
 static func _longest_round_path(
 	graph: Dictionary, from_id: String, memo: Dictionary, seen: Dictionary
 ) -> int:
-	if from_id == "" or seen.has(from_id):
-		return 0
-	if memo.has(from_id):
-		return memo[from_id]
-	seen[from_id] = true
-	var here: int = 1 if (node(graph, from_id) as Dictionary).get("type", "") == "round" else 0
-	var best_rest: int = 0
-	for e: Dictionary in out_edges(graph, from_id):
-		best_rest = maxi(best_rest, _longest_round_path(graph, str(e.get("to", "")), memo, seen))
-	seen.erase(from_id)
-	var total: int = here + best_rest
-	memo[from_id] = total
-	return total
+	var round_ids: Dictionary = {}
+	var nodes: Dictionary = graph.get("nodes", {})
+	for id: String in nodes:
+		if (nodes[id] as Dictionary).get("type", "") == "round":
+			round_ids[id] = true
+	return _max_nodes_on_path(graph, from_id, round_ids, memo, seen)
 
 
 # Max number of nodes from the `targets` set ({id: true}) on any single path from `from_id` to a leaf.
@@ -521,24 +599,74 @@ static func max_nodes_on_path(graph: Dictionary, from_id: String, targets: Dicti
 	return _max_nodes_on_path(graph, from_id, targets, {}, {})
 
 
+# Iterative for the same reason as _cycle_dfs: a recursive walk needs one GDScript frame per node on the
+# path and overflowed the 1024-frame stack on a 1,000+ node journey (the catalogue's total-rounds count
+# runs this on every graph journey). It is the memoised recursion unrolled onto an explicit stack: a node
+# is entered (put in `seen`) when first reached, a target that is "" or already on the path counts 0,
+# a memoised one counts its memo, and a node is finished (memoised, taken off `seen`) once all its
+# out-edges are counted. Same visiting order, so `memo` and `seen` evolve exactly as they did — which is
+# what makes the answer on a malformed cyclic graph match the recursive version, not just terminate.
 static func _max_nodes_on_path(
 	graph: Dictionary, from_id: String, targets: Dictionary, memo: Dictionary, seen: Dictionary
+) -> int:
+	var weight_of: Dictionary = {}
+	for id: String in targets:
+		weight_of[id] = 1
+	return _heaviest_path(graph, from_id, weight_of, memo, seen)
+
+
+# The most weight any single path from `from_id` to a leaf carries, where a node weighs `weight_of[id]`
+# (an int; a node not listed weighs nothing). One run takes one branch of a fork, so a fork counts only
+# its heaviest. The walk behind max_nodes_on_path, which is this with every target weighing 1.
+static func heaviest_path(graph: Dictionary, from_id: String, weight_of: Dictionary) -> int:
+	return _heaviest_path(graph, from_id, weight_of, {}, {})
+
+
+static func _heaviest_path(
+	graph: Dictionary, from_id: String, weight_of: Dictionary, memo: Dictionary, seen: Dictionary
 ) -> int:
 	if from_id == "" or seen.has(from_id):
 		return 0
 	if memo.has(from_id):
 		return memo[from_id]
+	# One entry per node on the current walk: its id, out-edges, next edge to count and best tail so far.
+	var path_ids: Array[String] = [from_id]
+	var path_edges: Array[Array] = [out_edges(graph, from_id)]
+	var path_next_edge: Array[int] = [0]
+	var path_best_rest: Array[int] = [0]
 	seen[from_id] = true
-	var here: int = 1 if targets.has(from_id) else 0
-	var best_rest: int = 0
-	for e: Dictionary in out_edges(graph, from_id):
-		best_rest = maxi(
-			best_rest, _max_nodes_on_path(graph, str(e.get("to", "")), targets, memo, seen)
-		)
-	seen.erase(from_id)
-	var total: int = here + best_rest
-	memo[from_id] = total
-	return total
+	var total: int = 0
+	while not path_ids.is_empty():
+		var top: int = path_ids.size() - 1
+		var edges: Array = path_edges[top]
+		var edge_index: int = path_next_edge[top]
+		if edge_index < edges.size():
+			path_next_edge[top] = edge_index + 1
+			var edge: Dictionary = edges[edge_index]
+			var to: String = str(edge.get("to", ""))
+			if to == "" or seen.has(to):
+				continue  # an end, or a back-edge onto the walk: counts 0, so the best tail is unchanged
+			if memo.has(to):
+				path_best_rest[top] = maxi(path_best_rest[top], int(memo[to]))
+				continue
+			seen[to] = true
+			path_ids.append(to)
+			path_edges.append(out_edges(graph, to))
+			path_next_edge.append(0)
+			path_best_rest.append(0)
+			continue
+		# Every out-edge counted: this node's total is final.
+		var id: String = path_ids[top]
+		total = int(weight_of.get(id, 0)) + path_best_rest[top]
+		seen.erase(id)
+		memo[id] = total
+		path_ids.pop_back()
+		path_edges.pop_back()
+		path_next_edge.pop_back()
+		path_best_rest.pop_back()
+		if top > 0:
+			path_best_rest[top - 1] = maxi(path_best_rest[top - 1], total)
+	return total  # the last node finished is `from_id`
 
 
 # ── Serialization (graph ↔ journey.json) ─────────────────────────────────────
@@ -692,6 +820,7 @@ static func _resolve_round_paths(d: Dictionary, base: String) -> void:
 	d["funscript_path"] = _abs(str(d.get("funscript_path", "")), base)
 	d["video_path"] = _abs(str(d.get("video_path", "")), base)
 	d["boss_image"] = _abs(str(d.get("boss_image", "")), base)
+	d["replacement_audio"] = _abs(str(d.get("replacement_audio", "")), base)
 	_resolve_channels(d.get("axis_scripts", {}), base)
 	_resolve_channels(d.get("vib_scripts", {}), base)
 	# Boss timeline: its attack scripts / cast images / audio clips are pooled rels like every other
@@ -707,6 +836,8 @@ static func _resolve_round_paths(d: Dictionary, base: String) -> void:
 		entry["funscript_path"] = _abs(str(entry.get("funscript_path", "")), base)
 		entry["video_path"] = _abs(str(entry.get("video_path", "")), base)
 		entry["boss_image"] = _abs(str(entry.get("boss_image", "")), base)
+		if entry.has("replacement_audio"):
+			entry["replacement_audio"] = _abs(str(entry["replacement_audio"]), base)
 		_resolve_channels(entry.get("axis_scripts", {}), base)
 		_resolve_channels(entry.get("vib_scripts", {}), base)
 		# A boss entry's own encounter, healed and re-pointed at the pooled media the same way the

@@ -46,7 +46,8 @@ const ENDING_HALF_CYCLE_MS: int = 1400
 
 var _definition: Dictionary
 var _game: TurnScoreGame
-var _accent: Color = Color.WHITE  # the creator's accent colour, or the app's
+var _style: JourneyStyle = null
+var _accent: Color = Color.WHITE  # the style's accent: the creator's colour, or the palette's
 var _character: GameCharacterView = null  # stands outside the panel; owned by MiniGameScreen
 var _device: MiniGameDevice
 
@@ -66,12 +67,14 @@ func setup(
 	definition: Dictionary,
 	game: TurnScoreGame,
 	device: MiniGameDevice,
-	character: GameCharacterView
+	character: GameCharacterView,
+	style: JourneyStyle = null
 ) -> void:
 	_definition = definition
 	_game = game
 	_device = device
-	_accent = MiniGameLibrary.accent_color(definition)
+	_style = style if style != null else JourneyStyle.app_style(definition)
+	_accent = _style.accent
 	_character = character
 	add_theme_constant_override("separation", 12)
 	_build()
@@ -81,10 +84,12 @@ func setup(
 func _build() -> void:
 	_lamps = TurnLamps.new()
 	_lamps.game = _game
+	_lamps.style = _style
 	_lamps.accent = _accent
 	add_child(_lamps)
 
 	_stage = _build_stage()
+	_stage.style = _style
 	_stage.accent = _accent
 	add_child(_stage)
 
@@ -94,24 +99,36 @@ func _build() -> void:
 	add_child(_feedback)
 
 	_meter = TurnScoreMeter.new()
+	_meter.style = _style
 	_meter.accent = _accent
 	if bool(_definition["knobs"]["show_tiers"]):
 		_meter.tier_marks = (_definition["tiers"] as Array).slice(1)
 	add_child(_meter)
 
-	_hint = _label(UITheme.TEXT_HINT, 13)
+	_hint = _label(_style.text_dim, 13)
 	_hint.text = _hint_text()
 	add_child(_hint)
+
+
+# One of this game's words: the creator's if they changed it, otherwise the app's own (MiniGameWords).
+func _word(key: String) -> String:
+	return MiniGameWords.word(_definition, key)
 
 
 func _label(color: Color, font_size: int) -> Label:
 	var label: Label = Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(label, color, UITheme.story_font_size(font_size))
+	_style.style_label(label, color, UITheme.story_font_size(font_size))
 	return label
 
 
 # ── What a game supplies ─────────────────────────────────────────────────────
+
+
+# What the player's choices in this game change in the journey besides its tier's rewards: each a dictionary of
+# set_flags, clear_flags and set_counters. Only a Quiz has any.
+func kept_changes() -> Array[Dictionary]:
+	return []
 
 
 func _build_stage() -> TurnStage:
@@ -152,16 +169,21 @@ func _celebration_nod() -> Array[Dictionary]:
 	return MiniGameAxes.WIN_NOD
 
 
+# The game character's moment for a turn that landed on target, and for one that didn't.
+func _turn_moment(on_target: bool) -> String:
+	return "hit" if on_target else "miss"
+
+
 # What a dead-on turn is called.
 func _dead_on_word(_accuracy: float) -> String:
-	return "DEAD ON"
+	return _word("dead_on")
 
 
 # A dead-on turn's sound and burst, bigger the closer it was.
 func _celebrate_dead_on(accuracy: float) -> void:
 	UISound.win_sting(DEAD_ON_STING_PITCH, false)
 	var closeness: float = inverse_lerp(TurnScoreGame.DEAD_ON_ACCURACY, 1.0, accuracy)
-	MiniGameFx.burst(_stage, _stage.impact_point(), closeness)
+	MiniGameFx.burst(_stage, _stage.impact_point(), closeness, _style)
 
 
 # ── Input and clock ──────────────────────────────────────────────────────────
@@ -265,7 +287,7 @@ func _land_turn(
 	_float_percent("%d%%" % roundi(accuracy * 100.0), colour)
 	# The last turn gets the game's ending instead.
 	if _character != null and not _game.is_finished():
-		_character.show_moment("hit" if on_target else "miss")
+		_character.show_moment(_turn_moment(on_target))
 
 
 # The turn's percent rises from where it landed and fades.
@@ -300,7 +322,7 @@ func _stage_reset_tween() -> Tween:
 func _begin_ending() -> void:
 	_state = State.ENDING
 	_hint.text = "PRESS E TO SKIP"
-	UITheme.style_label(_feedback, UITheme.WHITE_SOFT, UITheme.story_font_size(FINAL_FONT_SIZE))
+	_style.style_label(_feedback, _style.text, UITheme.story_font_size(FINAL_FONT_SIZE))
 	_device.hold(0, 100, ENDING_HALF_CYCLE_MS)
 	_ending = create_tween()
 	for index: int in _game.accuracies.size():
@@ -342,17 +364,19 @@ func _land_result() -> void:
 	else:
 		var pitch: float = lerpf(TIER_STING_PITCH_LOW, TIER_STING_PITCH_HIGH, strength)
 		UISound.win_sting(pitch, strength >= 1.0)
-		MiniGameFx.burst(_stage, _stage.size / 2.0, strength)
+		MiniGameFx.burst(_stage, _stage.size / 2.0, strength, _style)
 
 
 # Every turn dead on: the jackpot's sound, a banner and the biggest bursts.
 func _celebrate_flawless() -> void:
 	UISound.jackpot_sting()
-	MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0)
+	MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0, _style)
 	var second_burst: Tween = create_tween()
 	second_burst.tween_interval(FLAWLESS_SECOND_BURST_SECS)
-	second_burst.tween_callback(func() -> void: MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0))
-	MiniGameFx.show_banner(self, "FLAWLESS", FLAWLESS_HOLD_SECS)
+	second_burst.tween_callback(
+		func() -> void: MiniGameFx.burst(_stage, _stage.size / 2.0, 1.0, _style)
+	)
+	MiniGameFx.show_banner(self, _word("flawless"), FLAWLESS_HOLD_SECS, _style)
 
 
 func _react_to_tier(strength: float) -> void:

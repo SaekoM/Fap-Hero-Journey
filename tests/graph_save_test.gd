@@ -49,6 +49,22 @@ func test_coerce_storyboard_fields() -> void:
 	assert_str(out["item"]).is_equal("")  # default filled
 
 
+func test_a_storyboards_name_is_saved() -> void:
+	# The loader inflates a storyboard from a fixed key list, so a field missing from EITHER direction is
+	# dropped between the builder and the save — the same trap that has eaten several fields already.
+	var saved := JourneyData.coerce_node_save_data(
+		"storyboard", {"name": "She finds out", "coins": 5, "item": "", "lines": []}
+	)
+	assert_str(str(saved["name"])).is_equal("She finds out")
+
+
+func test_a_storyboard_without_a_name_saves_a_blank_one() -> void:
+	# Blank rather than absent: the caption falls back to "STORYBOARD n" on an empty string, and a
+	# missing key would read the same way — but writing it keeps every storyboard the same shape.
+	var saved := JourneyData.coerce_node_save_data("storyboard", {"coins": 0, "lines": []})
+	assert_str(str(saved["name"])).is_equal("")
+
+
 func test_coerce_fork_fields() -> void:
 	var out := JourneyData.coerce_node_save_data(
 		"fork", {"title": "F", "default_path": 1.0, "after_order": 2.0}
@@ -134,7 +150,7 @@ func test_graph_animated_image_sources_empty_when_no_gifs() -> void:
 
 
 # ── Journey identity ─────────────────────────────────────────────────────────
-# The id must be STABLE for the life of a journey: renditions/modules bind to it, and Name /
+# The id must be STABLE for the life of a journey: sequels, updates and installed copies bind to it, and Name /
 # FolderName are both user-renameable, so neither can anchor anything.
 
 

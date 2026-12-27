@@ -147,7 +147,9 @@ func build(characters: Array) -> void:
 ## Opens the round's video, or explains on the stage why it cannot. Safe to call with an empty path.
 func load_video(video_path: String) -> void:
 	if video_path == "":
-		_set_message("This round has no video — the encounter is still authored against its clock.")
+		_set_message(
+			"This round has no video — the boss fight is still authored against its clock."
+		)
 		return
 	if not ClassDB.class_exists("FFmpegVideoStream"):
 		_set_message(
@@ -162,7 +164,7 @@ func load_video(video_path: String) -> void:
 	if MediaPoolService.classify_transcode(str(info["codec"]), str(info["pix_fmt"]), false) != "":
 		_set_message(
 			(
-				"Save the journey to prepare this round's video, then reopen the encounter — "
+				"Save the journey to prepare this round's video, then reopen the boss fight — "
 				+ "preview needs the saved copy.\nEverything else here works now, and your events are kept."
 			)
 		)
@@ -564,7 +566,7 @@ func _rebuild_hud() -> void:
 	)
 	# The preview always shows the FIRST pass: an author is looking at the fight as a player meets it,
 	# and the pips exist so they can see the shape of a multi-attempt boss without playing three of them.
-	_hud.set_attempts(1, maxi(1, int(_timeline.get("max_attempts", 1))))
+	_hud.set_attempts(1, RoundTimeline.attempts_shown(_timeline))
 
 
 # A cue's art: the named character's portrait when it has one, otherwise the cue's own image. The same

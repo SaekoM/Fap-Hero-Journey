@@ -4,6 +4,10 @@ const OptionsScene = preload("res://scenes/options/Options.tscn")
 const ForkScene = preload("res://scenes/fork_screen/ForkScreen.tscn")
 const ShopScene = preload("res://scenes/shop_screen/ShopScreen.tscn")
 const StoryboardScene = preload("res://scenes/storyboard_screen/StoryboardScreen.tscn")
+# How far the styled map's panel is set in from the edges of the screen.
+const MAP_PANEL_MARGIN: int = 6
+# How far the map's title and hint move in on that panel, to clear what its frame draws in the corner.
+const MAP_TITLE_INSET: float = 14.0
 const InventoryPanelScene = preload("res://scenes/inventory/InventoryPanel.tscn")
 const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 
@@ -17,7 +21,26 @@ const GraphViewScene = preload("res://scenes/graph_view/GraphView.tscn")
 # _load_video() body with that extension's API.
 # ---------------------------------------------------------------------------
 
-const HUD_BAR_HEIGHT: int = 68
+const HUD_BAR_HEIGHT: int = 60
+const EFFECT_CHIP_PAD_X: int = 10
+const EFFECT_CHIP_PAD_Y: int = 4
+const EFFECT_CHIP_FONT_SIZE: int = 11
+const EFFECT_CHIP_WASH: float = 0.12
+const OVERRIDE_CHIP_WASH: float = 0.14
+const TOAST_PAD_X: int = 20
+const TOAST_PAD_Y: int = 8
+const PAUSE_CARD_TITLE_FONT_SIZE: int = 14
+const PAUSE_CARD_KEY_FONT_SIZE: int = 11
+const MAP_HEADER_PAD_X: int = 28
+const BOSS_CARD_EDGE_WIDTH: int = 2  # heavier than any other card's, as a boss is
+const DEVICE_CARD_PAD_X: int = 40
+const DEVICE_CARD_PAD_Y: int = 30
+# The round's progress: a thin line across the whole screen, lying on the HUD bar's top edge.
+const PROGRESS_LINE_HEIGHT: int = 4
+const CHIPS_ROW_HEIGHT: int = 30
+const HUD_RULE_HEIGHT: int = 22
+# What parts the round's number from its name in the label's text ("ROUND 1 / 12  —  WARM UP").
+const ROUND_NAME_DASH: String = "—"
 # Minimum real cursor travel (px) for a mouse-motion event to count as "activity"
 # that reveals the HUD / cursor. Windows and some touchpads emit phantom
 # InputEventMouseMotion events with (near-)zero relative movement even when nothing
@@ -29,22 +52,24 @@ const MOUSE_MOTION_DEADZONE_PX: float = 1.0
 # omits container types that only matter at import time.
 const VIDEO_EXTS: Array = ["mp4", "mkv", "webm", "avi", "mov", "ogv"]
 
-# Sequence-boundary fade timings (~1.2s total).
-const TRANSITION_FADE_TIME: float = 0.45
+# How long the cover between two nodes stays shut before the next node is loaded behind it. The cover's own
+# closing and opening, and every fade of the clip's picture and sound, belong to NodeTransition.
 const TRANSITION_HOLD_TIME: float = 0.30
-# Per-clip audio/video fade at a round's tail (before the black transition takes over) and at
-# the next clip's head (as the black lifts) — independent of TRANSITION_FADE_TIME above, which
-# only owns the opaque ColorRect. This one only ever touches _video.volume_db / _video.modulate.
-const CLIP_FADE_TIME: float = 0.4
+# How long a clip's picture and sound take to die away at a round's tail: the tail fade starts this long before
+# the clip ends, and a skip that lands inside it ends the round.
+const CLIP_FADE_TIME: float = NodeTransition.CLIP_FADE_SECS
+const END_SCREEN_SCENE: String = "res://scenes/end_screen/EndScreen.tscn"
+# The rounds this run restarted, handed to the end screen across the scene change (EndScreen reads it once).
+const RUN_RESTARTS_META: String = "_run_restarts"
+# How far the [ ] and ; ' keys can take a device delay: as far as the delay sliders go.
+const DELAY_HOTKEY_LIMIT_MS: int = 2000
+const GAME_LOOP_SCENE: String = "res://scenes/game_loop/GameLoop.tscn"
 # Process frames the transition keeps the black up after the video reports a texture — see
 # _await_video_ready for why the texture alone isn't proof of a presented frame.
 const VIDEO_READY_SETTLE_FRAMES: int = 4
 # A playhead that moves further than this during the hold was MOVED (a start-of-clip region skipped),
 # not played — ordinary playback covers ~0.07 s in the settle frames.
 const VIDEO_READY_JUMP_SECS: float = 0.25
-# A clip this dark is already black to the eye. A skip that lands a frame into the fade back up from
-# the skip before it (regions chained end to start) must not dip AGAIN from 1% brightness.
-const CLIP_DARK_ENOUGH: float = 0.05
 
 # Boss rounds: the red frame pulses during the round's final stretch.
 const BOSS_CLIMAX_SECS: float = 30.0
@@ -106,6 +131,10 @@ const BOSS_EFFECT_PARAMS: Array = [
 # Round timer (opt-in, Options → HUD). Built in code and added to the HUD bar, so it hides
 # with the rest of the HUD when a Fog effect conceals it.
 var _timer_lbl: Label = null
+# The round's name, beside its number (_round_lbl) and quieter than it.
+var _round_name_lbl: Label = null
+# The thin upright line between the bar's counters and its buttons.
+var _hud_rule: ColorRect = null
 @onready var _pause_btn: Button = $HUD/HUDBar/HUDLayout/PauseBtn
 @onready var _inv_btn: Button = $HUD/HUDBar/HUDLayout/InventoryBtn
 @onready var _menu_btn: Button = $HUD/HUDBar/HUDLayout/MenuBtn
@@ -131,7 +160,82 @@ var _override_points: Array = []
 # auto-hiding HUD so it stays visible even when the rest of the HUD fades.
 var _device_warning_banner: PanelContainer = null
 var _device_warning_label: Label = null
-var _device_ever_seen: bool = false  # a device was present at some point this run (Slice 6 warning gate)
+# What is known of the devices this run is routed to: which is the stroker, and whether each is working
+# or has dropped, and why (DeviceHealth). The services report to it; the banner and the notices read it.
+var _device_health: DeviceHealth = DeviceHealth.new()
+# The round is held because the stroker dropped: everything it drives is stopped, under _device_card. The
+# game's own hold, not the player's pause: it costs no score and heals no boss.
+var _device_hold: bool = false
+var _device_card: Control = null
+# The stroker the player chose to play on without, until it comes back: its present drop is not held for,
+# and shows no second card.
+var _playing_on_without: String = ""
+# Options was opened from a held round, to reconnect the device: that visit costs no score either, even
+# once the device is back and the hold is over.
+var _options_open_over_a_hold: bool = false
+# The hold is over a screen (a storyboard, shop, fork or game), not over a playing round: the screen stands
+# still under the card, and nothing of a round is stopped or started for it.
+var _hold_is_over_a_screen: bool = false
+# Options was opened from a mini-game's screen: the game waits, and it is not the player resting either.
+var _options_open_over_a_game: bool = false
+# The script of the round that is playing, kept so that the Handy or the Autoblow can be started on it
+# again from nothing when it comes back.
+var _round_script_path: String = ""
+# Getting the stroker back while the round is held: when the hold began, when to try next, how many tries,
+# and whether one is under way.
+var _device_hold_began_ms: int = 0
+var _next_stroker_try_ms: int = 0
+var _stroker_tries: int = 0
+var _stroker_try_in_flight: bool = false
+# Counts the holds, so that a try still under way from an earlier one is not taken for this one's.
+var _device_hold_run: int = 0
+# When Intiface was last asked to connect again: its handshake can take 10 s, and a second try started
+# meanwhile would open a second connection alongside it.
+var _last_intiface_connect_ms: int = -INTIFACE_CONNECT_GIVES_UP_MS
+const INTIFACE_CONNECT_GIVES_UP_MS: int = 12000
+# When Intiface was last asked to look for devices: a scan is not started on every try.
+var _last_intiface_scan_ms: int = 0
+const INTIFACE_SCAN_EVERY_MS: int = 10000
+# The serial port the stroker was on, to open again: what the player connected, which may not be saved.
+var _last_serial_port: String = ""
+# The stroker is back and the card counts down before the round carries on: when it reaches 0. 0 while
+# not counting.
+var _count_in_ends_ms: int = 0
+const COUNT_IN_SECS: int = 3
+# What the round on screen began from, for RESTART ROUND (DEVICE_REMEDIATION_DESIGN.md section 4):
+# {node_id, coins, bonus_score, inventory, run_state}. Taken as each round loads, before anything in it pays
+# or rolls; {} before the first round.
+var _round_start: Dictionary = {}
+# What the round on screen rolled: {pool_entry, effects, variants}, each only when it rolled one.
+var _round_rolls: Dictionary = {}
+# The rolls a restarted round plays with again, in place of rolling; {} for a round played the first time.
+var _rolls_to_replay: Dictionary = {}
+# Rounds restarted in this run, for the scoreboard.
+var _restarts_this_run: int = 0
+# This run's id, the same through any checkpoint save: a fork counts one visit for it however often the run
+# comes to the fork (ScoreboardService.count_fork_visit).
+var _run_id: String = ""
+# Rounds of this run that played, for any part of them, with the stroker dropped (PLAY ON WITHOUT IT, or the
+# pause switched off in Options). The run is marked for it, as it is for restarts.
+var _strokerless_rounds_this_run: int = 0
+var _this_round_counted_as_strokerless: bool = false
+# How often the round on screen has been restarted: logged with the round, so the end screen and the
+# scoreboard record say which round it was.
+var _restarts_of_this_round: int = 0
+# The same count from a save made in the middle of a round (a Safe Word), for the round the resume begins.
+var _restarts_resumed_into_round: int = 0
+# Safe Words used since the round began: each made a save that stays, so a restart does not give it back.
+var _safe_words_used_this_round: int = 0
+# Seeds the choice of a boss's unruled branches (RoundTimelineScheduler), so a restarted round draws the
+# same ones.
+var _timeline_branch_seed: int = 0
+# The card's parts that change: while it waits for the device, and while it counts in.
+var _device_card_title: Label = null
+var _device_card_advice: Label = null
+var _device_card_status: Label = null
+var _device_card_play_on: Button = null
+var _device_card_resume_now: Button = null
+var _device_card_restart: Button = null
 
 const DELAY_STEP: int = 10  # [ ] ; ' nudge the per-backend delays by this many ms
 var _delay_toast: Label = null  # transient "delay X ms" feedback for the delay hotkeys
@@ -141,6 +245,23 @@ var _delay_toast_tween: Tween = null
 
 var _paused: bool = false
 var _inventory_panel: Control = null
+# What the HUD bar, the sounds, the beat bar and the map were last styled for (a hash of the style in effect), so
+# they are restyled only when play crosses into a part of the journey with a different style.
+var _shared_display_styled_for: int = 0
+# The stored style in effect at the node the journey is on: its place's look where it has one, else the journey's.
+# The cover between nodes closes in the style of the node being left and opens in the style of the one arrived at.
+var _style_at_this_node: Dictionary = {}
+# The data of the node that style was worked out from ({} for a round, which is in the journey's style), kept so the
+# style can be worked out again if the player turns JOURNEY STYLES on or off while the node is still up.
+var _node_data_at_this_node: Dictionary = {}
+# The cover between nodes and the clip's picture and sound under it: the one thing that moves any of the three.
+var _node_transition: NodeTransition = null
+var _leaving_for_the_end_screen: bool = false
+# This run is a sequel gone straight into from the journey before it, and arrived under that journey's closed
+# cover: it opens the cover over its first node (TransitionStyle.NEXT_PART_COVER_META).
+var _arrived_under_a_cover: bool = false
+var _map_layer: CanvasLayer = null
+var _hud_map_btn: Button = null
 
 # Pause penalty — score drains while the player has *actively* paused (the pause
 # button or the Options menu). System pauses (boss intro, checkpoint banner,
@@ -149,6 +270,14 @@ var _inventory_panel: Control = null
 const PAUSE_PENALTY_PER_SEC: int = 10
 var _options_open: bool = false
 var _pause_penalty_accum: float = 0.0
+
+# The card shown while the player has paused: "PAUSED", plus "SCORE DRAINING" while the penalty above is
+# actually taking points, over the keys that work in this round. GameLoop builds and frees it from
+# _refresh_pause_card each frame, so it can never outlive the pause or show over a system pause.
+var _pause_card: PanelContainer = null
+var _pause_card_title: Label = null
+const PAUSE_CARD_MARGIN: int = 24
+const PAUSE_CARD_FADE_SECS: float = 0.2
 
 # True while a full-screen overlay (shop / fork / storyboard) is active.
 # Used to suppress gameplay hotkeys that should not fire through an overlay.
@@ -184,6 +313,10 @@ var _finish_label: String = JourneyData.DEFAULT_FINISH_LABEL  # the author's nam
 var _auto_advance_enabled: bool = false
 var _auto_advance_storyboard_secs: int = 20
 var _auto_advance_fork_secs: int = 45
+# The fork choices ticked ONLY WITH A SEQUEL THAT CONTINUES FROM HERE that no installed sequel continues
+# from, {fork id: [choice index, ...]}: hidden or locked on the fork screen and the map. Read once as the run
+# starts or resumes, so a fork reads the same all run (SequelStart.choices_missing_their_sequel).
+var _choices_missing_their_sequel: Dictionary = {}
 # Counter names the author marked player-visible in the journey's counter registry. A change to one
 # of these shows the transient top-right pop; the inventory panel lists them. Others stay hidden.
 # The journey's declared counters (bounds live in GameState; these are for what to CALL one).
@@ -221,6 +354,9 @@ var _boss_progress_id: String = ""
 # card is played in _start_round_after_gates (before any boss intro), not in _begin_round, so
 # a rolled boss stays a surprise until the card slides away.
 var _pending_encounter_card: bool = false
+# The drawn pool entry's name as its author wrote it, shown on the card once "ENCOUNTER!" has held; "" when
+# the entry has none (JourneyData.authored_encounter_name), and the card then plays as it always did.
+var _pending_encounter_name: String = ""
 var _boss_frame: Panel = null
 
 # Cursed round: random negative effect(s) rolled at the start. Distinct from a
@@ -287,10 +423,22 @@ const INTEREST_PCT: float = 0.25  # "Interest" boon pays this fraction of the co
 # Empty = no card (normal/boss rounds).
 var _reveal_effects: Array = []
 var _resumed_from_save: bool = false  # true until the first item loads after a resume
+# True for a run that began with state carried over from the journey this one continues. Kept in the
+# checkpoint save and written to the scoreboard: its score does not compare with a run from nothing.
+var _continued_run: bool = false
+# The parts of the series this run went through before this journey (RunParts records, earliest first), for
+# the end screen; [] for a run that began here.
+var _earlier_parts: Array = []
 const REVEAL_HOLD_SECS: float = 2.6
 # Pool-round "ENCOUNTER!" card hold — punchier than the effect reveal (a mystery
 # beat, not a modifier to read).
 const ENCOUNTER_HOLD_SECS: float = 1.2
+# A named encounter's name then fades in under "ENCOUNTER!" and holds long enough to read: 1.2 s more
+# on the card in all. An unnamed encounter's card keeps the old timing exactly.
+const ENCOUNTER_NAME_FADE_SECS: float = 0.2
+const ENCOUNTER_NAME_HOLD_SECS: float = 1.0
+# The name line's width, so a long name wraps inside the card rather than widening it off screen.
+const ENCOUNTER_NAME_MIN_W: float = 420.0
 # Cleanse / endure decision (only when the round is resolvable): pay to lift the
 # effects mid-round, or endure to the end for the round's endure_reward bonus. Its
 # own floating button (not in the HUD, so a Fog effect can't lock the player out).
@@ -316,6 +464,13 @@ var _finish_rounds_total: int = 0
 # the rest of the run: gating the round-end path on that flag would also block every aftercare round from
 # ever ending. This one covers exactly the await and no more.
 var _outcome_playing: bool = false
+# The WIN moment holds while the round plays on, so the round can end underneath it: the clip finishes,
+# or the player skips. _on_round_ended stands down during any outcome hold, and nothing fires it twice,
+# so an end that arrives inside the win hold is kept here and carried out by _win_the_fight when the
+# hold is over. Only the win hold does this: the defeat and "I came" holds end the round themselves.
+var _win_hold_active: bool = false
+var _round_end_held_back: bool = false
+var _held_back_end_was_a_skip: bool = false
 
 # ── Player state for the encounter's conditions ──────────────────────────────
 # Stroke pace is derived by SAMPLING the running stroke count, not by counting strokes here: the
@@ -385,11 +540,6 @@ var _round_ended_guard: bool = false
 # per round — otherwise a round that dips under CLIP_FADE_TIME remaining on several consecutive
 # frames would keep re-triggering it. Reset at the top of each _begin_round.
 var _clip_fade_started: bool = false
-# Shared handle for the tail-fade-out and head-fade-in tweens on _video.volume_db / _video.modulate
-# (see _update_clip_end_fade and _transition_swap). Killed before each reuse — same pattern as
-# _delay_toast_tween below — so a premature round end or a very short clip can never leave two
-# tweens fighting over the same properties.
-var _clip_fade_tween: Tween = null
 # Set by _load_video the moment it hands the player a new clip; read and cleared by _await_video_ready,
 # which then waits for that clip to really open rather than trusting whatever the player shows now.
 var _awaiting_new_clip: bool = false
@@ -408,9 +558,9 @@ var _beat_bar: Control = null
 # return journey is the catalogue-model dict the builder reloads on the way back.
 var _test_mode: bool = false
 var _test_return_journey: Dictionary = {}
-# Set when the test play came from a RENDITION editor: {rendition_parent, rendition_over,
-# edit_rendition} — the builder's own handoff, so exiting lands back in that rendition, not the base.
-var _test_return_rendition: Dictionary = {}
+# The Random forks (node ids) the author asked to pick at in this test play. A test play has no visits to
+# go by, so a fork with PLAYER CHOOSES AFTER rolls in it unless it is named here.
+var _test_forks_the_author_picks_at: Array = []
 # Seeds applied before the first node loads in a test play, so Conditional /
 # Sacrifice forks can be exercised from a chosen starting point.
 var _test_seed_score: int = 0
@@ -426,6 +576,22 @@ var _run_accounted: bool = false
 
 func _ready() -> void:
 	MusicService.stop()
+	_node_transition = NodeTransition.new()
+	add_child(_node_transition)
+	_node_transition.set_up(_transition, _video)
+	# Shut from the first frame, so nothing shows between the journey left and this one's first node.
+	_arrived_under_a_cover = GameState.has_meta(TransitionStyle.NEXT_PART_COVER_META)
+	if _arrived_under_a_cover:
+		GameState.remove_meta(TransitionStyle.NEXT_PART_COVER_META)
+		_node_transition.dress(StyleInEffect.for_screen(StyleInEffect.in_effect()))
+		_node_transition.shut_now()
+		# Shut, it stops clicks reaching the HUD under it, as a closing cover does; open() lets them through.
+		_transition.mouse_filter = Control.MOUSE_FILTER_STOP
+	TransitionStyle.warm_up(_transition.get_parent())
+	# Everything built below is styled for the journey's style; it is only restyled if the player turns
+	# journey styles on or off.
+	_shared_display_styled_for = StyleInEffect.in_effect().hash()
+	_use_journey_sounds()
 	_apply_layout()
 	_apply_theme()
 	# The HUD bar is built once per round; a colour mode picked mid-round in Options recolours it
@@ -456,6 +622,13 @@ func _ready() -> void:
 	_map_fog_reveal = int(GameState.Journey.get("map_fog_reveal", 1))
 	_journey_counters = (GameState.Journey.get("counters", []) as Array)
 	_shown_counters = JourneyData.shown_counter_names(_journey_counters)
+	# Before the map, which leaves off the choices hidden here. A test play from the builder reads the
+	# installed sequels the same way.
+	_choices_missing_their_sequel = SequelStart.choices_missing_their_sequel(
+		GameState.Journey, SettingsService.get_journeys_dir()
+	)
+	# For this run's end screen, whose map of the route leaves them off too.
+	GameState.set_meta(SequelStart.CHOICES_MISSING_META, _choices_missing_their_sequel)
 	_build_map()
 	_connect_signals()
 	# Resume vs fresh start: when the player picked Resume from the catalogue,
@@ -471,7 +644,6 @@ func _ready() -> void:
 	_test_mode = bool(GameState.get_meta("_test_mode", false))
 	if _test_mode:
 		_test_return_journey = GameState.get_meta("_test_return_journey", {})
-		_test_return_rendition = GameState.get_meta("_test_return_rendition", {})
 		_test_seed_score = int(GameState.get_meta("_test_seed_score", 0))
 		_test_seed_coins = int(GameState.get_meta("_test_seed_coins", 0))
 		_test_seed_flags = GameState.get_meta("_test_seed_flags", [])
@@ -479,13 +651,16 @@ func _ready() -> void:
 		_test_seed_counters = GameState.get_meta("_test_seed_counters", {})
 		GameState.remove_meta("_test_mode")
 		GameState.remove_meta("_test_return_journey")
-		if GameState.has_meta("_test_return_rendition"):
-			GameState.remove_meta("_test_return_rendition")
 		GameState.remove_meta("_test_seed_score")
 		GameState.remove_meta("_test_seed_coins")
 		GameState.remove_meta("_test_seed_flags")
 		GameState.remove_meta("_test_seed_items")
 		GameState.remove_meta("_test_seed_counters")
+		_test_forks_the_author_picks_at = GameState.get_meta(
+			ForkResolver.TEST_FORKS_TO_PICK_AT_META, []
+		)
+		if GameState.has_meta(ForkResolver.TEST_FORKS_TO_PICK_AT_META):
+			GameState.remove_meta(ForkResolver.TEST_FORKS_TO_PICK_AT_META)
 
 	# Author-defined journey items — load into the inventory registry every run (fresh OR resumed),
 	# since they're journey definitions, not run-state. Before Reset so a fresh run's registry is
@@ -496,6 +671,35 @@ func _ready() -> void:
 	# A run resumed from a checkpoint save should skip that checkpoint's banner and go straight
 	# on — the player already chose to stop there once. Consumed by the first _load_current_item.
 	_resumed_from_save = is_resuming
+	# A sequel continued from the earlier journey: what the run is given before its first node loads,
+	# and the mark it carries on the scoreboard. Read once and cleared, like "_resuming".
+	var carried_start: Dictionary = GameState.get_meta("_carried_start", {})
+	if GameState.has_meta("_carried_start"):
+		GameState.remove_meta("_carried_start")
+	_continued_run = bool(GameState.get_meta("_continued_run", false))
+	if GameState.has_meta("_continued_run"):
+		GameState.remove_meta("_continued_run")
+	_earlier_parts = RunParts.as_parts(GameState.get_meta(RunParts.GAME_LOOP_META, []))
+	if GameState.has_meta(RunParts.GAME_LOOP_META):
+		GameState.remove_meta(RunParts.GAME_LOOP_META)
+	# Rounds restarted before a checkpoint save stay counted through the resume (set by JourneySelect).
+	_restarts_this_run = int(GameState.get_meta("_restarts_so_far", 0))
+	if GameState.has_meta("_restarts_so_far"):
+		GameState.remove_meta("_restarts_so_far")
+	# A resumed run keeps the id it started with (set by JourneySelect from the save).
+	_run_id = str(GameState.get_meta(ScoreboardService.RUN_ID_SO_FAR_META, ""))
+	if GameState.has_meta(ScoreboardService.RUN_ID_SO_FAR_META):
+		GameState.remove_meta(ScoreboardService.RUN_ID_SO_FAR_META)
+	if _run_id == "":
+		_run_id = ScoreboardService.new_run_id()
+	_strokerless_rounds_this_run = int(
+		GameState.get_meta(ScoreboardService.STROKERLESS_ROUNDS_SO_FAR_META, 0)
+	)
+	if GameState.has_meta(ScoreboardService.STROKERLESS_ROUNDS_SO_FAR_META):
+		GameState.remove_meta(ScoreboardService.STROKERLESS_ROUNDS_SO_FAR_META)
+	_restarts_resumed_into_round = int(GameState.get_meta("_restarts_of_round_so_far", 0))
+	if GameState.has_meta("_restarts_of_round_so_far"):
+		GameState.remove_meta("_restarts_of_round_so_far")
 	if is_resuming:
 		GameState.remove_meta("_resuming")
 	else:
@@ -509,6 +713,7 @@ func _ready() -> void:
 		# Route trail (node ids in visit order) — drives the end-screen route
 		# recap. Same meta pattern; restored from the save record on resume.
 		GameState.set_meta("_route_trail", [])
+		_give_the_run_its_carried_start(carried_start)
 	# Apply test-play seeds after the run-state reset above (so they survive it),
 	# before any node loads — a Conditional fork at the start node then sees them.
 	if _test_mode:
@@ -529,7 +734,10 @@ func _ready() -> void:
 	# every other stroker, in test mode, or when already connected.
 	await _handy_journey_sync_gate()
 	await _autoblow_journey_check()
+	_awaiting_new_clip = false  # only a clip the first node loads counts as new (see _transition_swap)
 	_load_current_item()
+	if _arrived_under_a_cover:
+		_open_the_cover_over_the_first_node()
 	_show_hud()
 	if _test_mode:
 		_show_test_banner()
@@ -547,17 +755,18 @@ func _build_round_timer() -> void:
 	if not SettingsService.get_round_timer_enabled():
 		return
 	_timer_lbl = Label.new()
-	_timer_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	_timer_lbl.add_theme_color_override("font_color", _hud_text_colour())
 	# Font size + shrink-center match the scene's stat labels (see _apply_theme): 13, not 16, so the
 	# timer is the same size as the coins/points, and shrink-center so every stat box shares the row's
 	# vertical midpoint with the buttons instead of the emoji glyph inflating its height.
-	_timer_lbl.add_theme_font_size_override("font_size", 13)
+	HudStyle.letter_bar_figure(_timer_lbl, _journey_look())
 	_timer_lbl.uppercase = true
 	_timer_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_timer_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hud_layout.add_child(_timer_lbl)
 	_hud_layout.move_child(_timer_lbl, _score_lbl.get_index() + 1)
 	_update_round_timer()
+	ButtonLetters.centre_label(_timer_lbl)  # after its first text: the clock symbol is what shifts it
 
 
 # Time LEFT in the round, which is what a player actually wants mid-round. Falls back to elapsed
@@ -596,9 +805,14 @@ func _process(delta: float) -> void:
 			FunscriptPlayer.SyncTo(_video.stream_position)
 			_handy_feed()
 		# After the device work, so an attack fired this frame starts against the round's settled
-		# state. Runs during a takeover too — the timeline keeps advancing underneath one.
-		_tick_round_timeline(delta)
+		# state. Runs during a takeover too — the timeline keeps advancing underneath one. Not while
+		# the round is held for a device: parts of it go by the wall clock, and would run on.
+		if not _device_hold:
+			_tick_round_timeline(delta)
+	_tick_device_hold()
+	_tick_replacement_audio()
 	_apply_pause_penalty(delta)
+	_refresh_pause_card()
 	_apply_pause_regen(delta)
 	_push_boss_stance()
 	_push_device_lock()
@@ -618,13 +832,112 @@ func _process(delta: float) -> void:
 # checkpoint banner, shops/forks/storyboards) don't set _paused / _options_open,
 # so they're exempt. The accumulator resets the moment play resumes.
 func _apply_pause_penalty(delta: float) -> void:
-	if not (_paused or _options_open):
+	if not _pause_penalty_applies():
 		_pause_penalty_accum = 0.0
 		return
 	_pause_penalty_accum += delta
 	while _pause_penalty_accum >= 1.0:
 		_pause_penalty_accum -= 1.0
 		ScoreService.PenalizeScore(PAUSE_PENALTY_PER_SEC)
+
+
+# Whether the player is resting in a way the penalty counts. A round held for a dropped device is not the
+# player resting, and neither is the visit to Options made from it to reconnect.
+func _pause_penalty_applies() -> bool:
+	var not_resting: bool = _device_hold or _options_open_over_a_hold or _options_open_over_a_game
+	return not not_resting and (_paused or _options_open)
+
+
+# Whether the penalty is taking points right now. PenalizeScore floors this round's score at zero, so a
+# round with nothing scored yet loses nothing, and the card should not claim it does.
+func _pause_penalty_draining() -> bool:
+	return _pause_penalty_applies() and ScoreService.CurrentRoundScore > 0
+
+
+# Shows the pause card while the player has paused, and only then. System pauses (boss intro, checkpoint
+# gate, shops, forks, storyboards, mini-games, the device-drop hold, "I came") and the Options screen
+# never show it. Built on the frame the pause starts, so its key list matches the round at that moment.
+func _refresh_pause_card() -> void:
+	var wanted: bool = (
+		_paused
+		and not _is_overlay_open
+		and not _device_hold
+		and not _finish_tearing_down
+		and not _options_open
+		and not _map_open
+	)
+	if not wanted:
+		if is_instance_valid(_pause_card):
+			_pause_card.queue_free()
+		_pause_card = null
+		_pause_card_title = null
+		return
+	if not is_instance_valid(_pause_card):
+		_build_pause_card()
+	var title: String = "PAUSED  ·  SCORE DRAINING" if _pause_penalty_draining() else "PAUSED"
+	if _pause_card_title.text != title:
+		_pause_card_title.text = title
+		_pause_card_title.add_theme_color_override(
+			"font_color", UITheme.ERROR_SOFT if title != "PAUSED" else UITheme.WHITE_SOFT
+		)
+
+
+# A compact card low on the left, clear of the middle of the video: the title line, then one
+# row per key that works in this round (PauseKeys decides which). Ignores the mouse throughout, so it
+# never swallows a click meant for the HUD or the video.
+func _build_pause_card() -> void:
+	_pause_card = PanelContainer.new()
+	_pause_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_card.anchor_left = 0.0
+	_pause_card.anchor_right = 0.0
+	_pause_card.anchor_top = 1.0
+	_pause_card.anchor_bottom = 1.0
+	_pause_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_pause_card.offset_left = PAUSE_CARD_MARGIN
+	# Above the HUD bar (and the effect chips that share its strip), so neither is covered while paused.
+	_pause_card.offset_bottom = -(HUD_BAR_HEIGHT + PAUSE_CARD_MARGIN)
+	_pause_card.add_theme_stylebox_override("panel", UITheme.overlay_card_box())
+
+	var column: VBoxContainer = VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation", 8)
+	_pause_card.add_child(column)
+
+	_pause_card_title = Label.new()
+	_pause_card_title.text = "PAUSED"
+	UITheme.style_heading(_pause_card_title, PAUSE_CARD_TITLE_FONT_SIZE)
+	_pause_card_title.uppercase = true
+	column.add_child(_pause_card_title)
+
+	var keys: GridContainer = GridContainer.new()
+	keys.columns = 2
+	keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	keys.add_theme_constant_override("h_separation", 14)
+	keys.add_theme_constant_override("v_separation", 3)
+	column.add_child(keys)
+	var facts: Dictionary = {
+		"map_enabled": _map_enabled,
+		"items_allowed": _items_allowed,
+		"finish_offered": _finish_available(),
+		"finish_label": _finish_label,
+		"serial_connected": SerialDeviceService.SerialConnected,
+		"intiface_connected": ButtplugService.BpConnected,
+		"delay_step_ms": DELAY_STEP,
+	}
+	for row: Dictionary in PauseKeys.rows(facts):
+		var key_lbl: Label = Label.new()
+		key_lbl.text = str(row["key"])
+		UITheme.style_label(key_lbl, UITheme.CYAN, PAUSE_CARD_KEY_FONT_SIZE, true)
+		key_lbl.add_theme_font_override("font", UITheme.button_font())
+		keys.add_child(key_lbl)
+		var action_lbl: Label = Label.new()
+		action_lbl.text = str(row["action"])
+		UITheme.style_label(action_lbl, UITheme.PURPLE_TEXT, PAUSE_CARD_KEY_FONT_SIZE, true)
+		keys.add_child(action_lbl)
+
+	add_child(_pause_card)
+	_pause_card.modulate.a = 0.0
+	create_tween().tween_property(_pause_card, "modulate:a", 1.0, PAUSE_CARD_FADE_SECS)
 
 
 # Whether the boss is mid-move, by either route: the override engine driving an attack from the attack
@@ -664,7 +977,12 @@ func _push_device_lock() -> void:
 # Rides the same per-second accumulator as the pause penalty, and shares its trigger, so the two can
 # never disagree about whether the game is paused.
 func _apply_pause_regen(delta: float) -> void:
-	if not (_paused or _options_open) or not _hp_bar_active or _timeline_data.is_empty():
+	var for_the_device: bool = (
+		_device_hold or _options_open_over_a_hold or _options_open_over_a_game
+	)
+	var resting: bool = (_paused or _options_open) and not for_the_device
+	# Healing gives back damage, and only a SCORE bar is made of damage: a TIME bar is the clock.
+	if not resting or not _hp_bar_active or not _is_score_fight():
 		_pause_regen_accum = 0.0
 		return
 	var per_sec: int = int(_timeline_data.get("pause_regen_per_sec", 0))
@@ -689,11 +1007,8 @@ func _update_clip_end_fade() -> void:
 	if remaining < 0.0 or remaining > CLIP_FADE_TIME:
 		return
 	_clip_fade_started = true
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_clip_fade_tween = create_tween().set_parallel(true)
-	_clip_fade_tween.tween_property(_video, "volume_db", -40.0, CLIP_FADE_TIME)
-	_clip_fade_tween.tween_property(_video, "modulate", Color.BLACK, CLIP_FADE_TIME)
+	_colour_the_cover()  # the style at this node decides whether the picture fades or stays lit
+	_node_transition.fade_clip_tail()
 
 
 # ---------------------------------------------------------------------------
@@ -706,6 +1021,9 @@ func _load_current_item() -> void:
 	# transition's swap callback, with black fully covering the screen.
 	_hud_held_for_transition = false
 	_record_trail_node()
+	# A round is in the journey's style. A node with a screen of its own says so as it opens (_styled_for).
+	_style_at_this_node = StyleInEffect.in_effect()
+	_node_data_at_this_node = {}
 	# Cleared on the FIRST item after a resume (whatever its type), so it only ever affects the
 	# node the save landed on — a checkpoint there is skipped; later checkpoints show normally.
 	var just_resumed: bool = _resumed_from_save
@@ -717,7 +1035,11 @@ func _load_current_item() -> void:
 			var fork: Dictionary = GameState.CurrentFork()
 			if JourneyData.fork_is_silent(fork):
 				_resolve_silent_fork(fork)
-				_load_current_item()
+				# The choice it took may be connected to nothing, which ends the run there.
+				if GameState.IsSequenceDone():
+					_transition_to_end_screen()
+				else:
+					_load_current_item()
 			else:
 				_show_fork_screen(fork)
 		"shop":
@@ -735,13 +1057,23 @@ func _load_current_item() -> void:
 		"loop_start":
 			# The top marker of a Loop pair — a no-media passthrough. Advance into the body it precedes.
 			GameState.Advance()
-			_load_current_item()
+			_load_the_next_item_or_end()
 		"loop_end":
 			# The bottom marker: bump/evaluate the loop, then replay from the paired Start or take the exit.
 			GameState.ResolveLoop()
-			_load_current_item()
+			_load_the_next_item_or_end()
 		_:
 			_load_current_round()
+
+
+# After a node that moves on by itself (a Loop marker): the next node, or the end screen when its way on is
+# connected to nothing, which ends the run there as a node with no way on does. Without this the empty
+# node read as a round with no data, and the run went to the menu as if abandoned.
+func _load_the_next_item_or_end() -> void:
+	if GameState.IsSequenceDone():
+		_transition_to_end_screen()
+	else:
+		_load_current_item()
 
 
 # Appends the current node to the run's route trail (end-screen route recap).
@@ -786,6 +1118,7 @@ func _show_storyboard_screen(sb_data: Dictionary) -> void:
 	_start_storyboard_filler(sb_data)
 	var storyboard: Control = StoryboardScene.instantiate()
 	storyboard.show_map_button = _map_enabled
+	storyboard.journey_style = _styled_for(sb_data)
 	storyboard.auto_advance_secs = _auto_advance_storyboard_secs if _auto_advance_enabled else 0
 	storyboard.completed.connect(_on_storyboard_completed)
 	storyboard.map_requested.connect(_open_map_viewer)
@@ -850,6 +1183,7 @@ func _show_shop_screen(shop_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var shop: Control = ShopScene.instantiate()
 	shop.show_map_button = _map_enabled
+	shop.journey_style = _styled_for(shop_data)
 	# Auto-advance also applies to shops (reuses the fork-decision duration — both are linger surfaces).
 	shop.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
 	shop.closed.connect(_on_shop_closed)
@@ -907,7 +1241,10 @@ func _show_minigame_screen(node_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var screen: MiniGameScreen = MiniGameScreen.new()
 	screen.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
+	screen.journey_style = _styled_for(node_data)
 	screen.resolved.connect(_on_minigame_resolved.bind(definition))
+	screen.answers_kept.connect(_apply_quiz_answers)
+	screen.options_requested.connect(_on_options_pressed)
 	add_child(screen)
 	# Full-screen like a shop or a fork, so the HUD bar stays out of the way until it closes.
 	_hud_suppressed = true
@@ -970,6 +1307,14 @@ func _on_minigame_resolved(tier_id: String, definition: Dictionary) -> void:
 	)
 
 
+# What the player's answers in a Quiz change: the flags and counters its creator put on the answers they picked.
+# It arrives just before the game resolves, so a fork after it can already turn on them.
+func _apply_quiz_answers(changes: Array) -> void:
+	for change: Variant in changes:
+		if change is Dictionary:
+			GameState.ApplyRewardChanges(change)
+
+
 # What reaching a tier changes in the journey: its rewards, including any flags its creator set on it.
 func _pay_minigame_tier(definition: Dictionary, tier_id: String) -> void:
 	var rewards: Dictionary = {}
@@ -1007,10 +1352,19 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	_set_cursor_hidden(false)
 	var fork_screen = ForkScene.instantiate()
 	fork_screen.show_map_button = _map_enabled
+	fork_screen.journey_style = _styled_for(fork_data)
 	fork_screen.show_round_counts = _show_fork_counts
 	fork_screen.auto_advance_secs = _auto_advance_fork_secs if _auto_advance_enabled else 0
+	fork_screen.choices_missing_their_sequel = _choices_missing_their_sequel.get(
+		GameState.CurrentNodeId(), []
+	)
+	var fork_id: String = GameState.CurrentNodeId()
+	var player_picks_this_random_fork: bool = _player_picks_at_random_fork(fork_data, fork_id)
+	_count_fork_visit(fork_data, fork_id)
+	fork_screen.player_may_choose = player_picks_this_random_fork
 	fork_screen.path_chosen.connect(_on_fork_path_chosen)
 	fork_screen.map_requested.connect(_open_map_viewer)
+	fork_screen.roll_requested.connect(_on_fork_roll_requested.bind(fork_screen, fork_data))
 	add_child(fork_screen)
 	# Same as a shop: the bar sits over the bottom of the backdrop, and a fork is a full-bleed screen
 	# with its own map button. Suppressed rather than merely hidden, or the idle-fade timer and any
@@ -1026,7 +1380,7 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	# Conditional forks either auto-resolve (the game "spins" to the best match) or let the player pick
 	# among the paths they've unlocked (cond_decider == "player") — the latter stays interactive.
 	var auto_resolved: bool = (
-		resolution == "random"
+		(resolution == "random" and not player_picks_this_random_fork)
 		or (resolution == "conditional" and fork_data.get("cond_decider", "game") != "player")
 	)
 	# Interactive forks let the player consult the journey map mid-decision; the auto-resolving reveals
@@ -1034,10 +1388,42 @@ func _show_fork_screen(fork_data: Dictionary) -> void:
 	_overlay_map_allowed = not auto_resolved
 	match resolution:
 		"random":
-			fork_screen.reveal(_weighted_random_path(fork_data.get("paths", [])))
+			if auto_resolved:
+				fork_screen.reveal(_weighted_random_path(fork_data.get("paths", [])))
 		"conditional":
 			if auto_resolved:
 				fork_screen.reveal(_conditional_path(fork_data), _conditional_caption(fork_data))
+
+
+# Whether the player picks the path at this Random fork themselves: its author's PLAYER CHOOSES AFTER, against
+# the earlier runs of theirs that reached it. A test play has no runs behind it, so there the author says
+# which forks to pick at (the fork editor's test switch).
+func _player_picks_at_random_fork(fork_data: Dictionary, fork_id: String) -> bool:
+	if ForkResolver.choice_after_visits(fork_data) <= 0:
+		return false
+	if _test_mode:
+		return _test_forks_the_author_picks_at.has(fork_id)
+	var folder: String = GameState.Journey.get("folder_name", "")
+	var earlier_visits: int = ScoreboardService.fork_visits_before(folder, fork_id, _run_id)
+	return ForkResolver.player_may_choose(fork_data, earlier_visits)
+
+
+# Counts this run's visit to a Random fork, once for the run. Every Random fork that shows is counted, not
+# only one that hands its choice over, so a journey updated to do so finds the visits already there. A test
+# play counts nothing.
+func _count_fork_visit(fork_data: Dictionary, fork_id: String) -> void:
+	if _test_mode or str(fork_data.get("resolution", "choice")) != "random":
+		return
+	var folder: String = GameState.Journey.get("folder_name", "")
+	ScoreboardService.count_fork_visit(folder, fork_id, _run_id)
+
+
+# ROLL FOR ME on a Random fork the player picks at (or its auto-advance timer running out): the weighted draw
+# and the reveal the fork made by itself on their first visits. The reveal runs on timers, so the map closes
+# to it as it does on any fork that rolls.
+func _on_fork_roll_requested(fork_screen: ForkScreen, fork_data: Dictionary) -> void:
+	_overlay_map_allowed = false
+	fork_screen.reveal(_weighted_random_path(fork_data.get("paths", [])))
 
 
 # A fork the player never sees: resolve it here and walk straight on, the way a Loop marker does.
@@ -1193,6 +1579,10 @@ func _on_fork_path_chosen(path_index: int) -> void:
 	_is_overlay_open = false
 	_overlay_map_allowed = false
 	GameState.ResolveFork(path_index)
+	# A choice connected to nothing ends the run there, as a node with no way on does.
+	if GameState.IsSequenceDone():
+		_transition_to_end_screen()
+		return
 	await _transition_swap(
 		func() -> void:
 			_video.paused = false
@@ -1222,6 +1612,10 @@ func _load_current_round() -> void:
 		push_error("GameLoop: GameState has no current round — returning to menu")
 		_go_to_menu()
 		return
+	# A restarted round has just been given its start back, which is this same state: it is kept as it was.
+	if _rolls_to_replay.is_empty():
+		_take_the_round_start()
+	_round_rolls = {}
 	# Prewarm the Handy's HSP session now (script-agnostic /hsp/setup), so its round-trip overlaps the intro
 	# card / mystery reveal / video load ahead — leaving only the anchored /hsp/play at the actual round
 	# start. Handy WiFi only; fire-and-forget.
@@ -1236,6 +1630,7 @@ func _load_current_round() -> void:
 	# type — a rolled boss telegraphs with its own intro card. The mystery reveal card is deferred
 	# to _start_round_after_gates so it plays before that boss intro. Must run before the flags.
 	_pending_encounter_card = false
+	_pending_encounter_name = ""  # set by _resolve_pool_round for the drawn entry
 	# Cleared per round, never carried: _resolve_pool_round narrows it to the drawn entry, and the
 	# fallback below fills in the plain node id for every other kind of round.
 	_boss_progress_id = ""
@@ -1249,7 +1644,7 @@ func _load_current_round() -> void:
 	_progress.value = 0.0
 	_paused = false
 	_end_timer.paused = false
-	_pause_btn.text = "|| PAUSE"
+	_pause_btn.text = "⏸ PAUSE"
 	_update_muffle()  # a new round never starts muffled (e.g. paused → next round)
 
 	# A non-pool round's fight is the node's own; a pool round set this to the drawn entry above.
@@ -1266,7 +1661,7 @@ func _load_current_round() -> void:
 	# A pool round mid-mystery keeps a neutral "???" label until its card slides away, so the HUD
 	# never flashes "BOSS" and spoils a rolled encounter; _start_round_after_gates reveals it.
 	if _pending_encounter_card:
-		_round_lbl.text = tr("ROUND  %d / %d  —  ???") % [num, total]
+		_show_round_label(tr("ROUND  %d / %d  —  ???") % [num, total])
 	else:
 		_apply_round_label(round)
 
@@ -1282,7 +1677,7 @@ func _start_round_after_gates(round: Dictionary) -> void:
 	var enc_root: Control = null
 	if _pending_encounter_card:
 		_pending_encounter_card = false
-		enc_root = await _show_encounter_card()
+		enc_root = await _show_encounter_card(_pending_encounter_name)
 		_apply_round_label(round)  # reveal the real (possibly BOSS) label now the card is done
 	# The intro card is a per-round toggle (BOSS_ROUND_DESIGN §7.1). Default ON, so every boss authored
 	# before the switch existed still telegraphs exactly as it did; an author who opens cold into their
@@ -1303,19 +1698,31 @@ func _apply_round_label(round: Dictionary) -> void:
 	var total: int = GameState.TotalRounds()
 	var num: int = GameState.RoundNumber
 	if _is_boss_round:
-		_round_lbl.text = (
-			tr("⚔  BOSS  %d / %d  —  %s")
-			% [num, total, (round.get("name", "") as String).to_upper()]
+		_show_round_label(
+			(
+				tr("⚔  BOSS  %d / %d  —  %s")
+				% [num, total, (round.get("name", "") as String).to_upper()]
+			)
 		)
 	else:
 		var prefix: String = tr("ROUND")
 		if _is_effect_round:
 			var v: Dictionary = _effect_visuals(round)
 			prefix = v["icon"] + "  " + tr(v["header"])
-		_round_lbl.text = (
-			tr("%s %d / %d  —  %s")
-			% [prefix, num, total, (round.get("name", "") as String).to_upper()]
+		_show_round_label(
+			(
+				tr("%s %d / %d  —  %s")
+				% [prefix, num, total, (round.get("name", "") as String).to_upper()]
+			)
 		)
+
+
+# Shows the round's label on the HUD bar: its number in the heading's letters, its name beside it and quieter.
+# A label with no dash in it is shown whole.
+func _show_round_label(text: String) -> void:
+	var parts: PackedStringArray = text.split(ROUND_NAME_DASH, true, 1)
+	_round_lbl.text = parts[0].strip_edges()
+	_round_name_lbl.text = parts[1].strip_edges() if parts.size() > 1 else ""
 
 
 # Loads the round's scripts + video and starts playback. For boss rounds this
@@ -1326,6 +1733,8 @@ func _begin_round(round: Dictionary, cover: Control = null) -> void:
 	# round happens to sit between two scenes.
 	SettingMusic.pause()
 	_round_ended_guard = false  # a fresh round can end once again
+	_win_hold_active = false
+	_round_end_held_back = false
 	_cancel_override()  # cut any override still playing from the previous round (cut-at-round-end)
 	_clip_fade_started = false  # a fresh round can run its own tail-of-clip fade once again
 	ScoreService.StartRound()
@@ -1395,6 +1804,7 @@ func _begin_round(round: Dictionary, cover: Control = null) -> void:
 		_enter_boss_mode(round)
 	elif _is_effect_round:
 		_enter_effect_mode(round)
+	_rolls_to_replay = {}  # every roll of the round is made by now
 
 	# Effect rounds get an animated intro card before playback starts (auto-advances; any
 	# cleanse choice stays in-round) — whenever the author left it on, even with no effects
@@ -1409,6 +1819,7 @@ func _begin_round(round: Dictionary, cover: Control = null) -> void:
 	var video_path: String = round.get("video_path", "")
 	if video_path == "":
 		video_path = _find_video(round.get("folder", ""))
+	_set_replacement_audio(str(round.get("replacement_audio", "")))
 	_load_video(video_path)
 	# _load_video returns at its first await — stream assigned, play() called, no frame consumed
 	# yet. That is the one window in which a start-of-clip region can be skipped WITHOUT frame 0 ever
@@ -1421,6 +1832,8 @@ func _begin_round(round: Dictionary, cover: Control = null) -> void:
 	# slow per-round handshake used to defer this by accident; now that ensure_ready is instant, the order is
 	# explicit. Scoring + beat bar stay on FunscriptPlayer's clock regardless.
 	#
+	_round_script_path = fs_path
+	_route_device_health()
 	_handy_begin_round(fs_path)
 	_autoblow_begin_round(fs_path)
 	# "I came" appears only once playback has been started — a hold completed during the reveal card or the
@@ -1457,9 +1870,7 @@ func _wait_for_baked_round(index: int) -> int:
 	# is 100, i.e. ABOVE both the wait image and the exit-hold card, and on the _ready path nobody
 	# would ever fade it back out. The black comes from this function's own ColorRect; black
 	# continuity for a following swap is set by _on_round_ended after the wait returns.
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_video.volume_db = -40.0
+	_node_transition.silence_clip()
 	_hud.modulate.a = 0.0
 	# Freeze the outputs and mute the gameplay hotkeys exactly like a pre-round gate does
 	# (boss intro / checkpoint banner); _bake_waiting reopens the Esc exit alone.
@@ -1499,8 +1910,7 @@ func _wait_for_baked_round(index: int) -> int:
 	# and does not run on the _ready path, nor mid-swap after a skip chain — without these three
 	# lines the following round would play black and silent. On the round→round path they are safe:
 	# the swap that follows resets volume/modulate and fades them in anyway.
-	_video.volume_db = 0.0
-	_video.modulate = Color.WHITE
+	_node_transition.restore_clip()
 	_hud.modulate.a = 1.0
 	layer.queue_free()
 	# Deliberately no Resume / _handy_resume / unpause here: both continuations rebuild that state
@@ -1651,6 +2061,10 @@ func _show_checkpoint_gate() -> void:
 	var backdrop: JourneyImage = SettingBackdrop.attach(modal, modal.get_child(0), data)
 	var vbox: VBoxContainer = parts["vbox"]
 	vbox.add_theme_constant_override("separation", 18)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER  # the card is taller than its few lines
+	# The style of the checkpoint's place, else the journey's.
+	var style: JourneyStyle = StyleInEffect.for_screen(_styled_for(data))
+	CheckpointStyle.dress_card(vbox.get_parent() as Control, parts["title"], style)
 
 	# Optional author label. Omitted from the card when blank rather than showing an empty line.
 	var label: String = str(data.get("name", "")).strip_edges()
@@ -1659,6 +2073,8 @@ func _show_checkpoint_gate() -> void:
 		subtitle.text = label.to_upper()
 		UITheme.style_label(subtitle, UITheme.WHITE_SOFT, 14, true)
 		subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		StylePanel.reletter(subtitle, style.text, style)
+		StyleFiles.give_story_font(subtitle, style)
 		vbox.add_child(subtitle)
 
 	var hint: Label = Label.new()
@@ -1666,6 +2082,7 @@ func _show_checkpoint_gate() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UITheme.style_label(hint, UITheme.PURPLE_TEXT, 12, false)
+	StylePanel.reletter(hint, style.text_dim, style)
 	vbox.add_child(hint)
 
 	var btn_row: HBoxContainer = HBoxContainer.new()
@@ -1685,23 +2102,137 @@ func _show_checkpoint_gate() -> void:
 	var save_btn: Button = Button.new()
 	save_btn.text = "💾  SAVE & QUIT"
 	save_btn.custom_minimum_size = Vector2(200, 0)
-	UITheme.style_button(save_btn, UITheme.AMBER)
+	StylePanel.style_button(save_btn, style.apps_own_or(UITheme.AMBER, style.second), style)
 	save_btn.pressed.connect(take_save)
 	btn_row.add_child(save_btn)
 
 	var continue_btn: Button = Button.new()
 	continue_btn.text = "▶  CONTINUE"
 	continue_btn.custom_minimum_size = Vector2(160, 0)
-	UITheme.style_button(continue_btn, UITheme.PURPLE_BRIGHT)
+	StylePanel.style_button(
+		continue_btn, style.apps_own_or(UITheme.PURPLE_BRIGHT, style.accent), style
+	)
 	continue_btn.pressed.connect(take_continue)
 	btn_row.add_child(continue_btn)
+	# In the app's own look going on is the one solid button, and leaving is the outline beside it.
+	if style.is_apps_own:
+		UITheme.style_button(save_btn, UITheme.PURPLE_BRIGHT)
+		UITheme.style_button_primary(continue_btn)
 
 	add_child(modal)
 
 	# An arranged checkpoint hides the card entirely and puts its two choices on the picture instead.
 	# Only the ELEMENTS the author actually placed move; anything left unplaced keeps the card, which is
 	# why the card is built first and hidden after rather than skipped.
-	_apply_checkpoint_layout(data, modal, backdrop, take_save, take_continue)
+	_apply_checkpoint_layout(data, modal, backdrop, take_save, take_continue, style)
+
+
+# ── The journey's style on the round's cards and the finish button ───────────
+
+
+# Dresses a card shown over the video (a mystery round's reveal, an encounter, a boss's intro): `plain`, the
+# app's own box for it, or under a style the style's panel with the room `plain` has. `keeps_its_edge` is for an
+# edge whose colour means something: the boss's red. The card's words take their colours from the style as they
+# are added.
+func _dress_round_card(panel: PanelContainer, plain: StyleBoxFlat, keeps_its_edge: bool) -> void:
+	var look: JourneyStyle = _journey_look()
+	StylePanel.dress(panel, HudStyle.card_box(plain, look, keeps_its_edge), look)
+
+
+# Styles the finish button, docked on the HUD bar or floating over the video. Under a journey's style it takes the
+# style's surface and corners and keeps its own rose for its edge and its words, so a player still knows it on
+# sight (the owner's choice).
+func _style_finish_button(button: Button, on_the_hud_bar: bool) -> void:
+	var look: JourneyStyle = _journey_look()
+	if on_the_hud_bar:
+		HudStyle.style_bar_button(button, UITheme.AFTERCARE_EDGE, look, UITheme.AFTERCARE_EDGE)
+		_centre_bar_button_letters(button)
+	else:
+		HudStyle.style_card_button(button, UITheme.AFTERCARE_EDGE, look)
+
+
+# The stored style of the node with `node_data`, for its screen to draw in: its place's look, else the journey's.
+# Remembered as the style at this node, which is what the cover between nodes is coloured by.
+func _styled_for(node_data: Dictionary) -> Dictionary:
+	_node_data_at_this_node = node_data
+	_style_at_this_node = StyleInEffect.in_effect_at(node_data)
+	return _style_at_this_node
+
+
+# Dresses the cover between nodes for the style at the node the journey is on: its colour and its kind of
+# transition, and with the kind whether the clip's picture fades under the cover or stays lit (NodeTransition).
+func _colour_the_cover() -> void:
+	_node_transition.dress(StyleInEffect.for_screen(_style_at_this_node))
+
+
+# The player may have turned JOURNEY STYLES on or off in Options. Everything that isn't opened fresh at each node
+# follows at once, and so does the cover between nodes, where they used to wait for the next node and leave the
+# rest of this one half in each look. A storyboard, fork or shop already open keeps the look it was built in.
+func _follow_the_players_style_choice() -> void:
+	_style_at_this_node = StyleInEffect.in_effect_at(_node_data_at_this_node)
+	_restyle_the_shared_display_if_its_style_changed()
+
+
+# Restyles the HUD bar, the sounds, the beat bar and the map when the style in effect is no longer the one they
+# were last styled for: the player has changed their mind about journey styles.
+func _restyle_the_shared_display_if_its_style_changed() -> void:
+	var style_now: int = StyleInEffect.in_effect().hash()
+	if style_now == _shared_display_styled_for:
+		return
+	_shared_display_styled_for = style_now
+	_use_journey_sounds()
+	_apply_theme()
+	if _timer_lbl != null:
+		_timer_lbl.add_theme_color_override("font_color", _hud_text_colour())
+		HudStyle.letter_bar_figure(_timer_lbl, _journey_look())
+		ButtonLetters.centre_label(_timer_lbl)
+	_refresh_coin_label(true)
+	if is_instance_valid(_beat_bar):
+		_beat_bar.journey_look = _journey_look()
+		_beat_bar.queue_redraw()
+	_rebuild_map()
+
+
+# Builds the map again in the style now in effect. The map is built once and kept, so a change of style has to
+# replace it; what it shows (the fog, the marker) is set each time it is opened, so nothing is lost.
+func _rebuild_map() -> void:
+	if _map_layer == null:
+		return
+	if _map_open:
+		_close_map_viewer()
+	_map_layer.queue_free()
+	_map_layer = null
+	_map_view = null
+	_map_overlay = null
+	_map_close_btn = null
+	if is_instance_valid(_hud_map_btn):
+		_hud_map_btn.queue_free()
+	_hud_map_btn = null
+	_build_map()
+
+
+# Has the app play the journey's own recordings in place of its sounds, where its style brings any.
+func _use_journey_sounds() -> void:
+	var look: JourneyStyle = _journey_look()
+	UISound.use_journey_sounds(look.own_sound_paths, look.own_sound_levels)
+
+
+# The style the round's own display is drawn in (HudStyle): the journey's, or the app's own where it brings no
+# look. Asked each time rather than kept: a player can turn journey styles off in the options mid-journey, and
+# that applies from the next thing drawn. A node's own screen asks StyleInEffect.for_screen_at with that node's
+# data instead, never the node the journey happens to be on, which can be the one before.
+func _journey_look() -> JourneyStyle:
+	return StyleInEffect.for_shared_display()
+
+
+# A colour that means something, for words on the HUD bar: itself, made readable on a styled bar.
+func _meaning_on_hud_bar(colour: Color) -> Color:
+	return HudStyle.on_bar(colour, _journey_look())
+
+
+# The same for a plate over the video: a chip, a toast, a pop.
+func _meaning_on_plate(colour: Color) -> Color:
+	return HudStyle.on_plate(colour, _journey_look())
 
 
 # Places a checkpoint's actions onto its backdrop, when the author arranged them. Neither is optional:
@@ -1711,7 +2242,8 @@ func _apply_checkpoint_layout(
 	modal: Control,
 	backdrop: JourneyImage,
 	take_save: Callable,
-	take_continue: Callable
+	take_continue: Callable,
+	style: JourneyStyle
 ) -> void:
 	var label: String = str(data.get("name", "")).strip_edges()
 	var elements: Array = [
@@ -1738,7 +2270,7 @@ func _apply_checkpoint_layout(
 	]
 	if label == "":
 		elements.remove_at(0)  # nothing written, so nothing to place
-	if not NodeLayout.apply(backdrop, data, elements).is_empty():
+	if not NodeLayout.apply(backdrop, data, elements, style).is_empty():
 		NodeLayout.hide_card(modal)
 
 
@@ -1827,19 +2359,15 @@ func _show_boss_intro(round: Dictionary) -> void:
 	overlay.add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = UITheme.PANEL_BG
-	ps.border_color = UITheme.DANGER
-	ps.border_width_left = 3
-	ps.border_width_right = 3
-	ps.border_width_top = 3
-	ps.border_width_bottom = 3
+	var ps: StyleBoxFlat = UITheme.panel_box(UITheme.DANGER)
+	ps.set_border_width_all(BOSS_CARD_EDGE_WIDTH)
 	ps.content_margin_left = 48
 	ps.content_margin_right = 48
 	ps.content_margin_top = 36
 	ps.content_margin_bottom = 36
-	panel.add_theme_stylebox_override("panel", ps)
+	_dress_round_card(panel, ps, true)
 	center.add_child(panel)
+	var card_look: JourneyStyle = _journey_look()
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 16)
@@ -1850,7 +2378,7 @@ func _show_boss_intro(round: Dictionary) -> void:
 	banner.text = "⚔   B O S S   R O U N D   ⚔"
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	banner.add_theme_color_override("font_color", UITheme.DANGER)
+	HudStyle.make_heading(banner, card_look.meaning_words(UITheme.DANGER), card_look)
 	banner.add_theme_font_size_override("font_size", UITheme.story_font_size(28))
 	col.add_child(banner)
 
@@ -1871,7 +2399,7 @@ func _show_boss_intro(round: Dictionary) -> void:
 	name_lbl.text = (round.get("name", "") as String).to_upper()
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+	HudStyle.make_heading(name_lbl, card_look.text, card_look)
 	name_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(22))
 	col.add_child(name_lbl)
 
@@ -1882,7 +2410,9 @@ func _show_boss_intro(round: Dictionary) -> void:
 		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tag_lbl.custom_minimum_size = Vector2(440, 0)
-		tag_lbl.add_theme_color_override("font_color", UITheme.PURPLE_BRIGHT)
+		tag_lbl.add_theme_color_override(
+			"font_color", card_look.accent_words(UITheme.PURPLE_BRIGHT)
+		)
 		tag_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
 		col.add_child(tag_lbl)
 
@@ -1901,23 +2431,46 @@ func _show_boss_intro(round: Dictionary) -> void:
 		fx_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		fx_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		fx_lbl.add_theme_color_override(
-			"font_color", UITheme.SUCCESS if benefit else UITheme.ERROR_SOFT
+			"font_color",
+			card_look.meaning_words(UITheme.SUCCESS if benefit else UITheme.ERROR_SOFT)
 		)
 		fx_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(14))
 		col.add_child(fx_lbl)
 
-	var rules_lbl: Label = Label.new()
-	rules_lbl.text = "NO ITEMS  ·  FORCED MODIFIERS"
-	rules_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rules_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rules_lbl.add_theme_color_override("font_color", UITheme.TEXT_HINT)
-	rules_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
-	col.add_child(rules_lbl)
+	# Only the rules that hold for THIS round. Read from the round's data, not _items_allowed_here(): the
+	# card is up before _begin_round loads the timeline, so _timeline_data still belongs to the last round.
+	var forced_count: int = (
+		(round.get("boss_modifiers", []) as Array).size()
+		+ boss_fx.size()
+		+ JourneyData.catalog_subset(JourneyData.SENSORY_CATALOG, round.get("sensory", [])).size()
+	)
+	var rule_parts: Array[String] = RoundTimeline.intro_rule_parts(
+		RoundTimeline.items_allowed_in(round.get("timeline", {})), forced_count
+	)
+	if not rule_parts.is_empty():
+		var rules_lbl: Label = Label.new()
+		rules_lbl.text = "  ·  ".join(PackedStringArray(rule_parts))
+		rules_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rules_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rules_lbl.add_theme_color_override("font_color", card_look.quiet_words(UITheme.TEXT_HINT))
+		rules_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(11))
+		col.add_child(rules_lbl)
+
+	# A fight that can be won or lost says how, so the player knows what the bar is for before BEGIN.
+	var goal_line: String = RoundTimeline.intro_goal_line(round.get("timeline", {}))
+	if goal_line != "":
+		var goal_lbl: Label = Label.new()
+		goal_lbl.text = goal_line
+		goal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		goal_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		goal_lbl.add_theme_color_override("font_color", card_look.text)
+		goal_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(13))
+		col.add_child(goal_lbl)
 
 	var begin_btn: Button = Button.new()
 	begin_btn.text = "⚔  BEGIN"
 	begin_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UITheme.style_button(begin_btn, UITheme.DANGER, 32, 14)
+	HudStyle.style_card_button(begin_btn, UITheme.DANGER, card_look, 32, 14)
 	col.add_child(begin_btn)
 	begin_btn.pressed.connect(
 		func() -> void:
@@ -2000,7 +2553,7 @@ func _enter_effect_mode(round: Dictionary) -> void:
 			var pool: Array = JourneyData.catalog_subset(JourneyData.gameplay_effects(), selected)
 			if sensory_in_pool:
 				pool = pool + JourneyData.SENSORY_CATALOG
-			to_apply = _roll_from(pool)
+			to_apply = _rolled_effects(pool)
 		else:
 			to_apply = JourneyData.catalog_subset(JourneyData.gameplay_effects(), selected)
 
@@ -2137,14 +2690,11 @@ func _show_reveal_card(round: Dictionary) -> Control:
 	root.add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = UITheme.PANEL_BG_DEEP
-	ps.border_color = accent
-	ps.set_border_width_all(2)
-	ps.set_corner_radius_all(8)
+	var ps: StyleBoxFlat = UITheme.panel_box(accent, UITheme.PANEL_BG_DEEP)
 	ps.set_content_margin_all(28)
-	panel.add_theme_stylebox_override("panel", ps)
+	_dress_round_card(panel, ps, false)
 	center.add_child(panel)
+	var card_look: JourneyStyle = _journey_look()
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 12)
@@ -2155,7 +2705,8 @@ func _show_reveal_card(round: Dictionary) -> Control:
 	header.text = v["icon"] + "  " + tr(v["header"])
 	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	header.add_theme_color_override("font_color", accent)
+	# The header's colour says what kind of round this is, so it is kept and only made readable.
+	HudStyle.make_heading(header, card_look.meaning_words(accent), card_look)
 	header.add_theme_font_size_override("font_size", UITheme.story_font_size(34))
 	col.add_child(header)
 
@@ -2166,16 +2717,15 @@ func _show_reveal_card(round: Dictionary) -> Control:
 		)
 		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		name_lbl.add_theme_color_override(
-			"font_color", UITheme.SUCCESS if fx.get("benefit", false) else UITheme.ERROR_SOFT
-		)
+		var fx_colour: Color = UITheme.SUCCESS if fx.get("benefit", false) else UITheme.ERROR_SOFT
+		HudStyle.make_heading(name_lbl, card_look.meaning_words(fx_colour), card_look)
 		name_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(20))
 		col.add_child(name_lbl)
 		var desc_lbl: Label = Label.new()
 		desc_lbl.text = fx.get("desc", "")
 		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
+		desc_lbl.add_theme_color_override("font_color", card_look.text)
 		desc_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(13))
 		col.add_child(desc_lbl)
 
@@ -2216,10 +2766,15 @@ func _resolve_pool_round(round: Dictionary) -> void:
 	var total_w: int = 0
 	for w: int in weights:
 		total_w += w
-	var idx: int = ForkResolver.weighted_pick(weights, randi() % maxi(1, total_w))
+	# A restarted round draws the entry it drew the first time.
+	var idx: int = int(_rolls_to_replay.get("pool_entry", -1))
+	if idx < 0 or idx >= entries.size():
+		idx = ForkResolver.weighted_pick(weights, randi() % maxi(1, total_w))
+	_round_rolls["pool_entry"] = idx
 	var e: Dictionary = entries[idx]
 	if no_repeat:
 		GameState.MarkPoolClipPlayed(str(e.get("video_path", "")))
+	_pending_encounter_name = JourneyData.authored_encounter_name(e)
 	round["video_path"] = str(e.get("video_path", ""))
 	round["funscript_path"] = str(e.get("funscript_path", ""))
 	round["axis_scripts"] = (e.get("axis_scripts", {}) as Dictionary).duplicate(true)
@@ -2232,6 +2787,8 @@ func _resolve_pool_round(round: Dictionary) -> void:
 	# picked encounter's own type — normal, or boss (with its forced modifiers / intro card).
 	var etype: String = str(e.get("round_type", "normal"))
 	round["round_type"] = etype
+	# Its own effects with it: an effect encounter's whole configuration, a boss encounter's forced effects.
+	round.merge(JourneyData.pool_entry_effect_config(e).duplicate(true), true)
 	if etype == "boss":
 		round["boss_modifiers"] = (e.get("boss_modifiers", []) as Array).duplicate(true)
 		round["boss_tagline"] = str(e.get("boss_tagline", ""))
@@ -2249,9 +2806,10 @@ func _resolve_pool_round(round: Dictionary) -> void:
 
 
 # The mystery "ENCOUNTER!" reveal for a pool round: slides in from the right, holds,
-# slides out to the left. Awaited by _begin_round before playback. Deliberately shows
-# no name — the video reveals which encounter it is.
-func _show_encounter_card() -> Control:
+# slides out to the left. Awaited by _begin_round before playback. When the drawn entry has a name its
+# author wrote (`encounter_name`), the name fades in under "ENCOUNTER!" once that has held, and holds long
+# enough to read; an unnamed entry's card is exactly the old one, and the video reveals which it is.
+func _show_encounter_card(encounter_name: String = "") -> Control:
 	var accent: Color = UITheme.MAGENTA
 
 	var root: Control = Control.new()
@@ -2266,21 +2824,38 @@ func _show_encounter_card() -> Control:
 	root.add_child(backdrop)
 
 	var panel: PanelContainer = PanelContainer.new()
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = UITheme.PANEL_BG_DEEP
-	ps.border_color = accent
-	ps.set_border_width_all(2)
-	ps.set_corner_radius_all(8)
+	var ps: StyleBoxFlat = UITheme.panel_box(accent, UITheme.PANEL_BG_DEEP)
 	ps.set_content_margin_all(30)
-	panel.add_theme_stylebox_override("panel", ps)
+	_dress_round_card(panel, ps, false)
 	root.add_child(panel)
+
+	# A column, so a name can sit under the heading. Unnamed, it holds the heading alone and the card is
+	# the same size as it always was.
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	panel.add_child(column)
 
 	var label: Label = Label.new()
 	label.text = "⚔  ENCOUNTER!"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_color_override("font_color", accent)
+	var card_look: JourneyStyle = _journey_look()
+	HudStyle.make_heading(label, card_look.accent_words(accent), card_look)
 	label.add_theme_font_size_override("font_size", 44)
-	panel.add_child(label)
+	column.add_child(label)
+
+	# Laid out from the start but see-through, so fading it in later does not resize and re-centre the
+	# card under the player's eyes.
+	var name_lbl: Label = null
+	if encounter_name != "":
+		name_lbl = Label.new()
+		name_lbl.text = encounter_name.to_upper()
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.custom_minimum_size = Vector2(ENCOUNTER_NAME_MIN_W, 0)  # autowrap needs a width
+		HudStyle.make_heading(name_lbl, card_look.accent_words(accent), card_look)
+		name_lbl.add_theme_font_size_override("font_size", UITheme.story_font_size(24))
+		name_lbl.modulate.a = 0.0
+		column.add_child(name_lbl)
 
 	await get_tree().process_frame  # let the panel size itself before centering
 	var target: Vector2 = (root.size - panel.size) / 2.0
@@ -2296,6 +2871,13 @@ func _show_encounter_card() -> Control:
 	await get_tree().create_timer(ENCOUNTER_HOLD_SECS).timeout
 	if not is_inside_tree():
 		return null
+	if name_lbl != null:
+		var name_in: Tween = create_tween()
+		name_in.tween_property(name_lbl, "modulate:a", 1.0, ENCOUNTER_NAME_FADE_SECS)
+		await name_in.finished
+		await get_tree().create_timer(ENCOUNTER_NAME_HOLD_SECS).timeout
+		if not is_inside_tree():
+			return null
 	# Hand the card back up — the caller fades it out after the round starts (video reveal), or before the
 	# boss intro, instead of self-fading to black here.
 	return root
@@ -2329,6 +2911,18 @@ func _build_reveal_effects(entries: Array) -> Array:
 
 
 # Rolls one entry from `pool`, or rarely two (the "double" chance).
+# The effects an effect round rolls from `pool`: rolled afresh, or for a restarted round the ones it rolled
+# the first time.
+func _rolled_effects(pool: Array) -> Array:
+	var rolled: Array = (
+		(_rolls_to_replay["effects"] as Array).duplicate(true)
+		if _rolls_to_replay.has("effects")
+		else _roll_from(pool)
+	)
+	_round_rolls["effects"] = rolled.duplicate(true)
+	return rolled
+
+
 func _roll_from(pool: Array) -> Array:
 	if pool.is_empty():
 		return []
@@ -2376,7 +2970,7 @@ func _show_warmup_skip_button() -> void:
 	var btn: Button = Button.new()
 	btn.text = "⏭ SKIP WARMUP"
 	btn.tooltip_text = "Skip this warmup round. It pays no coins, score or reward."
-	UITheme.style_button(btn, UITheme.CYAN)
+	HudStyle.style_card_button(btn, _skip_warmup_colour(), _journey_look())
 	btn.anchor_left = 0.5
 	btn.anchor_right = 0.5
 	btn.anchor_top = 1.0
@@ -2426,7 +3020,7 @@ func _build_finish_button() -> void:
 	btn.text = "💧 %s" % _finish_label.to_upper()
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.tooltip_text = UITheme.wrap_tip("Hold to end the run (or hold F).")
-	_style_button(btn, UITheme.AFTERCARE_EDGE)
+	_style_finish_button(btn, true)
 	btn.visible = false
 	_hud_layout.add_child(btn)
 	_hud_layout.move_child(btn, _menu_btn.get_index())
@@ -2465,12 +3059,12 @@ func _set_finish_button_floating(floating: bool) -> void:
 		_finish_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		_finish_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		# Solid over the video; the bar's subtle style relies on the bar behind it.
-		UITheme.style_button(_finish_btn, UITheme.AFTERCARE_EDGE)
+		_style_finish_button(_finish_btn, false)
 		_finish_btn.modulate.a = 1.0
 	else:
 		_hud_layout.add_child(_finish_btn)
 		_hud_layout.move_child(_finish_btn, _menu_btn.get_index())
-		_style_button(_finish_btn, UITheme.AFTERCARE_EDGE)
+		_style_finish_button(_finish_btn, true)
 		_finish_btn.modulate.a = 1.0
 
 
@@ -2502,6 +3096,7 @@ func _finish_available() -> bool:
 		is_instance_valid(_finish_btn)
 		and _finish_btn.visible
 		and not _finishing
+		and not _device_hold
 		and not _options_open
 		and not _outcome_playing
 		and not _round_ended_guard
@@ -2569,8 +3164,8 @@ func _authored_hold_text() -> String:
 func _aftercare_entry() -> String:
 	var own: String = str(GameState.CurrentItem().get(JourneyGraph.AFTERCARE_KEY, ""))
 	for entry: String in [own, _finish_node_id]:
-		# Only a real aftercare entry: a link that points into the journey itself (a hand-edited or
-		# drifted rendition) would otherwise turn "I came" into a jump to any node.
+		# Only a real aftercare entry: a link that points into the journey itself (a hand-edited
+		# file) would otherwise turn "I came" into a jump to any node.
 		if entry != "" and _aftercare_node_ids.has(entry):
 			return entry
 	return ""
@@ -2651,12 +3246,13 @@ func _finish_journey() -> void:
 
 # Exit-to-menu hold-to-confirm. Begins on Esc-key-down or MENU-button-down; a centered overlay fills over
 # EXIT_HOLD_SECS and leaves to the menu at completion. Releasing (key / button up) cancels before then.
-# The open screen leaves Esc to the hold-to-exit. A storyboard always does; in a test play, so do the screens that
-# have no way out of their own, so the test banner's "ESC TO EXIT" holds there too.
+# The open screen leaves Esc to the hold-to-exit. A storyboard and a mini-game always do: a game can be long,
+# or lost, and a player must be able to leave the journey from it. A fork does only in a test play, so the test
+# banner's "ESC TO EXIT" holds there too; in a real run a fork has no way out but a choice.
 func _overlay_exits_by_hold() -> bool:
-	if _current_overlay is StoryboardScreen:
+	if _current_overlay is StoryboardScreen or _current_overlay is MiniGameScreen:
 		return true
-	return _test_mode and (_current_overlay is MiniGameScreen or _current_overlay is ForkScreen)
+	return _test_mode and _current_overlay is ForkScreen
 
 
 func _begin_exit_hold() -> void:
@@ -2705,16 +3301,7 @@ func _make_hold_card(text: String, accent: Color) -> Dictionary:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(center)
 	var card: PanelContainer = PanelContainer.new()
-	var sb: StyleBoxFlat = StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.0, 0.06, 0.92)
-	sb.border_color = accent
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(10)
-	sb.content_margin_left = 22
-	sb.content_margin_right = 22
-	sb.content_margin_top = 16
-	sb.content_margin_bottom = 16
-	card.add_theme_stylebox_override("panel", sb)
+	card.add_theme_stylebox_override("panel", UITheme.overlay_card_box(accent))
 	center.add_child(card)
 	var vb: VBoxContainer = VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
@@ -2722,7 +3309,8 @@ func _make_hold_card(text: String, accent: Color) -> Dictionary:
 	var lbl: Label = Label.new()
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.style_label(lbl, accent, 15, true)
+	UITheme.style_heading(lbl, 15, accent)
+	lbl.uppercase = true
 	vb.add_child(lbl)
 	var fill: Label = Label.new()
 	fill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2957,6 +3545,7 @@ func _build_beat_bar() -> void:
 	if not SettingsService.get_beat_bar_enabled():
 		return
 	_beat_bar = BeatBar.new()
+	_beat_bar.journey_look = _journey_look()
 	_beat_bar.anchor_left = 0.0
 	_beat_bar.anchor_right = 1.0
 	_beat_bar.anchor_top = 1.0
@@ -3139,15 +3728,8 @@ func _find_video(folder: String) -> String:
 # A no-op for the ordinary case: nothing but a jump leaves the clip dark, so this only ever fires when
 # there is darkness to lift.
 func _fade_in_darkened_clip() -> void:
-	if _video.modulate == Color.WHITE:
-		return
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_video.modulate = Color.BLACK
-	_video.volume_db = -40.0
-	_clip_fade_tween = create_tween().set_parallel(true)
-	_clip_fade_tween.tween_property(_video, "modulate", Color.WHITE, CLIP_FADE_TIME)
-	_clip_fade_tween.tween_property(_video, "volume_db", 0.0, CLIP_FADE_TIME)
+	_colour_the_cover()  # in the style of the node this clip belongs to
+	_node_transition.lift_darkened_clip()
 
 
 func _load_video(path: String) -> void:
@@ -3203,7 +3785,7 @@ func _load_video(path: String) -> void:
 		_start_no_video_fallback()
 		return
 	FunscriptPlayer.Play()
-	if _paused:
+	if _paused or _device_hold:
 		FunscriptPlayer.Pause()  # paused during that frame — the script must not start behind it
 
 
@@ -3267,7 +3849,7 @@ func _start_no_video_fallback() -> void:
 	_awaiting_new_clip = false  # nothing is coming for a transition to wait on
 	# No video: use funscript length to drive a timer so the round still advances.
 	FunscriptPlayer.Play()
-	if _paused:
+	if _paused or _device_hold:
 		FunscriptPlayer.Pause()  # paused while the clip was failing to open
 	var dur_ms: int = _active_round_length_ms
 	if dur_ms > 0:
@@ -3288,7 +3870,12 @@ func _on_round_ended(skipped: bool = false) -> void:
 	# end of a clip would see the video's own `finished` land mid-hold — and this function would clear
 	# the cue layer and stop the audio out from under the ending the author wrote. The FINISH path owns
 	# its own teardown (see _finish_journey), so while it is holding the natural end must stand down.
-	if _round_ended_guard or _outcome_playing:
+	if _round_ended_guard:
+		return
+	if _outcome_playing:
+		if _win_hold_active:
+			_round_end_held_back = true
+			_held_back_end_was_a_skip = skipped
 		return
 	_round_ended_guard = true
 	# Before the defeat moment below, not after it: during that hold "I came" would start a second
@@ -3317,7 +3904,9 @@ func _on_round_ended(skipped: bool = false) -> void:
 	var _cur_name: String = _cur.get("name", "") as String
 	# Use the effective length captured at round start — a pool round's own
 	# length_ms is 0 (its media lives in entries; the chosen one was swapped in).
-	GameState.LogRound(_cur, _cur_name, _active_round_length_ms, skipped)
+	GameState.LogRound(_cur, _cur_name, _active_round_length_ms, skipped, _restarts_of_this_round)
+	_restarts_of_this_round = 0  # logged: no longer a round under way
+	_this_round_counted_as_strokerless = false
 
 	# Append to the GDScript-side round-name log (see _ready). EndScreen reads
 	# this directly, avoiding any potential C#→GDScript Dictionary marshalling
@@ -3417,7 +4006,7 @@ func _on_round_ended(skipped: bool = false) -> void:
 		# before the swap has built its own black. This line lives at the call site, NOT in
 		# _wait_for_baked_round — there it would never be taken back on the _ready path, because
 		# nothing else drives the transition overlay (layer 100) there.
-		_transition.modulate.a = 1.0
+		_node_transition.shut_now()
 	await _transition_swap(
 		func() -> void:
 			GameState.Advance()
@@ -3430,70 +4019,44 @@ func _on_round_ended(skipped: bool = false) -> void:
 # overlay lives on a high-layer CanvasLayer, so it always sits above shop /
 # storyboard / fork screens that may be added/removed during the swap.
 func _transition_swap(swap_action: Callable) -> void:
-	_transition.mouse_filter = Control.MOUSE_FILTER_STOP
+	_colour_the_cover()  # in the style of the node being left
 
-	# A clip fade already in flight (tail-fade-out from _update_clip_end_fade, or a head-fade-in
-	# from a previous, very short swap) must not keep animating _video.volume_db / modulate
-	# underneath the safety net and the fresh fade-in below — kill it before either can start.
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
+	# The cover closes, and the clip's sound dies away under it: the safety net for round-end paths that never
+	# ran their own tail fade (skipped, FINISHed, routed off by a checkpoint). Under a fade the picture goes to
+	# black in step with the cover, which is indistinguishable from the cover alone; under a wipe, an iris or a
+	# dissolve the cover closes over the picture as it is. Either way the clip is dark and silent once it is
+	# shut, so nothing but black is underneath from here on.
+	await _node_transition.close()
 
-	var tween_in: Tween = create_tween().set_parallel(true)
-	tween_in.tween_property(_transition, "modulate:a", 1.0, TRANSITION_FADE_TIME).set_ease(
-		Tween.EASE_IN
-	)
-	# Safety net for round-end paths that never ran their own tail fade (skipped, FINISHed,
-	# routed off by a checkpoint): silence the outgoing clip's audio by the time black is opaque.
-	tween_in.tween_property(_video, "volume_db", -40.0, TRANSITION_FADE_TIME)
-	# And the picture with it. The kill above stops any tail fade mid-way, which used to leave the
-	# last frame sitting half-lit beneath the incoming black — visibly frozen for the whole fade.
-	# Fading the clip to black in step with the overlay is indistinguishable from the overlay alone,
-	# and guarantees nothing but black is underneath by the time it is opaque.
-	tween_in.tween_property(_video, "modulate", Color.BLACK, TRANSITION_FADE_TIME)
-	await tween_in.finished
-
-	# Black now fully covers the screen — including any overlay we're leaving.
+	# The cover now hides the whole screen — including any overlay we're leaving.
 	# Overlays deliberately don't free themselves (see _show_*_screen), so they
-	# stay visible and dim into the black instead of vanishing and flashing the
-	# play area behind them. Free it now, under cover of the opaque black.
+	# stay visible and go under the cover instead of vanishing and flashing the
+	# play area behind them. Free it now, unseen.
 	_free_current_overlay()
 
-	# Hide the HUD under the black so it can't flash in at full opacity when the
-	# black clears; it's faded back in below once we land on a round.
+	# Hide the HUD under the cover so it can't flash in at full opacity when the
+	# cover opens; it's faded back in below once we land on a round.
 	_hud.modulate.a = 0.0
 
-	# Hold on the black, then run the swap so the next round's video loads behind it. The clip flag is
+	# Hold shut, then run the swap so the next round's video loads behind the cover. The clip flag is
 	# cleared first so only a clip THIS swap loads counts as new — one started outside a transition
 	# (a boss intro's BEGIN) would otherwise make the next fork or shop wait out the full cap.
 	await get_tree().create_timer(TRANSITION_HOLD_TIME).timeout
 	_awaiting_new_clip = false
 	swap_action.call()
+	# The screen is fully covered, so the cover can change to the style of the node arrived at unseen.
+	_colour_the_cover()
 
-	# Hold the black until the next round's video actually has a frame, so the
-	# fade never reveals the bare background between rounds.
+	# Hold the cover shut until the next round's video actually has a frame, so opening
+	# never reveals the bare background between rounds.
 	await _await_video_ready()
 
-	# Head-of-clip fade-in: only when the swap actually landed on a playing video (a fresh round's
-	# clip) — a no-video round or a fork/shop/storyboard leaves _video idle/silent, and nothing here
-	# should tween properties nobody is watching or listening to. This is the ONE place that both
-	# resets the incoming clip to its silent/dark starting point and fades it back up, so
-	# _begin_round / _load_video never need their own copy of this logic.
-	if _video.is_playing():
-		_video.volume_db = -40.0
-		_video.modulate = Color.BLACK
-		if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-			_clip_fade_tween.kill()
-		_clip_fade_tween = create_tween().set_parallel(true)
-		_clip_fade_tween.tween_property(_video, "volume_db", 0.0, CLIP_FADE_TIME)
-		_clip_fade_tween.tween_property(_video, "modulate", Color.WHITE, CLIP_FADE_TIME)
-
-	var tween_out: Tween = create_tween()
-	tween_out.tween_property(_transition, "modulate:a", 0.0, TRANSITION_FADE_TIME).set_ease(
-		Tween.EASE_OUT
-	)
-	await tween_out.finished
-
-	_transition.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The cover opens. Only when the swap actually landed on a playing video (a fresh round's clip) is the
+	# clip brought up with it — a no-video round or a fork/shop/storyboard leaves _video idle/silent, and
+	# nothing should move properties nobody is watching or listening to. This is the ONE place that both
+	# resets the incoming clip to its silent starting point and brings it back up, so _begin_round /
+	# _load_video never need their own copy of this logic.
+	await _node_transition.open(_video.is_playing())
 
 	# Fade the HUD back in only when we've landed on a round — the gates (fork / shop /
 	# storyboard / checkpoint) cover the screen and own their own UI.
@@ -3574,8 +4137,7 @@ func _free_current_overlay() -> void:
 # the author has disabled the map for this journey — _map_view stays null, so
 # _open_map_viewer no-ops and the overlay map buttons aren't shown.
 # Pushes the journey's map backdrop STACK (if any) onto a map GraphView — always fully visible beneath the
-# (possibly fogged) nodes, layered in order. For a composed rendition the stack already carries the base's
-# layers plus each overlay's (see compose). Placement rides GameState.Journey, matching the editor exactly.
+# (possibly fogged) nodes, layered in order. Placement rides GameState.Journey, matching the editor exactly.
 func _apply_map_backdrop_to(view: Node) -> void:
 	var stack: Array = GameState.Journey.get("map_backdrops", [])
 	if stack.is_empty():
@@ -3609,6 +4171,7 @@ func _build_map() -> void:
 	var layer: CanvasLayer = CanvasLayer.new()
 	layer.layer = 2  # above TransitionLayer (1) and the overlays, so the map sits on top
 	add_child(layer)
+	_map_layer = layer
 
 	_map_overlay = Control.new()
 	_map_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -3621,8 +4184,16 @@ func _build_map() -> void:
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP  # block clicks reaching the game
 	_map_overlay.add_child(backdrop)
 
+	# Under a journey's style the map sits in a panel of it. Resolved once, when the journey's map is built.
+	var look: JourneyStyle = _journey_look()
+	var in_a_panel: bool = MapStyle.sits_in_a_panel(look)
+	accent = MapStyle.marker_colour(look, accent)
+	if in_a_panel:
+		_map_overlay.add_child(_make_map_panel(look, false))
+
 	_map_view = GraphViewScene.instantiate()
 	_map_view.map_mode = true
+	_map_view.journey_look = look
 	_map_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_map_view.offset_top = 56
 	_map_view.offset_bottom = -16
@@ -3639,6 +4210,8 @@ func _build_map() -> void:
 		"start": str(GameState.Journey.get("start", "")),
 		"nodes": (GameState.Journey.get("nodes", {}) as Dictionary).duplicate(true),
 	}
+	# A choice only for players with a sequel they don't have: left off when hidden, marked when locked.
+	JourneySequel.map_without_missing_choices(map_graph, _choices_missing_their_sequel)
 	# Loops are hidden on the player map by default — splice the markers out so the flow reads clean.
 	# The author opts in per journey to reveal them.
 	if not _show_loops_on_map:
@@ -3653,39 +4226,55 @@ func _build_map() -> void:
 
 	var title: Label = Label.new()
 	title.text = "◇  JOURNEY MAP"
-	title.add_theme_color_override("font_color", accent)
+	HudStyle.make_heading(title, MapStyle.title_colour(look, accent), look)
 	title.add_theme_font_size_override("font_size", 18)
 	title.position = Vector2(22, 16)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_map_overlay.add_child(title)
+	if in_a_panel:
+		title.position.x += MAP_TITLE_INSET
+	if not look.is_apps_own:
+		_map_overlay.add_child(title)
 
 	var hint: Label = Label.new()
 	hint.text = "DRAG TO PAN  ·  SCROLL TO ZOOM  ·  ESC TO CLOSE"
-	hint.add_theme_color_override("font_color", UITheme.DARK_TEXT)
+	hint.add_theme_color_override(
+		"font_color", HudStyle.on_plate(look.quiet_words(UITheme.DARK_TEXT), look)
+	)
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.position = Vector2(24, 39)
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_map_overlay.add_child(hint)
+	if in_a_panel:
+		hint.position.x += MAP_TITLE_INSET
+		# The frame is drawn over the map, so a node panned to the panel's edge passes under it.
+		_map_overlay.add_child(_make_map_panel(look, true))
+	if not look.is_apps_own:
+		_map_overlay.add_child(hint)
 
 	_map_close_btn = Button.new()
 	_map_close_btn.text = "✕ CLOSE"
 	_map_close_btn.focus_mode = Control.FOCUS_NONE
-	_style_button(_map_close_btn, UITheme.MAGENTA)
-	_map_close_btn.anchor_left = 1.0
-	_map_close_btn.anchor_right = 1.0
-	_map_close_btn.offset_left = -132
-	_map_close_btn.offset_right = -16
-	_map_close_btn.offset_top = 14
-	_map_close_btn.offset_bottom = 48
 	_map_close_btn.pressed.connect(_close_map_viewer)
-	_map_overlay.add_child(_map_close_btn)
+	if look.is_apps_own:
+		_map_view.offset_top = UITheme.HEADER_HEIGHT
+		_map_overlay.add_child(_make_map_header(title, hint))
+	else:
+		HudStyle.style_bar_button(_map_close_btn, look.second, look, UITheme.MAGENTA)
+		_map_close_btn.anchor_left = 1.0
+		_map_close_btn.anchor_right = 1.0
+		_map_close_btn.offset_left = -132
+		_map_close_btn.offset_right = -16
+		_map_close_btn.offset_top = 14
+		_map_close_btn.offset_bottom = 48
+		_map_overlay.add_child(_map_close_btn)
 
 	# HUD map button, inserted before the inventory button.
 	var map_btn: Button = Button.new()
 	map_btn.text = "◇ MAP"
 	map_btn.focus_mode = Control.FOCUS_NONE
 	map_btn.tooltip_text = "View the journey map (M)"
-	_style_button(map_btn, accent)
+	HudStyle.style_bar_button(map_btn, look.second, look, UITheme.PURPLE_BRIGHT)
+	_centre_bar_button_letters(map_btn)
+	_hud_map_btn = map_btn
 	_hud_layout.add_child(map_btn)
 	_hud_layout.move_child(map_btn, _inv_btn.get_index())
 	map_btn.pressed.connect(_on_map_pressed)
@@ -3716,6 +4305,31 @@ func _open_map_viewer() -> void:
 		call_deferred("_finish_open_map_viewer")
 	else:
 		_finish_open_map_viewer()
+
+
+# The app's own map has the header every app screen has: its name, how to move about it, and CLOSE in plain
+# words. A journey's style keeps the map's name and CLOSE on the map itself, inside its frame.
+func _make_map_header(title: Label, hint: Label) -> Control:
+	var strip: PanelContainer = PanelContainer.new()
+	var strip_box: StyleBoxFlat = UITheme.header_box()
+	strip_box.content_margin_left = MAP_HEADER_PAD_X
+	strip_box.content_margin_right = MAP_HEADER_PAD_X
+	strip.add_theme_stylebox_override("panel", strip_box)
+	strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	strip.custom_minimum_size.y = UITheme.HEADER_HEIGHT
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	strip.add_child(row)
+	UITheme.style_heading(title, 20)
+	UITheme.style_label(hint, UITheme.TEXT_HINT, 12, true)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for words: Label in [title, hint]:
+		words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(words)
+	UITheme.style_button_quiet(_map_close_btn)
+	_map_close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_map_close_btn)
+	return strip
 
 
 # Marker + centre + fade-in for the open map. Split out so the fog path can run it after its relayout.
@@ -3793,8 +4407,8 @@ func _transition_to_end_screen() -> void:
 		RandomizerBaker.session_ended()
 	if _finishing:
 		# "I came" ended this run, whatever aftercare played since: it records like a quit at the round
-		# given in at — never a completion — and leaves any Part-1 carryover alone (neither written nor
-		# consumed), so giving up can neither unlock a sequel nor spend one.
+		# given in at — never a completion — and leaves the finished run a sequel continues from alone,
+		# so giving up cannot replace it.
 		_record_run(false, _finish_rounds_done, _finish_rounds_total)
 		GameState.set_meta(
 			"_run_gave_in",
@@ -3802,27 +4416,127 @@ func _transition_to_end_screen() -> void:
 		)
 	else:
 		_record_run(true)  # completed run → scoreboard
-		_capture_completion_carryover()  # feature #5: stash Part-1 end-state so an installed sequel can resume
+		_capture_completion_carryover()  # the finished run a sequel can continue from
 	JourneySaveService.delete_save(GameState.Journey.get("folder_name", ""))
-	Transition.change_scene("res://scenes/end_screen/EndScreen.tscn")
+	if not _finishing:
+		var next_part: Dictionary = _sequel_to_go_straight_into()
+		if not next_part.is_empty():
+			_go_straight_into(next_part)
+			return
+	_leave_for_the_end_screen()
 
 
-# Feature #5: on completing a BASE journey, stash its end-state keyed by the base's JourneyId so an
-# installed rendition (a sequel) can resume from the ending the player reached — carrying coins, score,
-# items, flags, and counters. Skipped for a rendition run (that IS Part 2; its folder_name is namespaced
-# `…__rend_…`) and when the base has no id to key by. The payload mirrors _write_journey_save's run-state
-# snapshot plus `reached_node`, the ending finished on, which the resume path matches to a rendition anchor.
+# The sequel a finished run goes straight into (SequelStart.sequel_that_goes_straight_on), or {}. Not when the
+# player has a run saved in it: going on would replace that run, so the end screen offers ▶ CONTINUE TO instead,
+# which asks first (the owner's call, 2026-11-20). Only a sequel that continues from the ending this run reached:
+# the run's record, just kept (_capture_completion_carryover), says which.
+func _sequel_to_go_straight_into() -> Dictionary:
+	var finished_id: String = str(GameState.Journey.get("journey_id", ""))
+	var sequel: Dictionary = SequelStart.sequel_that_goes_straight_on(
+		finished_id,
+		SettingsService.get_journeys_dir(),
+		JourneySaveService.read_carryover(finished_id),
+		GameState.Journey
+	)
+	if sequel.is_empty() or JourneySaveService.has_save(str(sequel.get("folder_name", ""))):
+		return {}
+	return sequel
+
+
+# GO STRAIGHT ON: the sequel follows as the next node would, with no end screen between (this run is already
+# recorded). The cover closes over this journey's last node in its look, the sequel's run starts behind it
+# (SequelStart.start_continued), and the sequel opens the cover over its first node (_arrived_under_a_cover).
+func _go_straight_into(sequel: Dictionary) -> void:
+	if _leaving_for_the_end_screen:
+		return
+	_leaving_for_the_end_screen = true
+	# Read before the sequel's run starts: from then on the journey in effect is the sequel.
+	var cover_colour: Color = TransitionStyle.cover_colour(
+		StyleInEffect.for_screen(_style_at_this_node)
+	)
+	_colour_the_cover()
+	await _node_transition.close()
+	# This run's scoreboard rank is for its end screen, which is skipped: left behind, a later end screen
+	# (the sequel's, or any journey's after the player leaves for the menu) would celebrate it.
+	var run_rank: Variant = GameState.get_meta("_run_rank", null)
+	if GameState.has_meta("_run_rank"):
+		GameState.remove_meta("_run_rank")
+	# The player held Esc through the close: they are on their way to the menu, and the sequel must not start
+	# (its handshake would be left for whatever journey is played next).
+	if _exiting or not is_inside_tree():
+		return
+	if not SequelStart.start_continued(sequel, GameState.Journey):
+		# The sequel's file can't be read (its page says why): this journey's end screen, as without it,
+		# rank and all.
+		if run_rank != null:
+			GameState.set_meta("_run_rank", run_rank)
+		_hand_the_end_screen_its_run()
+		GameState.set_meta(TransitionStyle.END_SCREEN_COVER_META, true)
+		Transition.change_scene_under_a_cover(END_SCREEN_SCENE, cover_colour)
+		return
+	GameState.set_meta(TransitionStyle.NEXT_PART_COVER_META, true)
+	Transition.change_scene_under_a_cover(GAME_LOOP_SCENE, cover_colour)
+
+
+# The sequel's side of going straight on: opens the cover it arrived under over its first node, as
+# _transition_swap opens it over the node it lands on.
+func _open_the_cover_over_the_first_node() -> void:
+	_colour_the_cover()  # in the style of the node arrived at
+	await _await_video_ready()
+	await _node_transition.open(_video.is_playing())
+
+
+# Hands the screen over to the end screen. Under a style the cover closes over the last node as it does between
+# nodes, in the look of the place being left, and the end screen opens one in its place
+# (EndScreen._open_the_cover_the_run_closed). With no style in effect it is the app's own fade, as it always was.
+func _leave_for_the_end_screen() -> void:
+	if _leaving_for_the_end_screen:
+		return
+	_leaving_for_the_end_screen = true
+	_hand_the_end_screen_its_run()
+	var look: JourneyStyle = StyleInEffect.for_screen(_style_at_this_node)
+	if look.is_apps_own:
+		Transition.change_scene(END_SCREEN_SCENE)
+		return
+	_colour_the_cover()
+	await _node_transition.close()
+	GameState.set_meta(TransitionStyle.END_SCREEN_COVER_META, true)
+	Transition.change_scene_under_a_cover(END_SCREEN_SCENE, TransitionStyle.cover_colour(look))
+
+
+# Gives a run that continues from the earlier journey what its author chose to carry over
+# (JourneySequel.carried_start): coins, score, flags, counters and items. Called after the run's state has
+# been reset and before its first node loads, so a fork at the start already sees them. The carried score
+# is added as a bonus, not as a round, so the end screen's round-by-round list is the sequel's own.
+func _give_the_run_its_carried_start(carried_start: Dictionary) -> void:
+	if carried_start.is_empty():
+		return
+	if carried_start.has("coins"):
+		CoinService.SetBalance(int(carried_start["coins"]))
+	if int(carried_start.get("score", 0)) > 0:
+		ScoreService.AddBonusScore(int(carried_start["score"]))
+	var flags: Array = carried_start.get("flags", [])
+	if not flags.is_empty():
+		GameState.SeedFlags(flags)
+	var counters: Dictionary = carried_start.get("counters", {})
+	if not counters.is_empty():
+		GameState.SeedCounters(counters)
+	for owned: Variant in carried_start.get("inventory", []):
+		if owned is Dictionary:
+			InventoryService.AddItem(str((owned as Dictionary).get("id", "")))
+
+
+# On finishing a journey, keeps its end state under the journey's id, so a sequel can continue from it
+# with coins, score, items, flags and counters (JourneySequel). A later finished run replaces it. Skipped
+# for a journey with no id to keep it under. The payload is the run-state part of a save, plus where the
+# run ended (JourneySequel.finished_on): `reached_node`, its title, and the journey's revision.
 func _capture_completion_carryover() -> void:
+	# A test play from the builder is not a finished run a sequel could continue from.
+	if _test_mode:
+		return
 	var journey: Dictionary = GameState.Journey
 	var base_id: String = str(journey.get("journey_id", ""))
 	if base_id == "":
-		return
-	# A COMPOSED (Part-2) run reaching the end CONSUMES the Part-1 carryover — you've played the sequel
-	# through, so "Resume Part 2" shouldn't linger (single-use, like a resume save). The composed journey
-	# carries the base's JourneyId, which is what the carryover is keyed by. Bailing out early (no end
-	# screen) leaves it intact, so an unfinished sequel can still be retried from Part 1.
-	if str(journey.get("folder_name", "")).contains("__rend_"):
-		JourneySaveService.delete_carryover(base_id)
 		return
 	var score_data: Dictionary = ScoreService.CaptureSaveData()
 	var payload: Dictionary = {
@@ -3832,8 +4546,47 @@ func _capture_completion_carryover() -> void:
 		"inventory": InventoryService.CaptureSaveData(),
 	}
 	payload.merge(GameState.CaptureSaveData())  # current_node, flags, counters, discovered, pool clips
-	payload["reached_node"] = str(payload.get("current_node", ""))  # the ending the sequel anchors to
+	# The node the run ended on. Not `current_node`: that is "" once a storyboard, shop or open fork
+	# choice ends the run, and a sequel starts according to this (JourneySequel.start_node_for).
+	payload.merge(
+		JourneySequel.finished_on(
+			journey, str(GameState.ReachedNode), int(GameState.ReachedChoice)
+		),
+		true
+	)
+	# Every part of the series this run went through, this one last: a sequel continued from this finished
+	# run lists them on its end screen.
+	payload[RunParts.CARRYOVER_KEY] = _earlier_parts + [_this_part_as_played()]
 	JourneySaveService.write_carryover(base_id, payload)
+
+
+# This journey's part of the run, as its end screen shows it (RunParts.record). A run that began here takes
+# its part number from the journeys installed; a continued run is the part after the one it continued.
+func _this_part_as_played() -> Dictionary:
+	var journey: Dictionary = GameState.Journey
+	var part: int = RunParts.next_part_number(_earlier_parts)
+	if _earlier_parts.is_empty():
+		var own_link: Variant = journey.get("sequel_link", {})
+		part = RunParts.part_number(
+			own_link if own_link is Dictionary else {},
+			SequelStart.installed_links(SettingsService.get_journeys_dir())
+		)
+	return RunParts.record(
+		part,
+		journey,
+		GameState.CapturePlayLog(),
+		ScoreService.GetRoundBreakdowns(),
+		Array(GameState.get_meta("_round_names", PackedStringArray()) as PackedStringArray),
+		GameState.get_meta("_route_trail", []) as Array
+	)
+
+
+# What the end screen is handed across the scene change, on both ways to it: the rounds this run restarted
+# and the parts of the series it went through before this journey.
+func _hand_the_end_screen_its_run() -> void:
+	GameState.set_meta(RUN_RESTARTS_META, _restarts_this_run)
+	GameState.set_meta(ScoreboardService.RUN_STROKERLESS_ROUNDS_META, _strokerless_rounds_this_run)
+	GameState.set_meta(RunParts.END_SCREEN_META, _earlier_parts)
 
 
 # Records this run's outcome to the journey's local scoreboard. `completed` is
@@ -3866,6 +4619,17 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 				"rounds_done": reached,
 				"rounds_total": total,
 				"assisted": GameState.MiniGameAssisted,
+				"continued": _continued_run,
+				# Rounds played again after a device dropped (RESTART ROUND), and what the run was played
+				# on: runs compare only on the same app and the same journey.
+				"restarts": _restarts_this_run,
+				"strokerless_rounds": _strokerless_rounds_this_run,
+				"restarted_rounds":
+				ScoreboardService.restarted_rounds(
+					GameState.GetPlayLog(), _restarts_of_this_round, _name_of_the_round_under_way()
+				),
+				"app_version": UpdateService.current_version(),
+				"journey_revision": _journey_revision(),
 			}
 		)
 	)
@@ -3875,6 +4639,19 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 		GameState.set_meta("_run_rank", rank)
 
 
+# The name of the round on screen, for a run that ends before the round is logged.
+func _name_of_the_round_under_way() -> String:
+	return str(GameState.CurrentRound().get("name", ""))
+
+
+# The revision of the journey being played (JourneyRelease), or 0 for one never given a revision.
+func _journey_revision() -> int:
+	var release: Variant = GameState.Journey.get("release", {})
+	if release is Dictionary:
+		return int((release as Dictionary).get("revision", 0))
+	return 0
+
+
 # Returns from a test play to the builder, reloading the same journey so the
 # author lands back on the graph they launched from. The journey was saved
 # before the test started, so the on-disk state the builder reloads is exactly
@@ -3882,14 +4659,8 @@ func _record_run(completed: bool, rounds_done: int = -1, rounds_total: int = -1)
 func _exit_test_to_builder() -> void:
 	_video.stop()
 	FunscriptPlayer.Stop()
-	if not _test_return_rendition.is_empty():
-		# Back into the rendition that launched the test — the plain return would open the base.
-		JourneyBuilder.rendition_parent = _test_return_rendition.get("rendition_parent", {})
-		JourneyBuilder.rendition_over = _test_return_rendition.get("rendition_over", {})
-		JourneyBuilder.edit_rendition = _test_return_rendition.get("edit_rendition", {})
-		Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
-		return
 	JourneyBuilder.edit_journey = _test_return_journey
+	JourneyBuilder.returning_from_a_test = true
 	Transition.change_scene("res://scenes/journey_builder/JourneyBuilder.tscn")
 
 
@@ -3946,6 +4717,16 @@ func _write_journey_save() -> bool:
 		"inventory": InventoryService.CaptureSaveData(),
 		"round_names": GameState.get_meta("_round_names", PackedStringArray()) as PackedStringArray,
 		"route_trail": GameState.get_meta("_route_trail", []),
+		# Every finished round and the log of what was played, so the end screen of the resumed run
+		# lists the whole run with each round's own numbers.
+		"score_record": score_data,
+		"play_log": GameState.CapturePlayLog(),
+		"continued": _continued_run,
+		"restarts": _restarts_this_run,
+		"run_id": _run_id,
+		"strokerless_rounds": _strokerless_rounds_this_run,
+		"restarts_of_round": _restarts_of_this_round,
+		"earlier_parts": _earlier_parts,
 	}
 	# GameState owns the graph-native position fields (current_node,
 	# rounds_entered, flags, discovered) — merge them in under their own names so
@@ -4015,6 +4796,7 @@ func _on_save_item_used() -> void:
 		_show_toast("✕  SAVING DISABLED IN TEST")
 		return
 	var ok: bool = _write_journey_save()
+	_safe_words_used_this_round += 1
 	if ok:
 		_show_toast("✓  PROGRESS SAVED")
 	else:
@@ -4096,10 +4878,16 @@ func _show_pop(title: String, detail: String, tail: String, accent: Color) -> vo
 		UITheme.PANEL_BG_DEEP.r, UITheme.PANEL_BG_DEEP.g, UITheme.PANEL_BG_DEEP.b, 0.92
 	)
 	s.border_color = accent
-	s.set_border_width_all(2)
-	s.set_corner_radius_all(6)
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(UITheme.PANEL_RADIUS)
 	s.set_content_margin_all(10)
-	pop.add_theme_stylebox_override("panel", s)
+	var look: JourneyStyle = _journey_look()
+	pop.add_theme_stylebox_override("panel", HudStyle.pop_box(accent, look, s))
+	# What the pop is about, what happened, and what it comes to: the style's text, the accent of what happened
+	# and its quiet text, each readable on the plate. In the app's own look: white, the accent and grey.
+	var title_colour: Color = HudStyle.on_plate(look.text, look)
+	var detail_colour: Color = HudStyle.on_plate(accent, look)
+	var tail_colour: Color = HudStyle.on_plate(look.quiet_words(UITheme.DARK_TEXT), look)
 
 	# One RichTextLabel, not a row of separate Labels. The title carries a symbol glyph (✦/♦) that
 	# resolves through a taller fallback font, so as sibling Labels the title and the item name
@@ -4116,16 +4904,16 @@ func _show_pop(title: String, detail: String, tail: String, accent: Color) -> vo
 	var bb: String = (
 		"[color=#%s]%s[/color]  [color=#%s]%s[/color]"
 		% [
-			UITheme.WHITE_SOFT.to_html(false),
+			title_colour.to_html(false),
 			title.to_upper().replace("[", "[lb]"),
-			accent.to_html(false),
+			detail_colour.to_html(false),
 			detail.to_upper().replace("[", "[lb]"),
 		]
 	)
 	if tail != "":
 		bb += (
 			"  [color=#%s]%s[/color]"
-			% [UITheme.DARK_TEXT.to_html(false), tail.to_upper().replace("[", "[lb]")]
+			% [tail_colour.to_html(false), tail.to_upper().replace("[", "[lb]")]
 		)
 	text_lbl.text = bb
 	pop.add_child(text_lbl)
@@ -4173,26 +4961,21 @@ func _show_toast(text: String, hold: float = 1.6) -> void:
 	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	toast.offset_top = 70  # below the device-warning banner
 
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = Color(UITheme.AMBER.r, UITheme.AMBER.g, UITheme.AMBER.b, 0.92)
-	s.border_color = UITheme.AMBER
-	s.border_width_left = 2
-	s.border_width_right = 2
-	s.border_width_top = 2
-	s.border_width_bottom = 2
-	s.content_margin_left = 20
-	s.content_margin_right = 20
-	s.content_margin_top = 8
-	s.content_margin_bottom = 8
-	s.corner_radius_top_left = 6
-	s.corner_radius_top_right = 6
-	s.corner_radius_bottom_left = 6
-	s.corner_radius_bottom_right = 6
-	toast.add_theme_stylebox_override("panel", s)
+	# In the app's own look: the dark card every notice over the video sits on, inside an amber line.
+	var plain: StyleBoxFlat = UITheme.overlay_card_box(UITheme.AMBER)
+	plain.content_margin_left = TOAST_PAD_X
+	plain.content_margin_right = TOAST_PAD_X
+	plain.content_margin_top = TOAST_PAD_Y
+	plain.content_margin_bottom = TOAST_PAD_Y
+	var look: JourneyStyle = _journey_look()
+	toast.add_theme_stylebox_override("panel", HudStyle.toast_box(look, plain))
 
 	var lbl: Label = Label.new()
 	lbl.text = text
 	UITheme.style_label(lbl, UITheme.WHITE_SOFT, 13, true)
+	if look.is_apps_own:
+		lbl.add_theme_font_override("font", UITheme.button_font())
+	StylePanel.reletter(lbl, HudStyle.on_plate(look.text, look), look)
 	toast.add_child(lbl)
 	add_child(toast)
 
@@ -4204,6 +4987,14 @@ func _show_toast(text: String, hold: float = 1.6) -> void:
 
 
 func _on_options_pressed() -> void:
+	if _options_open:
+		return
+	_options_open_over_a_hold = _device_hold
+	# From the device card over a game, it is the hold that has stopped the game, and the hold that lets it go.
+	_options_open_over_a_game = _current_overlay is MiniGameScreen and not _device_hold
+	if _options_open_over_a_game:
+		(_current_overlay as MiniGameScreen).stand_still()
+	_count_in_ends_ms = 0  # a count under way starts again, whole, when Options closes
 	_video.paused = true
 	FunscriptPlayer.Pause()
 	_options_open = true  # counts as an active pause for the score penalty
@@ -4220,21 +5011,36 @@ func _on_options_pressed() -> void:
 
 func _on_options_closed() -> void:
 	_options_open = false
+	_options_open_over_a_hold = false
+	var was_over_a_game: bool = _options_open_over_a_game
+	_options_open_over_a_game = false
 	_update_muffle()
 	# Only resume if the round was not separately paused via the pause button —
-	# in that case the effect clock must stay frozen until the player resumes.
-	if not _paused:
+	# in that case the effect clock must stay frozen until the player resumes. Nor while the round is
+	# held for a dropped device: that hold resumes it, when the device is back.
+	if was_over_a_game:
+		# The round's video and script stay stopped under the game, as they were; only the game carries on.
+		InventoryService.SetPaused(false)
+		if _current_overlay is MiniGameScreen:
+			(_current_overlay as MiniGameScreen).carry_on()
+	elif not _paused and not _device_hold:
 		_video.paused = false
 		FunscriptPlayer.Resume()
 		InventoryService.SetPaused(false)
 		_handy_resume()
 		_autoblow_resume()
-	# Output mode may have changed in Options — re-evaluate the disconnect
-	# banner against whatever backend is now selected.
-	_refresh_device_warning()
+	# The routing may have changed in Options, or a device been reconnected there: work out again which
+	# devices this run is routed to, and the banner follows.
+	_route_device_health()
+	if _device_hold:
+		_next_stroker_try_ms = 0  # try at once: it may have been reconnected in Options
 	# Beat-bar visibility setting may have toggled — create or destroy the bar
 	# to match the new state without requiring the user to exit the journey.
 	_refresh_beat_bar_visibility()
+	# JOURNEY STYLES may have been turned on or off in Options. Not while the journey itself is closing, which
+	# also takes the Options overlay with it: there is nothing left to restyle then.
+	if not is_queued_for_deletion():
+		_follow_the_players_style_choice()
 	# Stroke range / delay may have changed in Options — re-sync the Quick Settings drawer if open.
 	if is_instance_valid(_session_panel):
 		_session_panel.resync()
@@ -4246,8 +5052,8 @@ func _on_options_closed() -> void:
 
 
 func _toggle_pause() -> void:
-	# The round "I came" ended is past pausing.
-	if _finish_tearing_down:
+	# The round "I came" ended is past pausing, and one held for a device is stopped already.
+	if _finish_tearing_down or _device_hold:
 		return
 	# A "Restless" curse forbids pausing this round.
 	if _curse_no_pause and not _paused:
@@ -4274,7 +5080,7 @@ func _set_paused(on: bool) -> void:
 		_autoblow_pause()
 	else:
 		FunscriptPlayer.Resume()
-		_pause_btn.text = "|| PAUSE"
+		_pause_btn.text = "⏸ PAUSE"
 		_handy_resume()
 		_autoblow_resume()
 	_update_muffle()
@@ -4358,6 +5164,7 @@ func _handy_begin_round(fs_path: String) -> void:
 	# full ~9-call handshake; later rounds skip straight to setup+play, so the device starts near-instantly.
 	if not await HandyService.ensure_ready():
 		_show_toast("✕  THE HANDY IS UNREACHABLE — CHECK KEYS / WIFI", 5.0)
+		_device_dropped(DeviceHealth.HANDY_ID, HandyService.why_unreachable())
 		return
 	HandyService.load_actions(JourneyData.read_funscript_actions(fs_path))
 	# Bake in this round's active stroke effects (boss/curse modifiers are added
@@ -4369,12 +5176,14 @@ func _handy_begin_round(fs_path: String) -> void:
 	# server_time line up — the video keeps advancing during the setup round-trip, and a stale snapshot here
 	# is what left the device ~1s behind for the round.
 	if not await HandyService.start(_handy_video_ms):
+		# Not counted as a drop: this also happens for a round whose script is empty or unreadable.
 		_show_toast("✕  HANDY SYNC FAILED — ROUND PLAYS WITHOUT IT", 5.0)
 		return
 	_handy_ready = true
+	_device_heard_from(DeviceHealth.HANDY_ID)
 	# The setup above takes network round-trips; a pause that landed meanwhile found _handy_ready false
 	# and couldn't reach the device, so honour it now rather than leave the Handy stroking behind it.
-	if _paused:
+	if _paused or _device_hold:
 		_handy_pause()
 	await HandyService.set_slider(SettingsService.get_range_min(), SettingsService.get_range_max())
 
@@ -4430,7 +5239,7 @@ func _handy_stop() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Autoblow Ultra / Vacuglide (cloud stroke, experimental)
+# Autoblow Ultra / Vacuglide (cloud stroke)
 # ---------------------------------------------------------------------------
 
 # AutoblowService plays the round's whole script, uploaded at round start and started on the video clock.
@@ -4438,6 +5247,7 @@ func _handy_stop() -> void:
 # keeps running deviceless for scoring and the beat bar, as with the Handy. Only offered where
 # AutoblowService.available() (the editor, or the experimental project setting).
 var _autoblow_ready: bool = false  # this round's script is playing on the device
+var _autoblow_beginning: bool = false  # the round is being started on it now (an upload takes seconds)
 
 
 func _autoblow_stroke_selected() -> bool:
@@ -4454,23 +5264,35 @@ func _autoblow_journey_check() -> void:
 		return
 	if not await AutoblowService.ensure_ready():
 		_show_toast("✕  THE AUTOBLOW IS UNREACHABLE — CHECK THE TOKEN / WIFI", 5.0)
+		return
+	# It answered as the journey opened: it has worked in this run, so a drop from here on is held for,
+	# also when the journey opens on a storyboard or a game and a round is a long way off.
+	if is_inside_tree():
+		_device_heard_from(DeviceHealth.AUTOBLOW_ID)
 
 
 # Per round: upload the script (effects and range baked in) and start it where the video is by then. Any failure
 # drops to a toast and the round plays without the device.
 func _autoblow_begin_round(fs_path: String) -> void:
 	_autoblow_ready = false
-	if not _autoblow_stroke_selected() or fs_path == "":
+	if not _autoblow_stroke_selected() or fs_path == "" or _autoblow_beginning:
 		return
+	_autoblow_beginning = true
+	await _autoblow_start_the_round(fs_path)
+	_autoblow_beginning = false
+
+
+func _autoblow_start_the_round(fs_path: String) -> void:
 	AutoblowService.load_actions(JourneyData.read_funscript_actions(fs_path))
 	AutoblowService.set_effects(
 		InventoryService.GetActiveEffects(), SettingsService.get_home_position()
 	)
 	if not await AutoblowService.start(_handy_video_ms):
 		_show_toast("✕  AUTOBLOW SYNC FAILED — ROUND PLAYS WITHOUT IT", 5.0)
+		_device_dropped(DeviceHealth.AUTOBLOW_ID, DeviceHealth.REASON_UNKNOWN)
 		return
 	_autoblow_ready = true
-	if _paused:  # a pause that landed during the upload couldn't reach the device yet
+	if _paused or _device_hold:  # a pause that landed during the upload couldn't reach the device yet
 		_autoblow_pause()
 
 
@@ -4491,6 +5313,10 @@ func _autoblow_pause() -> void:
 # Starts the script again where the video is (or where the override is, while one owns the device).
 func _autoblow_resume() -> void:
 	if not _autoblow_ready:
+		# The round began without it, or it dropped, and it has been connected again since (in Options,
+		# say): the round is started on it from nothing, as a round's start does.
+		if AutoblowService.is_connected_ok() and not AutoblowService.is_override_active():
+			_autoblow_begin_round(_round_script_path)
 		return
 	if AutoblowService.is_override_active() and _override_bundle != null:
 		AutoblowService.start_override(_override_bundle.main, _override_immune, _override_ms)
@@ -4664,6 +5490,72 @@ func _ensure_audio_cues() -> BossAudioCues:
 	return _audio_cues
 
 
+# ── Replacement audio (a round's own sound in place of the video's) ──
+
+# A muted bus the video's sound is sent to while a replacement plays. The video's volume is left alone, so
+# everything that moves it (fades, the Silence modifier, a narration duck) still does, and the replacement
+# copies it.
+const SILENCED_VIDEO_BUS: String = "VideoSilenced"
+# How far the replacement may be from where the video is before it is put back, in seconds. Wide enough
+# that the audio clock's own steps never trip it, narrow enough that a seek is followed at once.
+const REPLACEMENT_AUDIO_DRIFT_SECS: float = 0.25
+var _replacement_audio: AudioStreamPlayer = null
+
+
+# Plays the file at `path` in place of the round video's sound; "" (or a file that cannot be read) goes
+# back to the video's own sound. Called for every round before its video loads.
+func _set_replacement_audio(path: String) -> void:
+	var stream: AudioStream = JourneyAudio.load_from_file(path)
+	if stream == null:
+		if path != "":
+			push_warning("GameLoop: could not read the replacement audio at %s" % path)
+		if _replacement_audio != null:
+			_replacement_audio.stop()
+			_replacement_audio.stream = null
+		if _video.bus == SILENCED_VIDEO_BUS:
+			_video.bus = SensoryFX.VIDEO_FX_BUS
+		return
+	# Looped by the stream itself, so a track shorter than the video repeats without a gap.
+	JourneyAudio.set_loop(stream, true)
+	if _replacement_audio == null:
+		_replacement_audio = AudioStreamPlayer.new()
+		# The bus the video's sound normally uses, so the audio modifiers and the video volume act on it.
+		_replacement_audio.bus = SensoryFX.VIDEO_FX_BUS
+		add_child(_replacement_audio)
+	_replacement_audio.stop()
+	_replacement_audio.stream = stream
+	if AudioServer.get_bus_index(SILENCED_VIDEO_BUS) == -1:
+		var index: int = AudioServer.bus_count
+		AudioServer.add_bus(index)
+		AudioServer.set_bus_name(index, SILENCED_VIDEO_BUS)
+		AudioServer.set_bus_mute(index, true)
+	_video.bus = SILENCED_VIDEO_BUS
+
+
+# Keeps the replacement with the video: paused whenever the video is, as loud as the video is, and at the
+# video's place (wrapped round the track's length), so a pause, a seek, a loop or a restart needs no call of
+# its own.
+func _tick_replacement_audio() -> void:
+	if _replacement_audio == null or _replacement_audio.stream == null:
+		return
+	if not _video.is_playing() or _video.paused:
+		_replacement_audio.stream_paused = true
+		return
+	_replacement_audio.volume_db = _video.volume_db
+	var length: float = _replacement_audio.stream.get_length()
+	var wanted: float = _video.stream_position
+	if length > 0.0:
+		wanted = fposmod(wanted, length)
+	if not _replacement_audio.playing:
+		_replacement_audio.play(wanted)
+	_replacement_audio.stream_paused = false
+	var drift: float = absf(_replacement_audio.get_playback_position() - wanted)
+	if length > 0.0:
+		drift = minf(drift, length - drift)  # either way round the loop
+	if drift > REPLACEMENT_AUDIO_DRIFT_SECS:
+		_replacement_audio.seek(wanted)
+
+
 # A narration cue asked the rest of the mix to step back (or released it). Applied as an offset from
 # the round's normal level rather than an absolute, so a fade or a muffle already in progress survives.
 func _on_cue_duck_changed(factor: float) -> void:
@@ -4720,6 +5612,7 @@ func _enable_hp_bar(boss_name: String, phase_marks: Array = [], y: float = -1.0)
 	_progress.visible = false
 
 	_boss_hud = BossHud.new()
+	_boss_hud.journey_look = _journey_look()
 	# Parented to the ROOT, not the HUD: the HUD fades itself out on idle, and a boss's health has to
 	# stay readable for the whole encounter. Added last, so it draws over everything below the
 	# transition layer.
@@ -4729,7 +5622,7 @@ func _enable_hp_bar(boss_name: String, phase_marks: Array = [], y: float = -1.0)
 		y if y >= 0.0 else float(_timeline_data.get("hp_bar_y", RoundTimeline.DEFAULT_HP_BAR_Y))
 	)
 	_boss_hud.setup(boss_name, phase_marks, at, _boss_bar_color())
-	_boss_hud.set_attempts(_boss_attempt, maxi(1, int(_timeline_data.get("max_attempts", 1))))
+	_boss_hud.set_attempts(_boss_attempt, RoundTimeline.attempts_shown(_timeline_data))
 
 
 # Drops the boss HUD and gives the ordinary progress bar back.
@@ -4803,9 +5696,18 @@ func _load_round_timeline(round: Dictionary) -> void:
 		# would be judging conditions against a player who has not done anything yet — which is the whole
 		# point of having conditions. Alternatives are content-only and carry no conditions, so those are
 		# still rolled and baked once, here.
-		_timeline_data = RoundTimeline.apply_variants(
-			_timeline_data, RoundTimeline.roll_variants(_timeline_data, rng)
+		# A restarted round plays the variants it rolled the first time.
+		var picks: Dictionary = (
+			(_rolls_to_replay["variants"] as Dictionary).duplicate(true)
+			if _rolls_to_replay.has("variants")
+			else RoundTimeline.roll_variants(_timeline_data, rng)
 		)
+		_round_rolls["variants"] = picks.duplicate(true)
+		_timeline_data = RoundTimeline.apply_variants(_timeline_data, picks)
+		# Branches without a rule are drawn as the fight reaches them, from this seed: one draw per round,
+		# kept, so a restarted round meets the same ones.
+		_timeline_branch_seed = int(_rolls_to_replay.get("branch_seed", rng.randi()))
+		_round_rolls["branch_seed"] = _timeline_branch_seed
 
 
 # Records where the stroke count is now, and forgets anything older than the window.
@@ -4874,8 +5776,16 @@ func _damage_fraction(elapsed_fraction: float) -> float:
 # reward would be backwards, and the remaining clip reads as aftermath.
 func _win_the_fight() -> void:
 	_clear_boss_progress()
+	_win_hold_active = true
 	await _play_outcome(RoundTimeline.ON_WON)
+	_win_hold_active = false
 	_apply_outcome_flag("won_flag")
+	if _round_end_held_back:
+		# The round ended while the win moment was holding. End it now, the way it asked to end; there
+		# is no clip left to jump ahead in.
+		_round_end_held_back = false
+		_on_round_ended(_held_back_end_was_a_skip)
+		return
 	_jump_after_win()
 	# The round is deliberately NOT ended here. The video is the content, and cutting it short as a
 	# reward would be backwards — the remaining clip plays as aftermath and the round finishes on its own
@@ -4927,20 +5837,12 @@ func _jump_playhead_to(target: int) -> void:
 	# back up then ran, lifting the clip's last frame into view just before the round transition faded
 	# it out again.
 	var ends_clip: bool = _landing_ends_clip(target)
-	if _transition.modulate.a >= 1.0 or _video.modulate.v <= CLIP_DARK_ENOUGH:
+	if _node_transition.is_shut() or _node_transition.clip_is_dark():
 		if ends_clip:
 			_hold_clip_dark()
 		_move_playhead_to(target)
 		return
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_clip_fade_tween = create_tween()
-	_clip_fade_tween.tween_property(_video, "modulate", Color.BLACK, CLIP_FADE_TIME)
-	_clip_fade_tween.parallel().tween_property(_video, "volume_db", -40.0, CLIP_FADE_TIME)
-	_clip_fade_tween.tween_callback(_move_playhead_to.bind(target))
-	if not ends_clip:
-		_clip_fade_tween.tween_property(_video, "modulate", Color.WHITE, CLIP_FADE_TIME)
-		_clip_fade_tween.parallel().tween_property(_video, "volume_db", 0.0, CLIP_FADE_TIME)
+	_node_transition.dip_clip(_move_playhead_to.bind(target), not ends_clip)
 
 
 # Whether a jump to `target` leaves nothing worth showing: at or past the clip's end, or so close to it
@@ -4953,10 +5855,7 @@ func _landing_ends_clip(target: int) -> bool:
 # Keeps the clip dark from here to the round's end — a fade back up already in flight (from an
 # earlier skip in a chain) would otherwise carry on over the landing.
 func _hold_clip_dark() -> void:
-	if _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
-	_video.modulate = Color.BLACK
-	_video.volume_db = -40.0
+	_node_transition.cut_clip_dark()
 
 
 func _move_playhead_to(target: int) -> void:
@@ -4989,8 +5888,8 @@ func _move_playhead_to(target: int) -> void:
 	# The round ended inside the line above — the jump landed on the clip's end. Drop the queued fade
 	# back up: it would lift the black off exactly the frames the region was gating, and the round
 	# transition owns the screen from here. The next clip start puts the picture back.
-	if _round_ended_guard and _clip_fade_tween != null and _clip_fade_tween.is_valid():
-		_clip_fade_tween.kill()
+	if _round_ended_guard:
+		_node_transition.keep_clip_from_rising()
 
 
 # Clears the fight down to a standing start. Safe to call before the round's timeline is known, which is
@@ -5082,7 +5981,10 @@ func _fight_is_lost() -> bool:
 func _boss_stance() -> String:
 	# Pause is the outermost state: nothing else is happening, and if she is clawing health back the bar
 	# must say so rather than sit on whatever stance the clip was inside when the player stopped.
-	if (_paused or _options_open) and int(_timeline_data.get("pause_regen_per_sec", 0)) > 0:
+	var heals_while_paused: bool = (
+		_is_score_fight() and int(_timeline_data.get("pause_regen_per_sec", 0)) > 0
+	)
+	if (_paused or _options_open) and heals_while_paused:
 		return RoundTimeline.STANCE_RECOVERING
 	# An attack outranks anything else authored. During one the script being played is HERS, so the
 	# score it deals is hers rather than the player's (§13.7) — counting it would have the boss damaging
@@ -5121,7 +6023,21 @@ func _boss_damage_total() -> int:
 func _boss_health_left() -> float:
 	if _timeline_data.is_empty():
 		return 1.0
-	return 1.0 - RoundTimeline.damage_fraction(_timeline_data, _boss_damage_total())
+	# What the bar shows, by the same rule it is drawn with (_damage_fraction): score against the
+	# target on SCORE, the clip's progress on TIME. A rule reading `boss_hp` then sees the bar the
+	# player sees, which is also what the editor's preview tests it against.
+	return 1.0 - _damage_fraction(_round_elapsed_fraction())
+
+
+# How far through the clip the round is, 0..1: the number the progress bar and a TIME health bar show.
+# Zero while the length is not known yet.
+func _round_elapsed_fraction() -> float:
+	if _video == null:
+		return 0.0
+	var length_s: float = _video.get_stream_length()
+	if length_s <= 0.0:
+		return 0.0
+	return clampf(_video.stream_position / length_s, 0.0, 1.0)
 
 
 # Adds this tick's earnings to the pass. The DELTA, not the total: the score is cumulative and adding it
@@ -5161,9 +6077,7 @@ func _boss_just_fell() -> bool:
 func _items_allowed_here() -> bool:
 	if not _is_boss_round:
 		return true
-	if _timeline_data.is_empty():
-		return false
-	return bool(_timeline_data.get("items_allowed", true))
+	return RoundTimeline.items_allowed_in(_timeline_data)
 
 
 # One item was used. Counted for the conditions and remembered by kind AND id, because "they cleansed"
@@ -5230,17 +6144,23 @@ func _tick_round_timeline(delta: float) -> void:
 		var length_s: float = _video.get_stream_length()
 		if length_s <= 0.0:
 			return  # duration not known yet — resolving end-anchored events would be a guess
+		var branch_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+		branch_rng.seed = _timeline_branch_seed
 		_timeline_scheduler = RoundTimelineScheduler.new(
 			RoundTimeline.with_attack_dodges(
 				_timeline_data, GameState.Journey.get("minigames", []), int(length_s * 1000.0)
 			),
-			int(length_s * 1000.0)
+			int(length_s * 1000.0),
+			branch_rng
 		)
 		# The encounter's music starts with the round, not on an event, and loops underneath it.
 		var bgm: Dictionary = _timeline_data.get("bgm", {})
 		if str(bgm.get("clip", "")) != "":
 			_ensure_audio_cues().play_bgm(bgm)
-		if _timeline_scheduler.is_idle():
+		# A fight with no events can still have a job: a health bar to show, or a SCORE bar to empty for
+		# the win. Dropping it for an empty track would take the bar, the win and the attempts with it.
+		var bar_only_fight: bool = bool(_timeline_data.get("hp_bar", true)) or _is_score_fight()
+		if _timeline_scheduler.is_idle() and not bar_only_fight:
 			# Nothing survived resolution (e.g. only unresolvable anchors). Drop the whole subsystem
 			# rather than tick it every frame for the rest of the round.
 			_timeline_data = {}
@@ -5256,7 +6176,7 @@ func _tick_round_timeline(delta: float) -> void:
 			# previous pass, would look like a bug rather than progress. Reuses the phase banner: it
 			# already fades in, holds and fades out in exactly the right place under the bar.
 			if _boss_attempt > 1:
-				_boss_hud.show_phase("ATTEMPT %d" % _boss_attempt)
+				_boss_hud.show_phase("ATTEMPT %d" % _boss_attempt, BossHud.KEY_BANNER_HOLD_SECS)
 			# The bar is created on the first tick, which may be after a window has already opened.
 			_push_boss_stance()
 	_apply_timeline_decisions(
@@ -5537,6 +6457,12 @@ func _new_qte_game(event: Dictionary, knobs: Dictionary, duration_ms: int) -> Qu
 	)
 
 
+# A Quick-Time Event has no panel, but its bursts and sounds follow the game's style.
+func _qte_style(definition: Dictionary) -> JourneyStyle:
+	# A Quick-Time Event plays over a round, which is in no one place: the journey's style.
+	return StyleInEffect.for_game(StyleInEffect.in_effect(), definition)
+
+
 func _begin_qte(event: Dictionary) -> void:
 	var definition: Dictionary = _qte_definition(str(event.get("game", "")))
 	if definition.is_empty():
@@ -5548,6 +6474,8 @@ func _begin_qte(event: Dictionary) -> void:
 		return  # over the video it needs a length to play in; the editor flags this one
 	_dodged_attacks.erase(str(event.get("attack_id", "")))
 	var view: QuickTimeEventView = QuickTimeEventView.new()
+	view.style = _qte_style(definition)
+	view.words = definition.get("words", {})
 	add_child(view)
 	view.setup(
 		_new_qte_game(event, definition["knobs"], int(event["duration_ms"])),
@@ -5604,6 +6532,8 @@ func _begin_held_qte(event: Dictionary, definition: Dictionary) -> void:
 	_hold_round(true)
 	var knobs: Dictionary = definition["knobs"]
 	_held_qte = QuickTimeEventView.new()
+	_held_qte.style = _qte_style(definition)
+	_held_qte.words = definition.get("words", {})
 	add_child(_held_qte)
 	_held_qte.setup_held(
 		_new_qte_game(
@@ -5671,6 +6601,13 @@ func _tick_qtes() -> void:
 	var position_ms: int = int(_video.stream_position * 1000.0)
 	for view: QuickTimeEventView in _qte_views.values():
 		view.advance_to(position_ms)
+
+
+# The name a Quick-Time Event knows a key by. A numpad digit counts as the same digit on the top row.
+func _qte_key_name(keycode: Key) -> String:
+	if keycode >= KEY_KP_0 and keycode <= KEY_KP_9:
+		return str(keycode - KEY_KP_0)
+	return OS.get_keycode_string(keycode)
 
 
 # A key press. Returns whether it landed on a prompt. One over the video reads the video's time, so a press can't
@@ -5764,7 +6701,18 @@ func _play_outcome(on_mode: String) -> void:
 		return
 	var events: Array = _timeline_scheduler.outcome_events(on_mode)
 	if events.is_empty():
-		return
+		# Nothing authored for this ending. A SCORE fight was won or lost, and saying nothing leaves the
+		# player unsure the fight even ended, so it gets the built-in banner and the same hold a cue gets.
+		# A TIME bar only runs out with the clip, so it has no verdict to announce and stays silent.
+		if not _is_score_fight():
+			return
+		_show_outcome_banner("VICTORY" if on_mode == RoundTimeline.ON_WON else "DEFEATED")
+		# A win plays on as aftermath, so its banner needs no hold: it fades by itself over the clip.
+		# Holding would also raise _outcome_playing, and _on_round_ended stands down while that is up,
+		# so a clip that ended inside the hold would never end the round. A defeat is followed by
+		# teardown, which would take the banner with it, so that one does hold.
+		if on_mode == RoundTimeline.ON_WON:
+			return
 	_outcome_playing = true
 	for event: Dictionary in events:
 		match str(event.get("track", "")):
@@ -5778,6 +6726,22 @@ func _play_outcome(on_mode: String) -> void:
 	if hold_ms > 0:
 		await get_tree().create_timer(hold_ms / 1000.0).timeout
 	_outcome_playing = false
+
+
+# Whether this round's fight can be won or lost: its health bar follows SCORE. A TIME bar only drains with
+# the clip, so it has no verdict.
+func _is_score_fight() -> bool:
+	return str(_timeline_data.get("hp_source", RoundTimeline.HP_TIME)) == RoundTimeline.HP_SCORE
+
+
+# The built-in VICTORY / DEFEATED line for an ending the author left without cues. It goes where the
+# fight's own banners go (under the health bar, like ATTEMPT n), held longer than a phase banner. With
+# the bar switched off there is no boss HUD to hold it, so it falls back to the round's toast.
+func _show_outcome_banner(text: String) -> void:
+	if _hp_bar_active and is_instance_valid(_boss_hud):
+		_boss_hud.show_verdict(text)
+	else:
+		_show_toast(text, BossHud.KEY_BANNER_HOLD_SECS)
 
 
 # The round is over: drop anything the timeline still holds. The attack itself is cut by
@@ -5895,6 +6859,8 @@ func _set_muffle_fx_enabled(master: int, on: bool) -> void:
 # the menu (or the next run) starts clean. Mirrors SensoryFX's bus hygiene.
 func _exit_tree() -> void:
 	InventoryService.SetEffectExpresser(Callable())  # this run's axis context leaves with it
+	# The journey's own sounds leave with it too; the end screen asks for them again for itself.
+	UISound.use_the_apps_own_sounds()
 	# The journey's score is an autoload and would otherwise follow the player out to the menu, playing
 	# under music that belongs to a different owner. It ends with the run that authored it.
 	SettingMusic.stop()
@@ -6062,7 +7028,7 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			# A key a Quick-Time Event is asking for. Its keys never clash with the hotkeys below.
-			if _press_qte(OS.get_keycode_string(key_event.keycode)):
+			if _press_qte(_qte_key_name(key_event.keycode)):
 				get_viewport().set_input_as_handled()
 				return
 			match key_event.keycode:
@@ -6109,7 +7075,7 @@ func _input(event: InputEvent) -> void:
 					# Esc: close the Quick Settings drawer or inventory if open, otherwise begin the
 					# hold-to-exit (a stray tap can't dump the run; releasing cancels — see the key-up
 					# branch below). The shop captures Esc itself (it continues) before it reaches here; a
-					# storyboard leaves it to this hold; the fork screen intentionally does not (no escape in
+					# storyboard leaves it to this hold; as does a mini-game; the fork screen intentionally does not (no escape in
 					# real play). The bake
 					# wait mutes the hotkeys through _is_overlay_open too, but it has no timeout —
 					# Esc stays open there so the menu route is always reachable. So it does through a QTE
@@ -6119,6 +7085,7 @@ func _input(event: InputEvent) -> void:
 						not _is_overlay_open
 						or _bake_waiting
 						or _held_qte != null
+						or _device_hold
 						or _overlay_exits_by_hold()
 					):
 						if is_instance_valid(_session_panel):
@@ -6163,7 +7130,7 @@ func _input(event: InputEvent) -> void:
 					if not _is_overlay_open:
 						_nudge_intiface_delay(DELAY_STEP)
 						get_viewport().set_input_as_handled()
-		elif not key_event.pressed and _release_qte(OS.get_keycode_string(key_event.keycode)):
+		elif not key_event.pressed and _release_qte(_qte_key_name(key_event.keycode)):
 			get_viewport().set_input_as_handled()  # the end of a Quick-Time Event hold
 		elif not key_event.pressed and key_event.keycode == KEY_ESCAPE:
 			# Esc released — abort an in-progress hold-to-exit (a no-op when none is running).
@@ -6192,7 +7159,7 @@ var _counter_tweens: Dictionary = {}
 func _on_score_changed(total: int) -> void:
 	if _finishing:
 		return  # frozen at "I came": aftercare strokes score nothing, so the HUD mustn't count them up
-	_animate_counter(_score_lbl, _score_shown, total, "%d PTS", UITheme.MAGENTA, false)
+	_animate_counter(_score_lbl, _score_shown, total, "%d PTS", _score_colour(), false)
 	_score_shown = total
 
 
@@ -6213,7 +7180,9 @@ func _animate_counter(
 		_counter_tweens[lbl] = []
 		return
 
-	var pulse_color: Color = UITheme.PAIR_GAIN if to_val > from_val else UITheme.PAIR_LOSS
+	var pulse_color: Color = _meaning_on_hud_bar(
+		UITheme.PAIR_GAIN if to_val > from_val else UITheme.PAIR_LOSS
+	)
 
 	var count_tw: Tween = create_tween()
 	(
@@ -6262,7 +7231,12 @@ func _connect_signals() -> void:
 	# MENU is hold-to-confirm too (matches Esc), so a misclick can't drop the run mid-play.
 	_menu_btn.button_down.connect(_begin_exit_hold)
 	_menu_btn.button_up.connect(_cancel_exit_hold)
-	_menu_btn.tooltip_text = "Hold to exit to the main menu"
+	_menu_btn.tooltip_text = "Hold to exit to the main menu (or hold Esc)"
+	# The other HUD buttons name their key too, the way MAP does.
+	_pause_btn.tooltip_text = "Pause or resume (Space)"
+	_inv_btn.tooltip_text = "Open your items (Tab)"
+	# Options itself has no key; S is the nearer thing a player reaching for it usually wants.
+	_options_btn.tooltip_text = "Open Options. Press S for Quick Settings (stroke range and delay)"
 	_hide_timer.timeout.connect(_on_hide_timer_timeout)
 	_pause_btn.mouse_entered.connect(_show_hud)
 	_menu_btn.mouse_entered.connect(_show_hud)
@@ -6302,15 +7276,31 @@ func _connect_signals() -> void:
 	# correct state via _refresh_device_warning(). DeviceAdded / DeviceRemoved
 	# matter independently of Connected/Disconnected: a device can drop
 	# (battery, Bluetooth, USB unplug) while Intiface itself stays running.
-	ButtplugService.connect("Connected", _refresh_device_warning)
-	ButtplugService.connect("Disconnected", _refresh_device_warning)
+	ButtplugService.connect("Connected", _on_intiface_changed)
+	ButtplugService.connect("Disconnected", _on_intiface_changed)
 	ButtplugService.connect(
-		"DeviceAdded", func(_n: String, _i: int) -> void: _refresh_device_warning()
+		"DeviceAdded", func(_n: String, _i: int) -> void: _on_intiface_changed()
 	)
-	ButtplugService.connect("DeviceRemoved", func(_i: int) -> void: _refresh_device_warning())
-	SerialDeviceService.connect("Connected", _refresh_device_warning)
-	SerialDeviceService.connect("Disconnected", _refresh_device_warning)
-	_refresh_device_warning()
+	ButtplugService.connect("DeviceRemoved", func(_i: int) -> void: _on_intiface_changed())
+	ButtplugService.connect("ErrorOccurred", _on_intiface_error)
+	SerialDeviceService.connect(
+		"Connected", func() -> void: _device_heard_from(DeviceHealth.SERIAL_ID)
+	)
+	SerialDeviceService.connect(
+		"Disconnected",
+		func() -> void: _device_dropped(DeviceHealth.SERIAL_ID, DeviceHealth.REASON_DEVICE)
+	)
+	RestimService.connect("Connected", func() -> void: _device_heard_from(DeviceHealth.RESTIM_ID))
+	RestimService.connect(
+		"Disconnected",
+		func() -> void: _device_dropped(DeviceHealth.RESTIM_ID, DeviceHealth.REASON_UNKNOWN)
+	)
+	HandyService.dropped.connect(
+		func(reason: String) -> void: _device_dropped(DeviceHealth.HANDY_ID, reason)
+	)
+	HandyService.came_back.connect(_on_handy_came_back)
+	AutoblowService.answered.connect(_on_autoblow_answered)
+	_route_device_health()
 
 
 # ---------------------------------------------------------------------------
@@ -6318,46 +7308,726 @@ func _connect_signals() -> void:
 # ---------------------------------------------------------------------------
 
 
-# Updates the disconnect banner to reflect the currently selected output mode
-# and the relevant connection state. Called from connect/disconnect/device
-# signals on both backends, plus once at startup so a session that's already
-# in a bad state when the game scene loads still shows the warning.
-#
-# Buttplug has three distinct states the banner distinguishes:
-#   • Intiface itself is not connected → reconnect Intiface in Options.
-#   • Intiface connected but no device available → the device has dropped
-#     (battery, Bluetooth, USB unplug). Power it on / re-pair it.
-#   • The user has a specific device selected from a prior session, that
-#     device isn't present, BUT a different device IS — commands are silently
-#     going to the fallback device. Tell the user about the mismatch so they
-#     either connect their preferred device or update their selection.
-# Serial has only one failure mode (port closed) — message stays simple.
-#
-# Hidden when: the selected backend has a device AND either the user has no
-# specific preference (selected_device is empty) or the selected one is
-# present.
+# The banner at the top of a round: the stroker that has dropped and what to check, or else an extra that
+# has (DeviceHealth.banner_text). Only for a device that was working earlier in this run, so a session
+# with no toy never nags; it clears itself when the device is back.
 func _refresh_device_warning() -> void:
 	if _device_warning_banner == null:
 		return
-	# A device is "present" if serial is connected or Intiface has a live device. Multi-device makes
-	# "which device" fuzzy, so this is a general presence check across both backends.
-	var serial_up: bool = SerialDeviceService.SerialConnected
-	var bp_up: bool = ButtplugService.BpConnected and ButtplugService.GetActiveDeviceName() != ""
-	if serial_up or bp_up:
-		_device_ever_seen = true
-		_device_warning_banner.visible = false
+	var warning: String = _device_health.banner_text()
+	_device_warning_banner.visible = warning != ""
+	if warning != "":
+		_device_warning_label.text = warning
+
+
+# Works out again which devices this run is routed to, from the player's saved routing, and what is
+# known of each right now. Called as the scene opens, as each round begins and when Options closes: the
+# routing can only have changed there.
+#
+# A device is marked as working here only on what is true this moment (an open serial port, restim's open
+# socket, a device Intiface lists). The Handy and the Autoblow keep a "connected" from their last sync,
+# which says nothing of now: they are marked when a round actually starts on them.
+func _route_device_health() -> void:
+	var stroke_target: String = SettingsService.get_stroke_target()
+	var vibration_routes: Dictionary = SettingsService.get_vibration_routes()
+	var oscillate_routes: Dictionary = SettingsService.get_oscillate_routes()
+	# restim is driven whenever it is connected, so once it has been seen it stays one of the devices:
+	# dropped, it is still what dropped.
+	var restim_in_use: bool = (
+		RestimService.RestimConnected or _device_health.has_device(DeviceHealth.RESTIM_ID)
+	)
+	var routed: Array = DeviceHealth.routed_devices(
+		stroke_target,
+		vibration_routes,
+		SettingsService.get_constrict_routes(),
+		oscillate_routes,
+		restim_in_use
+	)
+	# The script player falls back to the old output setting on exactly this (FunscriptPlayer
+	# .BuildRoutingPlan): no stroke target, and no vibration or oscillate route.
+	if stroke_target == "" and vibration_routes.is_empty() and oscillate_routes.is_empty():
+		var old_stroker: Dictionary = _stroker_of_the_old_output_setting()
+		if old_stroker.is_empty():
+			# Its device is not there to be found now: the one tracked so far is still the stroker.
+			old_stroker = _device_health.stroker()
+		if not old_stroker.is_empty():
+			routed = routed.filter(
+				func(device: Dictionary) -> bool: return device["id"] != old_stroker["id"]
+			)
+			(
+				routed
+				. push_front(
+					{
+						"id": old_stroker["id"],
+						"name": old_stroker["name"],
+						"role": DeviceHealth.ROLE_STROKER,
+					}
+				)
+			)
+	_device_health.set_devices(routed)
+	if SerialDeviceService.SerialConnected:
+		_device_health.heard_from(DeviceHealth.SERIAL_ID)
+		_last_serial_port = SerialDeviceService.ConnectedPortName
+	if RestimService.RestimConnected:
+		_device_health.heard_from(DeviceHealth.RESTIM_ID)
+	_reconcile_intiface_devices()
+	if _playing_on_without != "" and not _device_health.is_dropped(_playing_on_without):
+		_playing_on_without = ""  # it is back, or no longer routed: a later drop is held for
+	_refresh_device_warning()
+
+
+# A player who never set up routing is driven by the old output setting (FunscriptPlayer
+# .BuildLegacyPlan): the serial device, or the device selected in Intiface. That one device is tracked as
+# the stroker. {} when the setting is Intiface and its device is not listed now.
+func _stroker_of_the_old_output_setting() -> Dictionary:
+	if SettingsService.get_output_mode() == "serial":
+		return {
+			"id": DeviceHealth.SERIAL_ID,
+			"name": DeviceHealth.name_of(DeviceHealth.SERIAL_ID),
+			"role": DeviceHealth.ROLE_STROKER,
+		}
+	var active_name: String = ButtplugService.GetActiveDeviceName()
+	if active_name == "":
+		return {}
+	for entry: Variant in ButtplugService.GetDeviceCatalog():
+		var device_id: String = str((entry as Dictionary).get("id", ""))
+		if DeviceHealth.name_of(device_id) == active_name:
+			return {"id": device_id, "name": active_name, "role": DeviceHealth.ROLE_STROKER}
+	return {}
+
+
+# A service says a device is working (a command went through, or it connected).
+func _device_heard_from(id: String) -> void:
+	_on_device_event(id, _device_health.heard_from(id))
+
+
+# A service says a device has disconnected.
+func _device_dropped(id: String, reason: String) -> void:
+	_on_device_event(id, _device_health.dropped(id, reason))
+
+
+# What a report about a device changed: a notice for a device that dropped or came back after working in
+# this run, and the banner follows.
+func _on_device_event(id: String, event: String) -> void:
+	if event == DeviceHealth.EVENT_NONE:
 		return
-	# Nothing connected right now. Only warn if a device WAS present this run — so a funscript-only
-	# session with no toy never nags — and the banner clears itself the moment a device returns.
-	if _device_ever_seen:
-		_device_warning_label.text = "✕  DEVICE DISCONNECTED  —  RECONNECT IN OPTIONS"
-		_device_warning_banner.visible = true
+	var known: Dictionary = _device_health.device(id)
+	print(
+		(
+			"GameLoop: %s %s (%s)"
+			% [
+				str(known.get("name", id)),
+				"is back" if event == DeviceHealth.EVENT_BACK else "dropped",
+				str(known.get("reason", "")) if event == DeviceHealth.EVENT_DROPPED else "",
+			]
+		)
+	)
+	if event == DeviceHealth.EVENT_BACK and id == _playing_on_without:
+		_playing_on_without = ""  # a later drop of it is a new one, and is held for
+	if bool(known.get("was_working", false)):
+		var device_name: String = str(known.get("name", id))
+		if event == DeviceHealth.EVENT_BACK:
+			_show_toast("✓  %s IS BACK" % device_name.to_upper(), 3.0)
+		elif str(known.get("role", "")) == DeviceHealth.ROLE_EXTRA:
+			_show_toast("✕  %s" % DeviceHealth.title_of(device_name), 4.0)
+	_refresh_device_warning()
+
+
+# ── The round held for a dropped stroker (DEVICE_REMEDIATION_DESIGN.md section 3) ──
+
+
+# Every frame: begins the hold when the stroker has dropped and the round can be held, and ends it when
+# the stroker is back (or is no longer the stroker).
+func _tick_device_hold() -> void:
+	if not _device_hold:
+		if _round_should_be_held_for_the_stroker():
+			_begin_device_hold()
+		else:
+			_count_a_round_played_without_the_stroker()
+		return
+	if _round_is_ending():
+		_drop_device_hold()  # the round went on its way under the card: nothing is left to resume
+		return
+	if _options_open:
+		return  # the player is reconnecting it there: nothing is tried behind them, and nothing counts
+	if not SettingsService.get_pause_on_stroker_drop():
+		_play_on_without_the_stroker()  # "Keep playing" was picked in Options, opened from the card
+		return
+	if _device_health.stroker().is_empty():
+		_end_device_hold(false)  # no stroker is routed any more (changed in Options): nothing to wait for
+		return
+	if _device_health.stroker_needs_the_round_held():
+		if _count_in_ends_ms != 0:
+			_stop_counting_in()  # it dropped again before the count was out
+		_try_to_get_the_stroker_back_when_due()
+		return
+	# The stroker is back: count in, then carry on.
+	if _count_in_ends_ms == 0:
+		_begin_counting_in()
+	elif Time.get_ticks_msec() >= _count_in_ends_ms:
+		_end_device_hold(true)
 	else:
-		_device_warning_banner.visible = false
+		_show_the_count()
+
+
+# The round is finished or on its way out: ended, "I came" confirmed, its outcome playing, or the player
+# leaving.
+func _round_is_ending() -> bool:
+	return (
+		_round_ended_guard
+		or _finish_tearing_down
+		or _outcome_playing
+		or _leaving_for_the_end_screen
+		or _exiting
+	)
+
+
+# A round that plays on while the stroker is dropped (the player chose to, on the card or in Options) is counted
+# once, however long the stroker stays away, and the run is marked for it: it is not the run a stroker played.
+func _count_a_round_played_without_the_stroker() -> void:
+	if _this_round_counted_as_strokerless or not _device_health.stroker_needs_the_round_held():
+		return
+	if _round_is_ending() or _is_overlay_open or not _video.is_playing():
+		return
+	_this_round_counted_as_strokerless = true
+	_strokerless_rounds_this_run += 1
+	print(
+		"GameLoop: round played without the stroker (%d in this run)" % _strokerless_rounds_this_run
+	)
+
+
+func _round_should_be_held_for_the_stroker() -> bool:
+	if not _device_health.stroker_needs_the_round_held():
+		return false
+	if str(_device_health.stroker()["id"]) == _playing_on_without:
+		return false
+	if not SettingsService.get_pause_on_stroker_drop():
+		return false
+	# Not a round on its way out; and the player's own pause, Options and the map are left alone.
+	if _round_is_ending() or _paused or _options_open or _map_open:
+		return false
+	# A storyboard, shop, fork or game is held where it stands: a device can drop there as well as in a round.
+	if _screen_to_hold() != null:
+		return true
+	# Otherwise only a round that is playing, with nothing else over it (a quick-time event is answered first).
+	return _video.is_playing() and not _is_overlay_open
+
+
+# The screen that is up between rounds, if one is: what a hold there makes stand still.
+func _screen_to_hold() -> Control:
+	if not _is_overlay_open or _bake_waiting or _held_qte != null:
+		return null
+	if not is_instance_valid(_current_overlay) or _current_overlay.is_queued_for_deletion():
+		return null
+	return _current_overlay
+
+
+# Stops everything the round drives, as a quick-time event's hold does, and shows the card. Not the
+# player's pause: _paused stays false, so there is no pause penalty and a boss does not heal, and the
+# Restless curse, which forbids the player pausing, does not come into it.
+func _begin_device_hold() -> void:
+	var screen: Control = _screen_to_hold()
+	_hold_is_over_a_screen = screen != null
+	_device_hold = true
+	_device_hold_began_ms = Time.get_ticks_msec()
+	_device_hold_run += 1
+	_stroker_try_in_flight = false
+	_next_stroker_try_ms = _device_hold_began_ms + int(DeviceHealth.RETRY_EVERY_SECS * 1000.0)
+	_stroker_tries = 0
+	_count_in_ends_ms = 0
+	if screen != null:
+		# The round's video, script and effects are stopped already under a screen. The screen itself stands
+		# still: its clocks, its auto-advance and its keys.
+		screen.process_mode = Node.PROCESS_MODE_DISABLED
+		_show_device_card()
+		return
+	_is_overlay_open = true  # mutes the round's hotkeys, as a shop does
+	# The HUD goes, as under a quick-time event's hold: the card stops the mouse, but a HUD button that
+	# kept the keyboard's focus would still take Space and Enter from under it.
+	_hud_suppressed = true
+	_hud.visible = false
+	_video.paused = true
+	_end_timer.paused = true
+	InventoryService.SetPaused(true)
+	if is_instance_valid(_audio_cues):
+		_audio_cues.set_paused(true)
+	FunscriptPlayer.Pause()
+	_handy_pause()
+	_autoblow_pause()
+	_show_device_card()
+
+
+# Takes the card away and lets the round carry on. `stroker_is_back`: the device answered again (the round
+# is started on it afresh), as against the player playing on without it.
+func _end_device_hold(stroker_is_back: bool) -> void:
+	var was_over_a_screen: bool = _hold_is_over_a_screen
+	_drop_device_hold()
+	if was_over_a_screen:
+		return  # nothing of a round was stopped for it: the next round starts on the device as any round does
+	# With the player's own pause or Options still up, that is what resumes the round, when it ends.
+	if _paused or _options_open:
+		return
+	_video.paused = false
+	InventoryService.SetPaused(_effect_lingering)
+	FunscriptPlayer.Resume()
+	if stroker_is_back:
+		_start_the_stroker_again()
+	elif str(_device_health.stroker().get("id", "")) == DeviceHealth.AUTOBLOW_ID:
+		# Playing on without it: an Autoblow that was tried has forgotten the round's script (the check
+		# clears it), so it is started on the round from nothing; if it is still gone, that just fails.
+		_handy_resume()
+		if not AutoblowService.is_override_active():
+			_autoblow_begin_round(_round_script_path)
+	else:
+		_handy_resume()
+		_autoblow_resume()
+
+
+# Takes the hold and its card away without resuming anything, and puts back what only the hold stopped:
+# the HUD, the boss's sounds and the end timer, which neither the player's pause nor Options touch.
+func _drop_device_hold() -> void:
+	_device_hold = false
+	_count_in_ends_ms = 0
+	if is_instance_valid(_device_card):
+		_device_card.queue_free()
+	_device_card = null
+	_device_card_title = null
+	_device_card_advice = null
+	_device_card_status = null
+	_device_card_play_on = null
+	_device_card_resume_now = null
+	_device_card_restart = null
+	if _hold_is_over_a_screen:
+		_hold_is_over_a_screen = false
+		_let_the_held_screen_go()
+		return
+	_is_overlay_open = false
+	_hud_suppressed = false
+	if not _curse_hud_hidden and not _hud_held_for_transition:
+		_hud.visible = true
+	_end_timer.paused = _paused
+	if is_instance_valid(_audio_cues):
+		_audio_cues.set_paused(false)
+
+
+# The screen a hold made stand still has the keys and its clocks again.
+func _let_the_held_screen_go() -> void:
+	if not is_instance_valid(_current_overlay):
+		return
+	if _current_overlay is MiniGameScreen:
+		(_current_overlay as MiniGameScreen).carry_on()
+	else:
+		_current_overlay.process_mode = Node.PROCESS_MODE_INHERIT
+
+
+# The stroker is back after a hold. A serial or Intiface device follows the video the moment the script
+# player resumes. The Handy and the Autoblow are started on the round from nothing, as a round's start
+# does: the session it had is stale, and a round that began without it never had one. Not while an
+# override item owns the device, which seats its own stream.
+#
+# A Handy that cannot be started on it after all has dropped again (it answered, then went before the count
+# was out): that is reported, so the round is held for it again rather than played on without a word. A
+# failed Autoblow start reports itself (_autoblow_begin_round).
+func _start_the_stroker_again() -> void:
+	var stroker_id: String = str(_device_health.stroker().get("id", ""))
+	if stroker_id == DeviceHealth.HANDY_ID and not HandyService.is_override_active():
+		await _handy_begin_round(_round_script_path)
+		if is_inside_tree() and not _handy_ready and _round_script_path != "":
+			_device_dropped(DeviceHealth.HANDY_ID, HandyService.why_unreachable())
+	elif stroker_id == DeviceHealth.AUTOBLOW_ID and not AutoblowService.is_override_active():
+		_autoblow_begin_round(_round_script_path)
+	else:
+		_handy_resume()
+		_autoblow_resume()
+
+
+# The card over a held round: which device dropped and what to check, and the ways on.
+func _show_device_card() -> void:
+	var the_stroker: Dictionary = _device_health.stroker()
+	var overlay: ColorRect = ColorRect.new()
+	overlay.color = Color(0.0, 0.0, 0.0, 0.82)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	_device_card = overlay
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	# A card of its own, so the words read over a bright picture as well as a dark one.
+	var card: PanelContainer = PanelContainer.new()
+	var card_box: StyleBoxFlat = UITheme.panel_box(UITheme.AMBER)
+	card_box.content_margin_left = DEVICE_CARD_PAD_X
+	card_box.content_margin_right = DEVICE_CARD_PAD_X
+	card_box.content_margin_top = DEVICE_CARD_PAD_Y
+	card_box.content_margin_bottom = DEVICE_CARD_PAD_Y
+	card.add_theme_stylebox_override("panel", card_box)
+	center.add_child(card)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 14)
+	card.add_child(column)
+
+	_device_card_title = Label.new()
+	_device_card_title.text = DeviceHealth.title_of(str(the_stroker.get("name", "")))
+	_device_card_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.style_heading(_device_card_title, 22, UITheme.AMBER)
+	column.add_child(_device_card_title)
+
+	_device_card_advice = Label.new()
+	_device_card_advice.text = DeviceHealth.advice_for(str(the_stroker.get("reason", "")))
+	_device_card_advice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.style_label(_device_card_advice, UITheme.WHITE_SOFT, 14, false)
+	column.add_child(_device_card_advice)
+
+	_device_card_status = Label.new()
+	_device_card_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.style_label(_device_card_status, UITheme.TEXT_HINT, 12, false)
+	column.add_child(_device_card_status)
+	_show_the_tries()
+
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	column.add_child(buttons)
+	var play_on: Button = Button.new()
+	play_on.text = "PLAY ON WITHOUT IT"
+	play_on.tooltip_text = UITheme.wrap_tip(
+		"Carry on with no stroker. If the device comes back it rejoins by itself."
+	)
+	UITheme.style_button(play_on, UITheme.PURPLE_MID)
+	play_on.pressed.connect(_play_on_without_the_stroker)
+	buttons.add_child(play_on)
+	_device_card_play_on = play_on
+	var resume_now: Button = Button.new()
+	resume_now.text = "RESUME NOW"
+	resume_now.tooltip_text = UITheme.wrap_tip("Carry on without waiting for the count.")
+	UITheme.style_button_primary(resume_now, 16, 10)  # going on is the card's one solid button
+	resume_now.pressed.connect(_end_device_hold.bind(true))
+	resume_now.visible = false  # only while counting in
+	buttons.add_child(resume_now)
+	_device_card_resume_now = resume_now
+	var restart: Button = Button.new()
+	restart.text = "RESTART ROUND"
+	restart.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"Play this round again from its start, exactly as it began: the same clip and the same twists, with your coins and items as they were. What you scored in it is taken back."
+		)
+	)
+	UITheme.style_button(restart, UITheme.PURPLE_MID)
+	restart.pressed.connect(_restart_round)
+	restart.visible = _can_restart_round()
+	buttons.add_child(restart)
+	_device_card_restart = restart
+	var options: Button = Button.new()
+	options.text = "OPTIONS"
+	options.tooltip_text = UITheme.wrap_tip("Open the connection settings to reconnect the device.")
+	UITheme.style_button(options, UITheme.PURPLE_MID)
+	options.pressed.connect(_on_options_pressed)
+	buttons.add_child(options)
+	play_on.grab_focus()  # the keyboard is the card's, not a HUD button's under it
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE  # hidden while a round plays
+
+
+# ── RESTART ROUND (DEVICE_REMEDIATION_DESIGN.md section 4) ──
+
+
+# Keeps what the round about to load begins from: coins, bonus score, owned items and running effects, and
+# the run's flags, counters, pool clips and mini-game attempts. Before its opening gift, interest or toll,
+# which RESTART ROUND then pays once, against this state.
+func _take_the_round_start() -> void:
+	_safe_words_used_this_round = 0
+	_restarts_of_this_round = _restarts_resumed_into_round
+	_restarts_resumed_into_round = 0
+	_round_start = {
+		"node_id": GameState.CurrentNodeId(),
+		"coins": CoinService.Balance,
+		"bonus_score": ScoreService.BonusScore,
+		"inventory": InventoryService.CaptureRoundStart(),
+		"run_state": GameState.CaptureRoundStart(),
+	}
+
+
+# Whether the round on screen can be restarted: its start is known, and it is playing, not ending, and not
+# a round played after "I came".
+func _can_restart_round() -> bool:
+	if _round_start.is_empty() or _finishing or _round_is_ending():
+		return false
+	return str(_round_start.get("node_id", "")) == GameState.CurrentNodeId()
+
+
+# RESTART ROUND: the round is ended without being played out (no score banked, nothing paid, nothing
+# logged), everything it began from is put back, and it is loaded again with the rolls it had. Not a new
+# round: the round's number stays as it is. If the stroker is still gone, the round is held again at its
+# first frame, under the same card.
+func _restart_round() -> void:
+	if not _can_restart_round():
+		return
+	_round_ended_guard = true  # nothing else ends this pass
+	_device_hold_run += 1  # a try at the device still under way is not answered for this round
+	_hud_held_for_transition = true  # the HUD comes back under the cover, not in front of the player
+	_hide_finish_button()
+	_drop_device_hold()
+	_remove_warmup_skip_button()
+	_end_timer.stop()  # a round without video ends on this timer, which must not end the next pass
+	_finish_round_timeline()
+	_handy_stop()
+	_autoblow_stop()
+	ScoreService.DiscardRound()
+	FunscriptPlayer.Stop()
+	# Stopped, not left paused: the round as it reloads un-pauses the player before its new clip is loaded,
+	# and an effect round shows its reveal card in between, over whatever clip is still there.
+	_video.stop()
+	_exit_boss_mode()
+	# The effect clock stays stopped through the fade: what the round began from goes back under the cover,
+	# clock and all, as the round is loaded again.
+	InventoryService.SetPaused(true)
+	_rolls_to_replay = _round_rolls.duplicate(true)
+	# Never empty, so a round that rolled nothing still reads as a restart when it is loaded again and keeps
+	# the start (and the restart count) it has.
+	_rolls_to_replay["restarted"] = true
+	_restarts_this_run += 1
+	_restarts_of_this_round += 1
+	print("GameLoop: round restarted (%d in this run)" % _restarts_this_run)
+	await _transition_swap(_reload_the_restarted_round)
+
+
+# Under the cover of the restart's transition: what the round began from is put back, and it is loaded again.
+func _reload_the_restarted_round() -> void:
+	_put_back_the_round_start()
+	InventoryService.SetPaused(false)
+	_load_current_item()
+
+
+func _put_back_the_round_start() -> void:
+	CoinService.SetBalance(int(_round_start.get("coins", CoinService.Balance)))
+	ScoreService.RestoreBonusScore(int(_round_start.get("bonus_score", ScoreService.BonusScore)))
+	InventoryService.RestoreRoundStart(_round_start.get("inventory", {}))
+	GameState.RestoreRoundStart(_round_start.get("run_state", {}))
+	# A Safe Word used in the round made a save, which stays: the word is spent, as it would be without the
+	# restart. Given back, it would be a save for nothing.
+	for _used: int in _safe_words_used_this_round:
+		_take_one_safe_word()
+
+
+func _take_one_safe_word() -> void:
+	for owned: Variant in InventoryService.GetItems():
+		if owned is Dictionary and str((owned as Dictionary).get("kind", "")) == "save_now":
+			InventoryService.ConsumeItem(str((owned as Dictionary).get("id", "")))
+			return
+
+
+# PLAY ON WITHOUT IT: the round resumes with no stroker, and this drop is not held for again.
+func _play_on_without_the_stroker() -> void:
+	_playing_on_without = str(_device_health.stroker().get("id", ""))
+	_end_device_hold(false)
+
+
+# The card while it waits: that the round is held at no cost, and that FHJ is trying to get the device back.
+func _show_the_tries() -> void:
+	if _device_card_status == null:
+		return
+	var trying: String = (
+		"Trying to reconnect…"
+		if _stroker_tries == 0
+		else "Trying to reconnect… (tried %d times)" % _stroker_tries
+	)
+	var what_waits: String = (
+		"This screen is waiting" if _hold_is_over_a_screen else "The round is paused"
+	)
+	_device_card_status.text = (
+		"%s, at no cost to your score. %s It carries on when the device is back."
+		% [what_waits, trying]
+	)
+
+
+func _try_to_get_the_stroker_back_when_due() -> void:
+	if _stroker_try_in_flight or Time.get_ticks_msec() < _next_stroker_try_ms:
+		return
+	_try_to_get_the_stroker_back()
+
+
+# One try at getting the stroker back, in the way that suits it. Nothing it does moves the device: the round
+# starts on it again only when the count-in is over.
+# - Serial: the port it was on is opened again, once the system lists it.
+# - Intiface: connect to Intiface again if it closed, else ask it now and then to look for devices.
+# - The Handy and the Autoblow: asked whether the device itself answers.
+# A serial or Intiface device that is back reports it through its own signals; the other two through this.
+func _try_to_get_the_stroker_back() -> void:
+	_stroker_try_in_flight = true
+	_stroker_tries += 1
+	var hold_run: int = _device_hold_run
+	var stroker_id: String = str(_device_health.stroker().get("id", ""))
+	var answered: bool = false
+	if stroker_id == DeviceHealth.HANDY_ID:
+		answered = await HandyService.device_answers()
+	elif stroker_id == DeviceHealth.AUTOBLOW_ID:
+		answered = await AutoblowService.connect_and_check()
+	elif stroker_id == DeviceHealth.SERIAL_ID:
+		_open_the_serial_port_again()
+	elif DeviceHealth.is_intiface_id(stroker_id):
+		_reach_the_intiface_device()
+	if not is_inside_tree() or hold_run != _device_hold_run:
+		return  # the scene is gone, or another hold has begun: its own tries answer for it
+	_stroker_try_in_flight = false
+	var still_the_stroker: bool = str(_device_health.stroker().get("id", "")) == stroker_id
+	if not _device_hold:
+		# PLAY ON was pressed while this try was under way, and the device answered: the answer set a new
+		# session up on it, so the round is started on it again there and then.
+		if answered and still_the_stroker and not _round_is_ending():
+			_device_heard_from(stroker_id)
+			if not (_paused or _options_open):
+				_start_the_stroker_again()
+		return
+	if answered and still_the_stroker:
+		_device_heard_from(stroker_id)
+	var now: int = Time.get_ticks_msec()
+	var gone_for_secs: float = (now - _device_hold_began_ms) / 1000.0
+	_next_stroker_try_ms = now + int(DeviceHealth.retry_delay_secs(gone_for_secs) * 1000.0)
+	if _count_in_ends_ms == 0:
+		_show_the_tries()  # not over the count
+
+
+func _open_the_serial_port_again() -> void:
+	var port: String = _last_serial_port
+	if port == "":
+		port = SettingsService.get_serial_port()
+	if port == "":
+		return
+	for listed: String in SerialDeviceService.GetAvailablePorts():
+		if listed.nocasecmp_to(port) == 0:
+			SerialDeviceService.Connect(listed, SettingsService.get_serial_baud())
+			return
+	# Not listed: not plugged in yet.
+
+
+# Connects to Intiface afresh, as CONNECT in Options does, and between connections asks it to look for
+# devices. A fresh connection is made when Intiface reads as closed, and also after a look found nothing: a
+# connection that Intiface closed (it was stopped and started again) can still read as open here, and every
+# command on it then fails without a word (seen 2026-12-04). One connection attempt at a time.
+func _reach_the_intiface_device() -> void:
+	var now: int = Time.get_ticks_msec()
+	if now - _last_intiface_connect_ms < INTIFACE_CONNECT_GIVES_UP_MS:
+		return  # the last attempt may still be under way
+	var looked_since_connecting: bool = _last_intiface_scan_ms > _last_intiface_connect_ms
+	var looked_long_enough: bool = now - _last_intiface_scan_ms >= INTIFACE_SCAN_EVERY_MS
+	if not ButtplugService.BpConnected or (looked_since_connecting and looked_long_enough):
+		var address: String = SettingsService.get_intiface_address()
+		if address == "":
+			return
+		_last_intiface_connect_ms = now
+		print("GameLoop: connecting to Intiface again at %s" % address)
+		ButtplugService.ConnectToIntiface(address)
+	elif looked_long_enough:
+		_last_intiface_scan_ms = now
+		print("GameLoop: asking Intiface to look for devices")
+		ButtplugService.StartScan()
+
+
+# The stroker is back: the card says so and counts down, and the round carries on when the count is out.
+func _begin_counting_in() -> void:
+	_count_in_ends_ms = Time.get_ticks_msec() + COUNT_IN_SECS * 1000
+	if _device_card_title != null:
+		_device_card_title.text = (
+			"%s IS BACK" % str(_device_health.stroker().get("name", "")).to_upper()
+		)
+		UITheme.style_label(_device_card_title, UITheme.SUCCESS, 22, true)
+	if _device_card_status != null:
+		_device_card_status.text = (
+			"It carries on from here."
+			if _hold_is_over_a_screen
+			else "The round carries on where it stopped."
+		)
+	if _device_card_play_on != null:
+		_device_card_play_on.visible = false
+	if _device_card_resume_now != null:
+		_device_card_resume_now.visible = true
+		_device_card_resume_now.grab_focus()
+	_show_the_count()
+
+
+func _show_the_count() -> void:
+	if _device_card_advice == null:
+		return
+	var secs_left: int = ceili((_count_in_ends_ms - Time.get_ticks_msec()) / 1000.0)
+	_device_card_advice.text = "Carrying on in %d…" % maxi(1, secs_left)
+
+
+# It dropped again during the count: the card goes back to waiting for it.
+func _stop_counting_in() -> void:
+	_count_in_ends_ms = 0
+	var the_stroker: Dictionary = _device_health.stroker()
+	if _device_card_title != null:
+		_device_card_title.text = DeviceHealth.title_of(str(the_stroker.get("name", "")))
+		UITheme.style_label(_device_card_title, UITheme.AMBER, 22, true)
+	if _device_card_advice != null:
+		_device_card_advice.text = DeviceHealth.advice_for(str(the_stroker.get("reason", "")))
+	if _device_card_resume_now != null:
+		_device_card_resume_now.visible = false
+	if _device_card_play_on != null:
+		_device_card_play_on.visible = true
+		_device_card_play_on.grab_focus()
+	_show_the_tries()
+
+
+# Intiface connected or closed, or one of its devices came or went. Each routed Intiface device is
+# working or dropped according to whether Intiface lists it now, and when one of them has just turned up,
+# perhaps under another number, the round's routing is worked out again at once so that it moves.
+func _on_intiface_changed() -> void:
+	if _reconcile_intiface_devices():
+		FunscriptPlayer.ResolveOutputAgain()
+	_refresh_device_warning()
+
+
+# Intiface refused or failed something. Written down while a round is held for a device, when FHJ is the
+# one asking: Options shows its own errors.
+func _on_intiface_error(message: String) -> void:
+	if _device_hold:
+		print("GameLoop: Intiface: %s" % message)
+
+
+# Marks each routed Intiface device by whether Intiface lists it. True when one that was not listed is.
+func _reconcile_intiface_devices() -> bool:
+	var listed: Dictionary = {}
+	for entry: Variant in ButtplugService.GetDeviceCatalog():
+		listed[str((entry as Dictionary).get("id", ""))] = true
+	var reason: String = (
+		DeviceHealth.REASON_DEVICE if ButtplugService.BpConnected else DeviceHealth.REASON_SERVER
+	)
+	var one_turned_up: bool = false
+	for id: String in _device_health.ids():
+		if not DeviceHealth.is_intiface_id(id):
+			continue
+		if not listed.has(id):
+			_device_dropped(id, reason)
+		elif str(_device_health.device(id)["state"]) != DeviceHealth.STATE_WORKING:
+			one_turned_up = true
+			_device_heard_from(id)
+	return one_turned_up
+
+
+# The Handy's stream is taking points again after a drop. When it came back on a top-up, it is seated
+# again where the video is: what was sent while it took nothing was lost, and the device is somewhere else.
+func _on_handy_came_back(needs_reseating: bool) -> void:
+	_device_heard_from(DeviceHealth.HANDY_ID)
+	if needs_reseating and _handy_ready and not (_paused or _options_open or _device_hold):
+		_handy_resume()
+
+
+# The Autoblow was asked to start or stop its script and did, or did not, answer: the only moments a drop
+# of it can be seen, with the service's own check every few seconds while the script plays.
+func _on_autoblow_answered(ok: bool) -> void:
+	if ok:
+		_device_heard_from(DeviceHealth.AUTOBLOW_ID)
+	else:
+		_autoblow_ready = false  # whatever it was playing, it is not playing it now
+		_device_dropped(DeviceHealth.AUTOBLOW_ID, DeviceHealth.REASON_UNKNOWN)
 
 
 func _nudge_serial_delay(delta: int) -> void:
-	var v: int = clampi(SettingsService.get_serial_delay_ms() + delta, -500, 500)
+	var v: int = clampi(
+		SettingsService.get_serial_delay_ms() + delta, -DELAY_HOTKEY_LIMIT_MS, DELAY_HOTKEY_LIMIT_MS
+	)
 	SettingsService.set_serial_delay_ms(v)
 	SettingsService.save()
 	FunscriptPlayer.SetSerialDelay(v)
@@ -6367,7 +8037,11 @@ func _nudge_serial_delay(delta: int) -> void:
 
 
 func _nudge_intiface_delay(delta: int) -> void:
-	var v: int = clampi(SettingsService.get_intiface_delay_ms() + delta, -500, 500)
+	var v: int = clampi(
+		SettingsService.get_intiface_delay_ms() + delta,
+		-DELAY_HOTKEY_LIMIT_MS,
+		DELAY_HOTKEY_LIMIT_MS
+	)
 	SettingsService.set_intiface_delay_ms(v)
 	SettingsService.save()
 	FunscriptPlayer.SetIntifaceDelay(v)
@@ -6410,6 +8084,7 @@ func _on_inventory_pressed() -> void:
 	if is_instance_valid(_session_panel):
 		_session_panel.close()
 	_inventory_panel = InventoryPanelScene.instantiate()
+	_inventory_panel.journey_style = StyleInEffect.in_effect()
 	_inventory_panel.closed.connect(_on_inventory_closed)
 	add_child(_inventory_panel)
 
@@ -6426,7 +8101,9 @@ func _on_coin_balance_changed(_balance: int) -> void:
 # HUD fill during setup so the coins don't pulse before the run begins.
 func _refresh_coin_label(instant: bool = false) -> void:
 	var balance: int = CoinService.Balance
-	_animate_counter(_coin_lbl, _coin_shown, balance, "♦ %d", UITheme.AMBER, instant)
+	_animate_counter(
+		_coin_lbl, _coin_shown, balance, "♦ %d", _meaning_on_hud_bar(UITheme.AMBER), instant
+	)
 	_coin_shown = balance
 
 
@@ -6475,22 +8152,11 @@ func _make_chip(effect: Dictionary) -> Control:
 	else:
 		accent = UITheme.AMBER
 	var chip: PanelContainer = PanelContainer.new()
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = Color(accent.r, accent.g, accent.b, 0.12)
-	s.border_color = accent
-	s.border_width_left = 1
-	s.border_width_right = 1
-	s.border_width_top = 1
-	s.border_width_bottom = 1
-	s.content_margin_left = 10
-	s.content_margin_right = 10
-	s.content_margin_top = 4
-	s.content_margin_bottom = 4
-	chip.add_theme_stylebox_override("panel", s)
+	chip.add_theme_stylebox_override(
+		"panel", _chip_box(accent, _plain_chip_box(accent, EFFECT_CHIP_WASH))
+	)
 
-	var lbl: Label = Label.new()
-	lbl.add_theme_color_override("font_color", accent)
-	lbl.add_theme_font_size_override("font_size", 11)
+	var lbl: Label = _make_chip_label(accent)
 	lbl.set_meta("effect_id", effect.get("id", ""))
 	_update_chip_text(lbl, effect)
 	chip.add_child(lbl)
@@ -6535,24 +8201,43 @@ func _update_chip_countdowns() -> void:
 
 # The HUD chip shown while an override owns the device. Toxic-green to match the override visual
 # language; counts down the remaining bundle time like an effect chip.
+# A chip's box: under a style, a plate of it edged in what the effect means; otherwise `plain`, as ever.
+func _chip_box(meaning: Color, plain: StyleBoxFlat) -> StyleBoxFlat:
+	return HudStyle.chip_box(meaning, _journey_look(), plain)
+
+
+# A chip in the app's own look: a faint wash of `accent` inside a thin line of it, with rounded ends.
+func _plain_chip_box(accent: Color, wash: float) -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = Color(accent, wash)
+	box.border_color = accent
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(UITheme.PANEL_RADIUS)
+	box.content_margin_left = EFFECT_CHIP_PAD_X
+	box.content_margin_right = EFFECT_CHIP_PAD_X
+	box.content_margin_top = EFFECT_CHIP_PAD_Y
+	box.content_margin_bottom = EFFECT_CHIP_PAD_Y
+	return box
+
+
+# The words on a chip, in the colour that says what kind of effect it is. The app's own look letters them in the
+# button font, like every other small label that names something.
+func _make_chip_label(accent: Color) -> Label:
+	var label: Label = Label.new()
+	label.add_theme_color_override("font_color", _meaning_on_plate(accent))
+	label.add_theme_font_size_override("font_size", EFFECT_CHIP_FONT_SIZE)
+	if _journey_look().is_apps_own:
+		label.add_theme_font_override("font", UITheme.button_font())
+	return label
+
+
 func _make_override_chip() -> Control:
 	var accent: Color = UITheme.TOXIC_GREEN
 	var chip: PanelContainer = PanelContainer.new()
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = Color(accent.r, accent.g, accent.b, 0.14)
-	s.border_color = accent
-	s.border_width_left = 1
-	s.border_width_right = 1
-	s.border_width_top = 1
-	s.border_width_bottom = 1
-	s.content_margin_left = 10
-	s.content_margin_right = 10
-	s.content_margin_top = 4
-	s.content_margin_bottom = 4
-	chip.add_theme_stylebox_override("panel", s)
-	var lbl: Label = Label.new()
-	lbl.add_theme_color_override("font_color", accent)
-	lbl.add_theme_font_size_override("font_size", 11)
+	chip.add_theme_stylebox_override(
+		"panel", _chip_box(accent, _plain_chip_box(accent, OVERRIDE_CHIP_WASH))
+	)
+	var lbl: Label = _make_chip_label(accent)
 	lbl.text = _override_chip_text()
 	chip.add_child(lbl)
 	chip.set_meta("chip_label", lbl)
@@ -6604,25 +8289,26 @@ func _apply_layout() -> void:
 	_hud_bar.offset_bottom = 0
 
 	_hud_layout.add_theme_constant_override("separation", 16)
-	_round_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_round_name_and_rule()
 
-	# Progress bar — centered thin strip at the very bottom of the screen
-	_progress.anchor_left = 0.1
-	_progress.anchor_right = 0.9
+	# Progress: a thin line across the whole screen, on the bar's top edge.
+	_progress.anchor_left = 0.0
+	_progress.anchor_right = 1.0
 	_progress.anchor_top = 1.0
 	_progress.anchor_bottom = 1.0
 	_progress.offset_left = 0
 	_progress.offset_right = 0
-	_progress.offset_top = -7
-	_progress.offset_bottom = -1
+	_progress.offset_top = -(HUD_BAR_HEIGHT + PROGRESS_LINE_HEIGHT)
+	_progress.offset_bottom = -HUD_BAR_HEIGHT
+	_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	# Effect chips — row pinned just above the progress bar, centred.
+	# Effect chips: a row across the middle of the bar, centred.
 	_chips_row.anchor_left = 0.0
 	_chips_row.anchor_right = 1.0
 	_chips_row.anchor_top = 1.0
 	_chips_row.anchor_bottom = 1.0
-	_chips_row.offset_top = -42
-	_chips_row.offset_bottom = -12
+	_chips_row.offset_top = -(HUD_BAR_HEIGHT + CHIPS_ROW_HEIGHT) / 2.0
+	_chips_row.offset_bottom = -(HUD_BAR_HEIGHT - CHIPS_ROW_HEIGHT) / 2.0
 	_chips_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_chips_row.add_theme_constant_override("separation", 8)
 	_chips_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -6668,6 +8354,26 @@ func _apply_layout() -> void:
 	_device_warning_banner.add_child(_device_warning_label)
 
 
+# The HUD bar reads left to right: the round's number, its name (which takes the room left over), the
+# counters together, a thin rule, then the buttons.
+func _build_round_name_and_rule() -> void:
+	_round_name_lbl = Label.new()
+	_round_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_round_name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_round_name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_round_name_lbl.clip_text = true
+	_round_name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_hud_layout.add_child(_round_name_lbl)
+	_hud_layout.move_child(_round_name_lbl, _round_lbl.get_index() + 1)
+
+	_hud_rule = ColorRect.new()
+	_hud_rule.custom_minimum_size = Vector2(1, HUD_RULE_HEIGHT)
+	_hud_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hud_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layout.add_child(_hud_rule)
+	_hud_layout.move_child(_hud_rule, _pause_btn.get_index())
+
+
 # ---------------------------------------------------------------------------
 # Theme
 # ---------------------------------------------------------------------------
@@ -6686,51 +8392,107 @@ func _apply_theme() -> void:
 	bar_style.border_width_top = 1
 	bar_style.content_margin_left = 20
 	bar_style.content_margin_right = 20
-	bar_style.content_margin_top = 14
-	bar_style.content_margin_bottom = 14
-	_hud_bar.add_theme_stylebox_override("panel", bar_style)
+	bar_style.content_margin_top = HudStyle.BAR_PAD_Y
+	bar_style.content_margin_bottom = HudStyle.BAR_PAD_Y
+	var look: JourneyStyle = _journey_look()
+	_hud_bar.add_theme_stylebox_override("panel", HudStyle.bar_box(look, bar_style))
+	# Connected once, however often the HUD is restyled; it draws nothing for a style with no picture.
+	if not _hud_bar.draw.is_connected(_draw_hud_bar_picture):
+		_hud_bar.draw.connect(_draw_hud_bar_picture)
+	_hud_bar.queue_redraw()
 
-	_round_lbl.add_theme_color_override("font_color", UITheme.WHITE_SOFT)
-	_round_lbl.add_theme_font_size_override("font_size", 13)
+	_round_lbl.add_theme_font_size_override("font_size", HudStyle.BAR_ROUND_FONT_SIZE)
 	_round_lbl.uppercase = true
+	HudStyle.make_heading(_round_lbl, _hud_text_colour(), look)
+	_round_name_lbl.add_theme_color_override("font_color", look.quiet_words(UITheme.PURPLE_TEXT))
+	_round_name_lbl.add_theme_font_size_override("font_size", HudStyle.BAR_ROUND_FONT_SIZE)
+	_round_name_lbl.uppercase = true
+	_hud_rule.color = look.apps_own_or(UITheme.BORDER, look.edge)
 
-	_score_lbl.add_theme_color_override("font_color", UITheme.MAGENTA)
-	_score_lbl.add_theme_font_size_override("font_size", 13)
+	_score_lbl.add_theme_color_override("font_color", _score_colour())
 	_score_lbl.uppercase = true
-
-	_coin_lbl.add_theme_color_override("font_color", UITheme.COIN)
-	_coin_lbl.add_theme_font_size_override("font_size", 13)
+	_coin_lbl.add_theme_color_override("font_color", _meaning_on_hud_bar(UITheme.COIN))
 	_coin_lbl.uppercase = true
+	for figure: Label in [_coin_lbl, _score_lbl]:
+		HudStyle.letter_bar_figure(figure, look)
+		ButtonLetters.centre_label(figure)
 
 	_style_progress()
-	_style_button(_pause_btn, UITheme.PURPLE_BRIGHT)
-	_style_button(_inv_btn, UITheme.AMBER)
-	_style_button(_menu_btn, UITheme.MAGENTA)
-	_style_button(_options_btn, UITheme.PURPLE_MID)
+	# A typeface a style gave these the last time the HUD was styled doesn't outlive that style.
+	for bar_button: Button in [_pause_btn, _inv_btn, _menu_btn, _options_btn]:
+		bar_button.remove_theme_font_override("font")
+	# Under a style PAUSE and INVENTORY are what a player reaches for, so they take the accent, and the two ways
+	# out are quieter. The app's own look gives every button one rank, and leaves MENU as words only.
+	HudStyle.style_bar_button(_pause_btn, look.accent, look, UITheme.PURPLE_BRIGHT)
+	HudStyle.style_bar_button(_inv_btn, look.accent, look, UITheme.PURPLE_BRIGHT)
+	HudStyle.style_bar_button(_options_btn, look.second, look, UITheme.PURPLE_BRIGHT)
+	HudStyle.style_bar_leave_button(_menu_btn, look)
+	for bar_button: Button in [_pause_btn, _inv_btn, _menu_btn, _options_btn]:
+		_centre_bar_button_letters(bar_button)
 
 
-# Thin delegate to UITheme — the canonical styling lives there.
-func _style_button(btn: Button, accent: Color) -> void:
-	UITheme.style_button_subtle(btn, accent, 14, 8, 13, true)
+# The panel the styled map sits in, edge to edge of the screen but for MAP_PANEL_MARGIN. It comes in two layers:
+# the panel's surface under the map (`frame_only` false), and its frame's own lines over it (`frame_only` true).
+func _make_map_panel(look: JourneyStyle, frame_only: bool) -> Panel:
+	var panel: Panel = Panel.new()
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = MAP_PANEL_MARGIN
+	panel.offset_top = MAP_PANEL_MARGIN
+	panel.offset_right = -MAP_PANEL_MARGIN
+	panel.offset_bottom = -MAP_PANEL_MARGIN
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if frame_only:
+		panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		panel.draw.connect(func() -> void: StylePanel.draw_frame(panel, look))
+	else:
+		panel.add_theme_stylebox_override("panel", MapStyle.panel_box(look))
+		panel.draw.connect(
+			func() -> void:
+				StylePanel.draw_picture_in(panel, StylePanel.picture_area(panel.size, look), look)
+		)
+	return panel
+
+
+# Puts a HUD bar button's letters on the same line as its neighbours', whatever symbol its label carries
+# (ButtonLetters). Under the app's own look as well: the symbols are the same there.
+func _centre_bar_button_letters(button: Button) -> void:
+	ButtonLetters.centre(button, HudStyle.BAR_BUTTON_PAD_Y, HudStyle.BAR_BUTTON_PAD_Y)
+
+
+# SKIP WARMUP: cyan in the app's own look, a style's accent under one.
+func _skip_warmup_colour() -> Color:
+	var look: JourneyStyle = _journey_look()
+	return look.apps_own_or(UITheme.CYAN, look.accent)
+
+
+# The style's picture along the HUD bar. Docked edge to edge, so it runs the bar's whole length, under its top
+# edge.
+func _draw_hud_bar_picture() -> void:
+	StylePanel.draw_picture_in(
+		_hud_bar, Rect2(Vector2.ZERO, _hud_bar.size).grow_side(SIDE_TOP, -1.0), _journey_look()
+	)
+
+
+# The round's name and the timer on the HUD bar.
+func _hud_text_colour() -> Color:
+	return _journey_look().text
+
+
+# The score on the HUD bar: the style's accent, where the app's own is magenta.
+func _score_colour() -> Color:
+	return _journey_look().accent_words(UITheme.MAGENTA)
 
 
 func _style_progress() -> void:
+	# A line across the whole screen has no ends to round.
 	var bg: StyleBoxFlat = StyleBoxFlat.new()
-	bg.bg_color = Color(0.08, 0.0, 0.12, 0.8)
-	bg.corner_radius_top_left = 4
-	bg.corner_radius_top_right = 4
-	bg.corner_radius_bottom_left = 4
-	bg.corner_radius_bottom_right = 4
-
+	bg.bg_color = Color(UITheme.PURPLE_DARK, 0.85)
 	var fill: StyleBoxFlat = StyleBoxFlat.new()
 	fill.bg_color = UITheme.PURPLE_BRIGHT
-	fill.corner_radius_top_left = 4
-	fill.corner_radius_top_right = 4
-	fill.corner_radius_bottom_left = 4
-	fill.corner_radius_bottom_right = 4
 
-	_progress.add_theme_stylebox_override("background", bg)
-	_progress.add_theme_stylebox_override("fill", fill)
+	var look: JourneyStyle = _journey_look()
+	_progress.add_theme_stylebox_override("background", HudStyle.progress_track_box(look, bg))
+	_progress.add_theme_stylebox_override("fill", HudStyle.progress_fill_box(look, fill))
 	_progress.min_value = 0.0
 	_progress.max_value = 1.0
 	_progress.show_percentage = false
