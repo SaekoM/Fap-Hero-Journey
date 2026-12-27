@@ -27,6 +27,12 @@ FORUM_URL = 'https://discuss.eroscripts.com/c/software/journeys/45'
 # The Discord invite. While it is empty, links to the Discord are shown as plain words.
 DISCORD_URL = 'https://discord.gg/7mm59JGZSp'
 SITE_NAME = 'Fap Hero Journey'
+# Where the site is published. Pages link to each other by relative paths; only the page-not-found page
+# (which is shown at any address) and the link previews need the whole address.
+SITE_URL = 'https://saekom.github.io/Fap-Hero-Journey/'
+# The picture shown when a link to the site is pasted into Discord or a forum. No file, no picture.
+PREVIEW_PICTURE = 'assets/img/preview.png'
+PREVIEW_PICTURE_SIZE = (1200, 630)
 
 # The four groups of guides, in the order the site lists them: folder, name, one line about it.
 TRACKS = [
@@ -587,6 +593,7 @@ class Site:
             write(os.path.join(OUT_DIR, page.url), self._guide_page(page))
         write(os.path.join(OUT_DIR, 'changelog.html'), self._changelog_page())
         write(os.path.join(OUT_DIR, 'index.html'), self._home_page())
+        write(os.path.join(OUT_DIR, '404.html'), self._not_found_page())
         write(os.path.join(OUT_DIR, 'assets', 'search-index.js'), self._search_index())
         write(os.path.join(OUT_DIR, '.nojekyll'), '')
         write(os.path.join(OUT_DIR, '.gdignore'), '')
@@ -635,17 +642,33 @@ class Site:
 
     # Pages ------------------------------------------------------------------
 
-    def _fill(self, url, title, description, body_class, body):
-        root = relative(url, '')
+    def _fill(self, url, title, description, body_class, body, root=None):
+        """The page frame round `body`. `root` is the way from the page to the site's top: worked out from
+        `url` unless the page is shown at addresses other than its own."""
+        if root is None:
+            root = relative(url, '')
         discord = '<a href="%s">Discord</a>' % DISCORD_URL if DISCORD_URL else ''
         page = self.shell
         for name, value in (
             ('title', html.escape(title)), ('description', html.escape(description)), ('class', body_class),
             ('body', body), ('version', self.release), ('repo', REPO_URL), ('download', DOWNLOAD_URL),
             ('forum', FORUM_URL), ('discord_link', discord), ('root', root),
+            ('preview', self._link_preview(url, title, description)),
         ):
             page = page.replace('{{%s}}' % name, value)
         return page
+
+    @staticmethod
+    def _link_preview(url, title, description):
+        """The tags a chat or forum reads to show a card for a pasted link."""
+        address = SITE_URL + ('' if url == 'index.html' else url)
+        tags = [('og:site_name', SITE_NAME), ('og:type', 'website'), ('og:title', title),
+                ('og:description', description), ('og:url', address)]
+        if os.path.isfile(os.path.join(SOURCE_DIR, 'img', os.path.basename(PREVIEW_PICTURE))):
+            tags += [('og:image', SITE_URL + PREVIEW_PICTURE), ('og:image:width', str(PREVIEW_PICTURE_SIZE[0])),
+                     ('og:image:height', str(PREVIEW_PICTURE_SIZE[1])), ('twitter:card', 'summary_large_image')]
+        return '\n'.join('<meta %s="%s" content="%s">' % ('name' if name.startswith('twitter') else 'property',
+                                                            name, html.escape(value)) for name, value in tags)
 
     def _guide_page(self, page):
         if page.key == INDEX_KEY:
@@ -762,6 +785,29 @@ class Site:
             body = body.replace('{{%s}}' % name, value)
         description = 'Play branching, scripted journeys with your device, and build your own.'
         return self._fill('index.html', SITE_NAME, description, 'home', body)
+
+    def _not_found_page(self):
+        """GitHub Pages shows 404.html for every address that has no page, whatever folder the address is
+        in, so its links are whole addresses."""
+        first = {folder: pages_of(self.pages, folder)[0].url for folder, _, _ in TRACKS}
+        body = '''
+<main class="lost">
+  <img src="%(root)sassets/img/gem.png" alt="" width="96" height="96">
+  <h1>This road leads nowhere</h1>
+  <p>There is no page at this address. It may have moved, or the link may be mistyped.</p>
+  <div class="buttons">
+    <a class="primary" href="%(root)sindex.html">BACK TO THE START</a>
+    <a class="quiet" href="%(root)sguides/index.html">ALL THE GUIDES</a>
+  </div>
+  <p class="small">Or search the guides in the box at the top, or jump in:
+    <a href="%(root)s%(play)s">Play</a> ·
+    <a href="%(root)s%(randomize)s">Randomize</a> ·
+    <a href="%(root)s%(build)s">Build</a> ·
+    <a href="%(root)sguides/reference/troubleshooting.html">Troubleshooting</a></p>
+</main>''' % {'root': SITE_URL, 'play': first['player'], 'randomize': first['randomizer'],
+              'build': first['authoring']}
+        return self._fill('404.html', 'Page not found · ' + SITE_NAME, 'There is no page at this address.', 'guide',
+                          body, root=SITE_URL)
 
     # Search -----------------------------------------------------------------
 

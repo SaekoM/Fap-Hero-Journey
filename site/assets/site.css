@@ -200,3 +200,11 @@ body.home .search{display:none}
   .bar nav a:not(.dl){font-size:12px}
   .route{grid-template-columns:1fr}
 }
+
+/* The page-not-found page */
+.lost{max-width:640px;margin:0 auto;padding:90px 24px 110px;text-align:center}
+.lost img{width:96px;height:96px;filter:drop-shadow(0 0 26px rgba(178,30,255,.55))}
+.lost h1{font:800 34px/1.2 var(--head);letter-spacing:.02em;margin:22px 0 10px}
+.lost p{color:var(--body);margin:0 0 26px}
+.lost .buttons{justify-content:center;margin:0 0 30px}
+.lost .small{font-size:14px;color:var(--hint)}
