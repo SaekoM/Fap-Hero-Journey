@@ -403,6 +403,13 @@
 - **Boss Health Left in a rule reads what the bar shows.** On a TIME bar that is the clip's progress, as the
   boss fight's preview already tested it; the round itself used to read score against the target there. A TIME
   bar no longer heals or shows RECOVERING while paused.
+- **HOW THE ROUND CAN END is two cards.** **IF THE PLAYER WINS** is framed in green and **IF THE BOSS WINS** in
+  red, and both read in the same order: one line saying when it happens, **Flag to raise**, **What plays** with
+  its **＋ CAST** and **＋ AUDIO** buttons, and an amber ⚠ line when something needs your attention. The full
+  explanation of each is on hover. An ending with no blocks says which banner shows in its place.
+- **Ease in and Ease out say what they do when hovered**, on effect, cast and audio blocks. On an effect block
+  they only show once the block has a screen or sound effect, because stroke and score effects are never eased.
+- **Time stamps on the boss fight's ruler no longer overlap** the stamps at its two ends.
 
 ### ◆ A new front door
 
@@ -515,6 +522,7 @@
   gets its own warning.
 - **The attempt pips under a boss's health bar are labelled ATTEMPTS**, and a TIME bar, which never replays, no
   longer shows pips for an attempts value left over from SCORE.
+- **A boss's score multiplier chip shows its number**: **SCORE ×1.5** where it used to read **SCORE ×**.
 - **The "⚔ ENCOUNTER!" card names the encounter** it rolled, when its author gave it a name: the name fades in
   under the heading before the card clears. Unnamed encounters, and names that are only the video's file name,
   play the card as before.
