@@ -1226,6 +1226,10 @@ static func install_from_zip(
 		# Whole-entry read: the engine offers nothing else, which is the limitation the caller warned
 		# about. A failure here is far more likely to be memory than disk.
 		var data: PackedByteArray = reader.read_file(str(e["zip_path"]))
+		if data.is_empty() and JourneyZip.must_have_bytes(str(e["rel"])):
+			reader.close()
+			JourneyData.delete_dir_recursive(staging_abs)
+			return _err(UNREADABLE_IN_ZIP % str(e["rel"]))
 		var out: FileAccess = FileAccess.open(dst, FileAccess.WRITE)
 		var written: bool = out != null and out.store_buffer(data)
 		if out != null:
@@ -1266,6 +1270,11 @@ static func install_from_zip(
 			"The journey's folder could not be written or replaced (is one of its files open in another program?). Nothing was changed."
 		)
 	return {"ok": true, "error": "", "folder": journeys_root + "/" + folder_name}
+
+
+# A file the zip reader gave nothing for (JourneyZip.must_have_bytes). Written as it came, it would be an
+# empty video or script in a journey that looks installed.
+const UNREADABLE_IN_ZIP: String = "%s could not be read from the zip: it is over 2 GB, or packed in a way the app cannot unpack. Nothing was changed.\n\nUnpack the zip into your journeys folder with your usual archive tool, or ask the author for an .fhj."
 
 
 # Whether a file found in a journey's folder inside a zip is installed with it. The release records (and

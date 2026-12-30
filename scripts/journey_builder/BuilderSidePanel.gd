@@ -564,6 +564,10 @@ const HINT_FONT_SIZE: int = 12
 static var forks_picked_at_in_tests: Dictionary = {}
 # A storyboard line's DIALOGUE box is as tall as its text, between these; a longer text scrolls.
 const DIALOGUE_MIN_LINES: int = 3
+const INSERT_NUMBER_TIP: String = (
+	"Writes a tag at the cursor that shows the player a number of the run: a counter, their coins,"
+	+ " the score so far, or how many of an item they hold. {laps} shows the counter called laps."
+)
 const DIALOGUE_MAX_LINES: int = 12
 
 
@@ -7131,11 +7135,14 @@ func _make_side_loop_editor(arr: Array, idx: int, reselect: Callable) -> Control
 	add_btn.pressed.connect(
 		func() -> void:
 			var list: Array = data.get("loop_conditions", [])
-			list.append(_default_loop_condition("repeats"))
+			list.append(LoopRules.new_rule(LoopRules.REPEATS))
 			data["loop_conditions"] = list
 			reselect.call(0)
 	)
 	col.add_child(add_btn)
+
+	if not conds.is_empty():
+		col.add_child(_loop_cap_field(data))
 
 	col.add_child(_side_section_separator())
 
@@ -7201,21 +7208,7 @@ func _loop_conditions_phrase(conds: Array, combine_all: bool) -> String:
 
 
 func _loop_condition_phrase(c: Dictionary) -> String:
-	match str(c.get("kind", "repeats")):
-		"repeats":
-			var n: int = int(c.get("count", 1))
-			return "the player has looped %d %s" % [n, "time" if n == 1 else "times"]
-		"counter":
-			var cn: String = str(c.get("counter", "")).strip_edges()
-			var name: String = cn if cn != "" else "a counter"
-			var verb: String = "drops to" if str(c.get("cmp", "gte")) == "lte" else "reaches"
-			return "%s %s %d" % [name, verb, int(c.get("threshold", 0))]
-		"flag":
-			var fn: String = str(c.get("flag", "")).strip_edges()
-			return "%s is set" % [fn if fn != "" else "a flag"]
-		"item":
-			return "the player has %s" % _loop_item_name(str(c.get("item", "")))
-	return "its rule is met"
+	return LoopRules.phrase(c, _loop_item_name(str(c.get("item", ""))))
 
 
 # The paired Loop Start's label (it carries no name, so just the marker name — or a note if unpaired).
@@ -7262,17 +7255,16 @@ func _make_loop_condition_row(data: Dictionary, ci: int, reselect: Callable) -> 
 
 	var head: HBoxContainer = HBoxContainer.new()
 	head.add_theme_constant_override("separation", 6)
-	var kinds: Array = ["repeats", "counter", "flag", "item"]
-	var kind_labels: Array = ["After N loops", "Counter ≥ value", "Flag is set", "Has item"]
+	var kinds: Array[String] = LoopRules.KINDS
 	var kind_dd: OptionButton = OptionButton.new()
 	for i: int in kinds.size():
-		kind_dd.add_item(str(kind_labels[i]), i)
-	kind_dd.selected = maxi(0, kinds.find(str(cond.get("kind", "repeats"))))
+		kind_dd.add_item(str(LoopRules.KIND_LABELS[kinds[i]]), i)
+	kind_dd.selected = maxi(0, kinds.find(LoopRules.kind_of(cond)))
 	kind_dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.style_option_button(kind_dd)
 	kind_dd.item_selected.connect(
 		func(i: int) -> void:
-			conds[ci] = _default_loop_condition(str(kinds[i]))
+			conds[ci] = LoopRules.new_rule(kinds[i])
 			reselect.call(0)
 	)
 	head.add_child(kind_dd)
@@ -7285,10 +7277,21 @@ func _make_loop_condition_row(data: Dictionary, ci: int, reselect: Callable) -> 
 	head.add_child(rm)
 	box.add_child(head)
 
-	match str(cond.get("kind", "repeats")):
-		"repeats":
+	match LoopRules.kind_of(cond):
+		LoopRules.REPEATS:
 			box.add_child(_loop_int_field("LOOP COUNT", cond, "count", 1))
-		"counter":
+		LoopRules.REPEATS_RANGE:
+			box.add_child(_loop_int_field("AT LEAST", cond, "min", 1))
+			box.add_child(_loop_int_field("AT MOST", cond, "max", 1))
+			(
+				box
+				. add_child(
+					_side_hint(
+						"A number of loops between the two is drawn each time the loop is entered. The player is not told it."
+					)
+				)
+			)
+		LoopRules.COUNTER:
 			box.add_child(_side_field_label("COUNTER"))
 			box.add_child(
 				_make_counter_picker(
@@ -7300,50 +7303,142 @@ func _make_loop_condition_row(data: Dictionary, ci: int, reselect: Callable) -> 
 			)
 			box.add_child(_loop_cmp_field(cond, reselect))
 			box.add_child(_loop_int_field("VALUE", cond, "threshold", 0))
-		"flag":
+		LoopRules.FLAG:
 			box.add_child(_side_field_label("FLAG"))
 			box.add_child(
 				_make_flag_picker(
 					cond, "flag", "(none — never exits on a flag)", func() -> void: reselect.call(0)
 				)
 			)
-		"item":
+			box.add_child(
+				_loop_choice_field(
+					"EXIT WHEN THE FLAG",
+					cond,
+					"when",
+					LOOP_FLAG_STATES,
+					LOOP_FLAG_STATE_LABELS,
+					reselect
+				)
+			)
+		LoopRules.ITEM:
 			box.add_child(_loop_item_field(cond))
+			box.add_child(
+				_loop_choice_field(
+					"EXIT WHEN THE PLAYER",
+					cond,
+					"when",
+					LOOP_ITEM_STATES,
+					LOOP_ITEM_STATE_LABELS,
+					reselect
+				)
+			)
+			if LoopRules.waits_for_item_gone(cond):
+				(
+					box
+					. add_child(
+						_side_hint(
+							"Any way of losing it counts: a node that takes it, a sacrifice, or the player using it. A key cannot be used, so something has to take it."
+						)
+					)
+				)
+		LoopRules.SCORE:
+			box.add_child(_loop_amount_cmp_field(cond, reselect))
+			box.add_child(_loop_int_field("VALUE", cond, "threshold", 0))
+			(
+				box
+				. add_child(
+					_side_hint(
+						"Adds up the points of every round played in one pass of the loop. A skipped round scores nothing."
+					)
+				)
+			)
+		LoopRules.COINS:
+			box.add_child(_loop_amount_cmp_field(cond, reselect))
+			box.add_child(_loop_int_field("VALUE", cond, "threshold", 0))
 	return box
 
 
-# A fresh condition dict for `kind`, pre-filled so a just-added row is already save-valid.
-func _default_loop_condition(kind: String) -> Dictionary:
-	match kind:
-		"counter":
-			return {"kind": "counter", "counter": "", "threshold": 1}
-		"flag":
-			return {"kind": "flag", "flag": ""}
-		"item":
-			return {"kind": "item", "item": ""}
-		_:
-			return {"kind": "repeats", "count": 3}
+const LOOP_COMPARISONS: Array[String] = [LoopRules.AT_LEAST, LoopRules.AT_MOST]
+const LOOP_COUNTER_COMPARISON_LABELS: Array[String] = [
+	"Reaches (≥) the value", "Drops to (≤) the value"
+]
+const LOOP_AMOUNT_COMPARISON_LABELS: Array[String] = [
+	"Is at least (≥) the value", "Is at most (≤) the value"
+]
+const LOOP_FLAG_STATES: Array[String] = [LoopRules.WHEN_SET, LoopRules.WHEN_NOT_SET]
+const LOOP_FLAG_STATE_LABELS: Array[String] = ["Is set", "Is not set"]
+const LOOP_ITEM_STATES: Array[String] = [LoopRules.WHEN_HELD, LoopRules.WHEN_GONE]
+const LOOP_ITEM_STATE_LABELS: Array[String] = ["Has the item", "No longer has the item"]
 
 
-# The ≥ / ≤ picker for a counter condition. "gte" (default) exits when the counter climbs to the value;
-# "lte" is a count-down — exit when it drops to the value. Reselects so the read-back re-renders.
+# The ≥ / ≤ picker for a counter rule. "gte" (the default) exits when the counter climbs to the value;
+# "lte" is a count-down — exit when it drops to the value.
 func _loop_cmp_field(target: Dictionary, reselect: Callable) -> Control:
+	return _loop_choice_field(
+		"COMPARISON", target, "cmp", LOOP_COMPARISONS, LOOP_COUNTER_COMPARISON_LABELS, reselect
+	)
+
+
+# The same picker for an amount that is read rather than counted towards: a pass's score, the coins held.
+func _loop_amount_cmp_field(target: Dictionary, reselect: Callable) -> Control:
+	return _loop_choice_field(
+		"COMPARISON", target, "cmp", LOOP_COMPARISONS, LOOP_AMOUNT_COMPARISON_LABELS, reselect
+	)
+
+
+# A labelled picker that writes one of `values` to target[key]; the first value is what an unset key
+# means. Reselects so the read-back and the rows below re-render.
+func _loop_choice_field(
+	label: String,
+	target: Dictionary,
+	key: String,
+	values: Array[String],
+	labels: Array[String],
+	reselect: Callable
+) -> Control:
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 4)
-	col.add_child(_side_field_label("COMPARISON"))
-	var values: Array = ["gte", "lte"]
+	col.add_child(_side_field_label(label))
 	var dd: OptionButton = OptionButton.new()
-	dd.add_item("Reaches (≥) the value", 0)
-	dd.add_item("Drops to (≤) the value", 1)
-	dd.selected = maxi(0, values.find(str(target.get("cmp", "gte"))))
+	for i: int in values.size():
+		dd.add_item(labels[i], i)
+	dd.selected = maxi(0, values.find(str(target.get(key, values[0]))))
 	dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.style_option_button(dd)
-	dd.item_selected.connect(
-		func(i: int) -> void:
-			target["cmp"] = str(values[i])
-			reselect.call(0)
-	)
+	dd.item_selected.connect(_write_loop_choice.bind(target, key, values, reselect))
 	col.add_child(dd)
+	return col
+
+
+func _write_loop_choice(
+	picked: int, target: Dictionary, key: String, values: Array[String], reselect: Callable
+) -> void:
+	target[key] = values[picked]
+	reselect.call(0)
+
+
+# The loop's limit: the most passes it takes whatever its rules say. What makes it safe to save a loop
+# whose exit cannot be proven (a body that branches, an item the player may never spend).
+func _loop_cap_field(data: Dictionary) -> Control:
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	col.add_child(_side_field_label("SAFETY LIMIT"))
+	var spin: SpinBox = SpinBox.new()
+	spin.min_value = 1
+	spin.max_value = LoopRules.HIGHEST_CAP
+	spin.step = 1
+	spin.value = float(int(data.get("loop_cap", LoopRules.DEFAULT_CAP)))
+	UITheme.style_spin_box(spin)
+	spin.value_changed.connect(func(passes: float) -> void: data["loop_cap"] = int(passes))
+	col.add_child(spin)
+	(
+		col
+		. add_child(
+			_side_hint(
+				"The loop always ends after this many passes, even if no rule above is met, and the player is not told. A rule that asks for more loops than this is still played in full."
+			)
+		)
+	)
 	return col
 
 
@@ -8153,13 +8248,54 @@ func _item_tooltip(item_id: String) -> String:
 	return "\n".join(lines)
 
 
+# The "{ } INSERT NUMBER" button of a storyboard line: a list of what a line can show the player
+# (StoryText) — this journey's counters, coins, the score, and its items under a list of their own.
+# Picking one writes its tag into `text_edit` at the cursor, so nobody has to remember a spelling.
+func _insert_number_button(text_edit: TextEdit, line: Dictionary) -> MenuButton:
+	var button: MenuButton = MenuButton.new()
+	button.text = "{ } INSERT NUMBER"
+	button.flat = false
+	button.tooltip_text = UITheme.wrap_tip(INSERT_NUMBER_TIP)
+	UITheme.style_button(button, UITheme.PURPLE_MID, 8, 3, ROW_BTN_FONT_SIZE)
+	var menu: PopupMenu = button.get_popup()
+	for counter: String in _known_counter_names():
+		_add_number_tag(menu, counter, "{%s}" % counter)
+	if menu.item_count > 0:
+		menu.add_separator()
+	_add_number_tag(menu, "Coins", "{%s}" % StoryText.COINS)
+	_add_number_tag(menu, "Score so far", "{%s}" % StoryText.SCORE)
+	var items: PopupMenu = PopupMenu.new()
+	for item: Dictionary in _owner._audit_item_table().values():
+		var item_name: String = str(item.get("name", ""))
+		if item_name != "":
+			_add_number_tag(items, item_name, "{%s%s}" % [StoryText.ITEM_PREFIX, item_name])
+	menu.add_submenu_node_item("How many of an item", items)
+	for list: PopupMenu in [menu, items]:
+		list.index_pressed.connect(_write_number_tag.bind(list, text_edit, line))
+	return button
+
+
+func _add_number_tag(menu: PopupMenu, label: String, tag: String) -> void:
+	menu.add_item(label)
+	menu.set_item_metadata(menu.item_count - 1, tag)
+
+
+func _write_number_tag(index: int, menu: PopupMenu, text_edit: TextEdit, line: Dictionary) -> void:
+	var tag: Variant = menu.get_item_metadata(index)
+	if not (tag is String):
+		return
+	text_edit.insert_text_at_caret(str(tag))
+	line["text"] = text_edit.text
+	text_edit.grab_focus()
+
+
 # Fills an item OptionButton's per-entry tooltips. `values` is the parallel id list the dropdown
 # was built from, where index 0 is the "None" entry.
 func _apply_item_tooltips(dd: OptionButton, values: Array) -> void:
-	for i: int in values.size():
-		var id: String = str(values[i])
-		if id != "":
-			dd.set_item_tooltip(i, _item_tooltip(id))
+	var tips: PackedStringArray = []
+	for value: Variant in values:
+		tips.append(_item_tooltip(str(value)) if str(value) != "" else "")
+	MenuTips.attach(dd.get_popup(), tips)  # not set_item_tooltip: wrong entry once the list scrolls
 
 
 func _shop_item_multiselect(
@@ -8834,8 +8970,13 @@ func _fill_story_line_body(
 	# Left as "(none)" the line simply inherits the node's, which is the normal case.
 	col.add_child(_make_setting_picker(lines_arr[line_idx]))
 
-	col.add_child(_side_field_label("DIALOGUE"))
 	var text_edit: TextEdit = TextEdit.new()
+	var dialogue_row: HBoxContainer = HBoxContainer.new()
+	var dialogue_label: Label = _side_field_label("DIALOGUE")
+	dialogue_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dialogue_row.add_child(dialogue_label)
+	dialogue_row.add_child(_insert_number_button(text_edit, lines_arr[line_idx]))
+	col.add_child(dialogue_row)
 	text_edit.placeholder_text = "Dialogue text..."
 	text_edit.text = line_data.get("text", "")
 	text_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL

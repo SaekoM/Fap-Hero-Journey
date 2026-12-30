@@ -317,6 +317,19 @@
 
 ### ◆ Builder
 
+- **Storyboard lines can show the run's numbers.** **{ } INSERT NUMBER** beside a line's DIALOGUE lists what can be shown and writes the tag at the cursor; or type a counter's name in curly brackets yourself, as in `That was lap {laps}`, and the player sees its number. `{coins}`, `{score}` and `{item:Name}` (how many of that item the player holds) work too. Brackets around anything else stay as typed, and the save names the storyboard and line so a misspelt counter is easy to find. An older FHJ shows the brackets as typed.
+- **Loops: more ways out, and a limit.** A Loop End has three new kinds of exit rule and two more directions.
+  **After a random number of loops** draws a count between **AT LEAST** and **AT MOST** each time the player
+  enters the loop, and never tells them. **Score of one pass** adds up every round played in one lap, for a
+  stretch the player repeats until they pass it. **Coins** reads the player's balance. **Flag** can now wait
+  for a flag that **Is not set**, and **Item** for the player who **No longer has the item**, whichever way
+  it went: taken by a node, sacrificed, or used. Every loop also has a **SAFETY LIMIT**, 50 laps unless you
+  change it: at the limit the player carries on, untold, so a loop whose rules never come true can't hold
+  anyone. A rule that asks for more loops than the limit is still played in full. Because of the limit, the
+  save no longer refuses a loop it can't see an exit for; it saves and warns instead, which is what lets a
+  loop's body branch freely. The route audit plays loops by the same rules. An older FHJ would never leave
+  a loop that leans on any of this, so a journey with a new rule, a limit of its own or a loop the save warned
+  about is marked as needing FHJ 1.0.0.
 - **A Random fork can become the player's choice.** On a Random fork, **PLAYER CHOOSES AFTER … VISITS** lets the
   fork roll on a player's first runs and hands them the pick from then on. A visit is one run that reached the
   fork: a loop back to it, or a run resumed from a save, is still one. A returning player sees the cards with
@@ -475,7 +488,8 @@
   every on/off is the same switch, and the buttons in the panel are one colour. A round's EXTRA AXES and
   VIBRATOR SCRIPTS sit straight under its FUNSCRIPT, with PREVIEW & CUT and SEGMENTS after them. A storyboard
   line's DIALOGUE box grows with its text, up to twelve lines, so a few sentences are read without scrolling.
-  **╋ INSERT LINE** is easier to see, and the builder's scroll bars are slim and purple.
+  **╋ INSERT LINE** is easier to see, and scroll bars are slim and purple in the builder and on the app's own
+  screens (a journey in a style of its own keeps the plain ones).
 - **Results read over a bright video.** A Quick-Time Event's result and the reward line under it have a dark
   outline, and a boss fight's **VICTORY** or **DEFEATED** under the health bar is twice the size it was.
 - A journey with a style of its own keeps its framed text box on storyboards, and its own map frame, drawer
@@ -483,6 +497,7 @@
 
 ### ◆ Playing
 
+- **A round starts with the bar hidden.** The bottom bar used to fade in as each round began and then hide again. Now it stays away until you move the mouse or press a key. The warmup SKIP button still shows at the start.
 - **Pausing shows a card with the keys that work in this round**, low on the left, gone on resume. Its title
   reads **PAUSED · SCORE DRAINING** while the pause is taking points, so the drain is no longer a surprise. Pauses
   the game makes itself show nothing. The HUD's **PAUSE**, **INVENTORY**, **OPTIONS** and **MENU** buttons name
@@ -573,6 +588,7 @@
 
 ### ◆ Fixes
 
+- **Item lists in the builder describe the right item.** Hovering an entry in a long, scrolled item list showed the description of an item further down.
 - **Quick-Time Event number keys work on the numpad.** A prompt for 1–9 or 0 took only the number row; the
   numpad's digits now count as the same keys.
 - **The stroker you connect is used by itself.** You no longer have to mark a device as the stroker before
@@ -666,6 +682,9 @@
   place, so a failed import leaves it as it was, and the drive is checked for room first. Your saved run and high
   scores follow the same rule as an `.fhj`. Release records inside a zip are left out: they belong to the
   computer that made it.
+- **A zip import no longer leaves empty files behind.** A video or script the app could not unpack from an older
+  `.zip` (one over 2 GB, or one packed in a way it does not know) used to arrive as a 0 KB file in a journey
+  that looked installed. The import now stops, names the file and changes nothing.
 - **Enter and Esc act on what is in front.** With a dialog or the release screen open, Enter no longer presses
   the button underneath again, and Esc closes the release screen, not the journey's page behind it.
 - **Saving a journey with pooled video no longer copies every video again on Windows.** FHJ meant to reuse the

@@ -1111,8 +1111,14 @@ func style_spin_box(spin: SpinBox) -> void:
 		spin.tree_exiting.connect(func() -> void: spin.apply())
 
 
+const SCROLL_BAR_KINDS: Array[String] = ["VScrollBar", "HScrollBar"]
+const SCROLL_TRACK_PARTS: Array[String] = ["scroll", "scroll_focus"]
+const SCROLL_GRABBER_PARTS: Array[String] = ["grabber", "grabber_highlight", "grabber_pressed"]
+
+
 # A Theme that holds nothing but the scroll bars' look: a slim rounded grabber in the border's colour on a faint
 # track. Put on a screen's root, every scroll bar under it takes the look, those inside text boxes and lists too.
+# It is for screens in the app's own look: a screen drawn in a journey's style keeps the plain bars.
 func scroll_bar_theme() -> Theme:
 	var look: Theme = Theme.new()
 	var track: StyleBoxFlat = _scroll_bar_box(Color(BORDER, SCROLL_TRACK_ALPHA))
@@ -1121,11 +1127,24 @@ func scroll_bar_theme() -> Theme:
 		"grabber_highlight": PURPLE_BRIGHT,
 		"grabber_pressed": PURPLE_BRIGHT,
 	}
-	for bar_kind: String in ["VScrollBar", "HScrollBar"]:
-		look.set_stylebox("scroll", bar_kind, track)
-		look.set_stylebox("scroll_focus", bar_kind, track)
+	for bar_kind: String in SCROLL_BAR_KINDS:
+		for part: String in SCROLL_TRACK_PARTS:
+			look.set_stylebox(part, bar_kind, track)
 		for part: String in grabbers:
 			look.set_stylebox(part, bar_kind, _scroll_bar_box(grabbers[part]))
+	return look
+
+
+# The plain scroll bars, as a Theme: for the part of a screen that is drawn in a journey's style while the screen
+# around it carries scroll_bar_theme(). Put on that part's root, the bars under it go back to plain.
+func plain_scroll_bar_theme() -> Theme:
+	var look: Theme = Theme.new()
+	var plain: Theme = ThemeDB.get_default_theme()
+	for bar_kind: String in SCROLL_BAR_KINDS:
+		for part: String in SCROLL_TRACK_PARTS:
+			look.set_stylebox(part, bar_kind, plain.get_stylebox(part, bar_kind))
+		for part: String in SCROLL_GRABBER_PARTS:
+			look.set_stylebox(part, bar_kind, plain.get_stylebox(part, bar_kind))
 	return look
 
 

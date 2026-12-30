@@ -44,6 +44,8 @@ func _ready() -> void:
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.color = Color(0, 0, 0, 0)
 	_style = StyleInEffect.for_screen(journey_style)
+	if _style.is_apps_own:
+		theme = UITheme.scroll_bar_theme()
 	_apply_layout()
 	_apply_theme()
 	_close_btn.pressed.connect(close)

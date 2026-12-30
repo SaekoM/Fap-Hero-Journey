@@ -476,7 +476,8 @@ static func sequel_journey(
 		JourneyData.graph_needs_newer_build(own_graph, minigames),
 		JourneyData.graph_places_a_game_of(own_graph, minigames, MiniGameLibrary.KINDS_FROM_1_0_0),
 		JourneySequel.begins_beyond_start(link, own_graph),
-		JourneySequel.leaves_out_endings(link)
+		JourneySequel.leaves_out_endings(link),
+		LoopRules.graph_needs_1_0_0(own_graph)
 	)
 	RenditionConverter._make_a_new_journey(journey, new_id)
 	# This journey's own floor covers what only its save could tell, such as video kept in a codec older

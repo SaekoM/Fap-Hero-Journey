@@ -91,6 +91,22 @@ static func safe_rel(rel: String) -> String:
 	return p
 
 
+# Whether a file of a journey has to have something in it: the journey's data and everything it plays or
+# shows. The engine's zip reader hands back nothing for a file it could not read (one over 2 GB, or one
+# packed in a way it does not know), which looks just like an empty file, and none of these is ever
+# empty. A stray empty file elsewhere in the folder is harmless and is let through.
+static func must_have_bytes(rel: String) -> bool:
+	if rel == JOURNEY_FILE:
+		return true
+	for folder: String in FOLDERS_OF_FILES_IN_USE:
+		if rel.begins_with(folder):
+			return true
+	return false
+
+
+const FOLDERS_OF_FILES_IN_USE: Array[String] = ["content/", "media/"]
+
+
 # True when this looks like a journey archive at all — used to tell "not a journey zip" from "a journey
 # zip that failed", so the message can say which.
 static func is_journey_archive(files: PackedStringArray) -> bool:

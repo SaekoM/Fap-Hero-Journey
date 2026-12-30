@@ -99,6 +99,15 @@ public partial class ScoreService : Node
     // Score of the most recently completed round (0 before any round ends). Used
     // by score-based Conditional forks.
     public int LastRoundScore => _rounds.Count > 0 ? _rounds[^1].Score : 0;
+
+    // Rounds finished so far this run. A loop notes it as a pass of its body begins (GameState.PassLoopStart).
+    public int RoundsFinished => _rounds.Count;
+
+    // The points of every round finished from the `firstRound`-th on (counted from 0): what a loop's score
+    // rule reads as the score of one pass of its body. Bonus score belongs to no round and is left out, as
+    // it is from LastRoundScore.
+    public int ScoreOfRoundsFrom(int firstRound) =>
+        _rounds.Skip(Math.Max(0, firstRound)).Sum(round => round.Score);
     public int TotalStrokes => _rounds.Sum(r => r.SmallStrokes + r.MediumStrokes + r.LargeStrokes)
                              + _current.SmallStrokes + _current.MediumStrokes + _current.LargeStrokes
                              + _carriedStrokes;

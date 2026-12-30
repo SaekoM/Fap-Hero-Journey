@@ -57,6 +57,8 @@ const CARD_CONTENT_META: StringName = &"content"
 
 func _ready() -> void:
 	_style = StyleInEffect.for_screen(journey_style)
+	if _style.is_apps_own:
+		theme = UITheme.scroll_bar_theme()
 	_apply_layout()
 	_apply_theme()
 	_add_map_button()

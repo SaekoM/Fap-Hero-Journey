@@ -78,6 +78,8 @@ var _audio: AudioStreamPlayer = null
 
 func _ready() -> void:
 	_style = StyleInEffect.for_screen(journey_style)
+	if _style.is_apps_own:
+		theme = UITheme.scroll_bar_theme()
 	_apply_layout()
 	_apply_base_theme()
 	if ForkStyle.has_a_header_panel(_style):

@@ -125,6 +125,19 @@ func test_ordinary_paths_survive_unchanged() -> void:
 	assert_str(JourneyZip.safe_rel("media\\cover.png")).is_equal("media/cover.png")
 
 
+func test_the_files_a_journey_uses_must_have_something_in_them() -> void:
+	assert_bool(JourneyZip.must_have_bytes("journey.json")).is_true()
+	assert_bool(JourneyZip.must_have_bytes("content/round_1__4db6a658.mp4")).is_true()
+	assert_bool(JourneyZip.must_have_bytes("content/round_1__66c737fc.funscript")).is_true()
+	assert_bool(JourneyZip.must_have_bytes("media/cover.png")).is_true()
+
+
+func test_a_stray_empty_file_does_not_stop_an_import() -> void:
+	assert_bool(JourneyZip.must_have_bytes("notes.txt")).is_false()
+	assert_bool(JourneyZip.must_have_bytes(".gitkeep")).is_false()
+	assert_bool(JourneyZip.must_have_bytes("old/journey.json")).is_false()
+
+
 func test_an_unsafe_entry_is_dropped_rather_than_failing_the_whole_journey() -> void:
 	var entries: Array = JourneyZip.entries_under(
 		_files(["A/journey.json", "A/../../evil.cfg", "A/media/cover.png"]), "A/"

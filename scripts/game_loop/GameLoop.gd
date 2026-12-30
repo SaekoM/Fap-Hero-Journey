@@ -738,7 +738,10 @@ func _ready() -> void:
 	_load_current_item()
 	if _arrived_under_a_cover:
 		_open_the_cover_over_the_first_node()
-	_show_hud()
+	if GameState.CurrentItemType() == "round":
+		_begin_round_with_the_bar_away()
+	else:
+		_show_hud()
 	if _test_mode:
 		_show_test_banner()
 
@@ -1055,8 +1058,9 @@ func _load_current_item() -> void:
 		"minigame":
 			_show_minigame_screen(GameState.CurrentMiniGame())
 		"loop_start":
-			# The top marker of a Loop pair — a no-media passthrough. Advance into the body it precedes.
-			GameState.Advance()
+			# The top marker of a Loop pair — a no-media passthrough. Notes where this pass begins (the loop's
+			# score rule counts from here) and moves on into the body it precedes.
+			GameState.PassLoopStart()
 			_load_the_next_item_or_end()
 		"loop_end":
 			# The bottom marker: bump/evaluate the loop, then replay from the paired Start or take the exit.
@@ -4058,13 +4062,13 @@ func _transition_swap(swap_action: Callable) -> void:
 	# _load_video never need their own copy of this logic.
 	await _node_transition.open(_video.is_playing())
 
-	# Fade the HUD back in only when we've landed on a round — the gates (fork / shop /
-	# storyboard / checkpoint) cover the screen and own their own UI.
+	# A round opens with the bar away. The gates (fork / shop / storyboard / checkpoint) cover the
+	# screen and own their own UI.
 	if not (
 		GameState.CurrentItemType()
 		in ["fork", "shop", "storyboard", "checkpoint", "loop_start", "loop_end"]
 	):
-		_show_hud(true)
+		_begin_round_with_the_bar_away()
 
 
 # Waits until the video player has produced a frame (or a short cap elapses), so
@@ -6888,7 +6892,19 @@ func _express_item_effects(effects: Array) -> Array:
 	return JourneyData.express_effects(effects, _round_axis_context)
 
 
-func _show_hud(fade: bool = false) -> void:
+# A round opens on its video alone: the bar used to fade in and then idle away again, a flash over the
+# first seconds of every round. It is one mouse move away (_show_hud). What floats outside the bar and
+# tells the player they can leave (warmup skip, "I came" under Fog) still shows, then idles away with
+# the cursor.
+func _begin_round_with_the_bar_away() -> void:
+	_hud.visible = false
+	_hud.modulate = Color(1, 1, 1, 1)
+	_fade_warmup_skip_button(true)
+	_fade_finish_button(true)
+	_hide_timer.start(SettingsService.get_hud_hide_delay())
+
+
+func _show_hud() -> void:
 	# Bringing the HUD back always brings the cursor back with it — real activity
 	# reveals both together.
 	_set_cursor_hidden(false)
@@ -6907,13 +6923,7 @@ func _show_hud(fade: bool = false) -> void:
 			_hide_timer.start(SettingsService.get_hud_hide_delay())
 		return
 	_hud.visible = true
-	if fade:
-		# Smoothly bring the HUD back after a round transition (rather than
-		# popping in at full opacity the instant the fade clears).
-		_hud.modulate = Color(1, 1, 1, 0)
-		create_tween().tween_property(_hud, "modulate:a", 1.0, 0.3)
-	else:
-		_hud.modulate = Color(1, 1, 1, 1)
+	_hud.modulate = Color(1, 1, 1, 1)
 	_hide_timer.start(SettingsService.get_hud_hide_delay())
 
 

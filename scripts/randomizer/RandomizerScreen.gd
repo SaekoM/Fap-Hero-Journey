@@ -131,6 +131,7 @@ var _sync_btn: Button  # shown once the library has clips from Stash
 func _ready() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
+	theme = UITheme.scroll_bar_theme()
 	_build_ui()
 	# Back-fill "parts" on entries imported before the cutting feature existed. Runs
 	# here and not at app start so only opening the randomizer pays for the funscript

@@ -1191,6 +1191,8 @@ func _letter_the_styled_page() -> void:
 
 func _apply_theme() -> void:
 	_bg.color = EndScreenStyle.ground(_look)
+	if _look.is_apps_own:
+		theme = UITheme.scroll_bar_theme()
 
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = UITheme.PANEL_BG

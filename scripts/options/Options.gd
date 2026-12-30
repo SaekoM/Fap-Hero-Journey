@@ -1847,6 +1847,7 @@ func _devices_tab_family(section: Control) -> String:
 
 func _apply_theme() -> void:
 	_bg.color = UITheme.BG
+	theme = UITheme.scroll_bar_theme()
 
 	UITheme.style_heading(_title_lbl, 20)
 	_title_lbl.uppercase = true

@@ -560,6 +560,7 @@ func _update_grid_columns() -> void:
 
 func _apply_theme() -> void:
 	_bg.color = UITheme.BG
+	theme = UITheme.scroll_bar_theme()  # the list, the page and every dialog; a styled page takes them back off
 
 	# TopBar background via a Panel behind the HBoxContainer would need an extra
 	# node; instead we apply a dark strip by styling the scroll container top offset.
@@ -633,6 +634,7 @@ func _dress_page() -> void:
 		_page_style_stored(), SettingsService.get_journey_styles(), UITheme.colour_mode
 	)
 	var look: JourneyStyle = _page_look
+	_modal.theme = null if look.is_apps_own else UITheme.plain_scroll_bar_theme()
 	_modal_panel.add_theme_stylebox_override(
 		"panel", JourneyDetailStyle.panel_box(look, _plain_modal_box())
 	)

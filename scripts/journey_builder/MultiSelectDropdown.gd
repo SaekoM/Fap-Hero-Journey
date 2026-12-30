@@ -55,11 +55,11 @@ func get_selected() -> Array:
 func _rebuild() -> void:
 	var pm: PopupMenu = get_popup()
 	pm.clear()
+	var tips: PackedStringArray = []
 	for i: int in _options.size():
 		pm.add_check_item(str(_options[i].get("label", "")), i)  # item id = index into _options
-		var tip: String = str(_options[i].get("tooltip", ""))
-		if tip != "":
-			pm.set_item_tooltip(pm.get_item_index(i), tip)
+		tips.append(str(_options[i].get("tooltip", "")))
+	MenuTips.attach(pm, tips)  # not set_item_tooltip: that describes the wrong entry once scrolled
 	_sync_checks()
 	_refresh_text()
 

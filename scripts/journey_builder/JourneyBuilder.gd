@@ -62,6 +62,7 @@ const CAUSE_AFTERCARE_IN_JOURNEY: String = "aftercare_in_journey"
 const CAUSE_SEQUEL_START_GONE: String = "sequel_start_gone"
 const CAUSE_LOOP_UNSATISFIABLE: String = "loop_unsatisfiable"
 const CAUSE_LOOP_UNPAIRED: String = "loop_unpaired"
+const CAUSE_STORY_TEXT_UNREAD: String = "story_text_unread"
 const CAUSE_SETTING_MISSING: String = "setting_missing"
 const CAUSE_SETTING_EMPTY: String = "setting_empty"
 const CAUSE_SETTING_UNUSED: String = "setting_unused"
@@ -4675,7 +4676,7 @@ func _create_loop_pair(at_world: Variant = null) -> void:
 	end_data.erase("type")
 	end_data.erase("node_id")
 	end_data["loop_to"] = start_id  # the pairing — the End replays back to this Start
-	end_data["loop_conditions"] = [{"kind": "repeats", "count": 3}]  # a valid, legible default exit
+	end_data["loop_conditions"] = [LoopRules.new_rule(LoopRules.REPEATS)]  # a valid, legible default exit
 
 	# Placement: Start at the click (or right of the selection), End one node-drop below it.
 	var start_pos: Vector2 = Vector2.ZERO
@@ -6637,7 +6638,8 @@ func _save_graph_nodes(paths: Dictionary, modal: Control) -> Dictionary:
 				_graph_model, _journey_minigames, MiniGameLibrary.KINDS_FROM_1_0_0
 			),
 			JourneySequel.begins_beyond_start(_journey_sequel_link, _graph_model),
-			JourneySequel.leaves_out_endings(_journey_sequel_link)
+			JourneySequel.leaves_out_endings(_journey_sequel_link),
+			LoopRules.graph_needs_1_0_0(_graph_model) or _a_loop_leaves_only_at_its_limit()
 		)
 	)
 	_journey_id = str(result["JourneyId"])
@@ -9205,12 +9207,14 @@ func _graph_issue_label(node_id: String) -> String:
 # name (the player sees it on the choice screen). Structural edge validity (cycles / dangling) is
 # handled separately by JourneyGraph.validate_graph; cycles are also prevented at wire time.
 # Loop End validation (L4). First the PAIRING: the End's loop_to must point at its Loop Start, or it
-# can't replay (a broken pair — e.g. the Start was deleted). Then SATISFIABILITY: a loop that jumps back
-# must have at least one exit condition its BODY can satisfy, or the player loops forever (a soft-lock).
-# Body = nodes on a path from the Start back to the End. Per condition: a fixed "after N loops" always
-# exits; counter ≥ N needs a net-positive body bump; flag needs a body set_flags; item needs a body award.
-# ANY → block when none can be met; ALL → block when any can't. No conditions ⇒ the body plays once and
-# continues (harmless), so it isn't checked.
+# can't replay (a broken pair — e.g. the Start was deleted). That one refuses the save.
+#
+# Then whether the loop can be seen to EXIT, which only warns. A body may branch, and a rule may wait on
+# something the player decides (an item they spend), so an exit cannot be proven here in any honest sense;
+# the loop's safety limit is what guarantees the player gets out (GameState.LoopCap). The warning is for a
+# loop that would only ever leave at that limit: ANY → when no rule can be met; ALL → when any cannot.
+# Body = nodes on a path from the Start back to the End; LoopRules.can_be_met reads what it can do. No
+# rules ⇒ the body plays once and continues (harmless), so it isn't checked.
 func _save_check_loop(loop_id: String, data: Dictionary, ctx: String, issues: Array) -> void:
 	var loop_to: String = str(data.get("loop_to", "")).strip_edges()
 	var nodes: Dictionary = _graph_model.get("nodes", {})
@@ -9238,37 +9242,42 @@ func _save_check_loop(loop_id: String, data: Dictionary, ctx: String, issues: Ar
 	if conds.is_empty():
 		return
 	var body: Dictionary = _loop_body_effects(loop_to, loop_id)
-	var combine_all: bool = str(data.get("loop_combine", "any")) == "all"
-	var unsatisfiable: Array = []  # labels of conditions the body can never satisfy
-	var any_satisfiable: bool = false
-	for cv: Dictionary in conds:
-		if _loop_condition_satisfiable(cv, body):
-			any_satisfiable = true
-		else:
-			unsatisfiable.append(_loop_condition_label(cv))
-	var blocked: bool = (not unsatisfiable.is_empty()) if combine_all else (not any_satisfiable)
-	if not blocked:
+	var needs_all: bool = str(data.get("loop_combine", "any")) == "all"
+	var out_of_reach: Array = []  # the rules the body cannot be seen to meet, as the warning names them
+	for rule: Dictionary in conds:
+		if not LoopRules.can_be_met(rule, body):
+			out_of_reach.append(LoopRules.plain_label(rule))
+	var leaves_only_at_its_limit: bool = (
+		not out_of_reach.is_empty() if needs_all else out_of_reach.size() == conds.size()
+	)
+	if not leaves_only_at_its_limit:
 		return
-	var detail: String
-	if combine_all:
-		detail = (
-			"This loop exits only when ALL conditions are met, but its body can never satisfy: %s. The player would loop forever."
-			% ", ".join(PackedStringArray(unsatisfiable))
-		)
-	else:
-		detail = "None of this loop's exit conditions can be satisfied by its body, so the player would loop forever."
 	(
 		issues
 		. append(
 			{
 				"cause": CAUSE_LOOP_UNSATISFIABLE,
 				"item": ctx,
-				"detail": detail,
+				"detail":
+				(
+					"nothing in its body can meet %s, so it will run to its safety limit of %d passes"
+					% [" or ".join(PackedStringArray(out_of_reach)), LoopRules.cap_of(data)]
+				),
 				"hint":
-				"Add a fixed 'after N loops' exit, or make a body node set the flag / grant the item / raise the counter the exit needs.",
+				"Add an 'After N loops' rule, or make a body node set the flag, hand over the item or move the counter the exit waits for.",
+				"warn_only": true,
 			}
 		)
 	)
+
+
+# Whether the save check just warned about a loop that can only end at its safety limit. A build from
+# before the limit would never let that loop end, so the journey is stamped as needing 1.0.0.
+func _a_loop_leaves_only_at_its_limit() -> bool:
+	for issue: Dictionary in _pending_save_warnings:
+		if str(issue.get("cause", "")) == CAUSE_LOOP_UNSATISFIABLE:
+			return true
+	return false
 
 
 # Loop Start validation: a Start with no Loop End looping back to it is an orphan — it plays as a
@@ -9297,76 +9306,100 @@ func _save_check_loop_start(start_id: String, ctx: String, issues: Array) -> voi
 	)
 
 
-# The cumulative effects the loop body can produce: net counter deltas, flags it can set, items it can
-# award. Body = nodes reachable from loop_to that can also reach the loop (the replayed stretch). Fork
-# choice effects (on the out-edges) are folded in optimistically — the player may take the best choice.
+# What the body of a loop can do, in the shape LoopRules.can_be_met reads. Body = nodes reachable from
+# loop_to that can also reach the loop (the replayed stretch; a branch that leaves without passing the End
+# is a way out, not body).
+#
+# `counters` is the net change of one pass through EVERY node and choice, which is exact for a body in one
+# line. A body that branches is read hopefully instead: any choice may be the one taken, so every change in
+# it also counts as one that may happen (`may_raise` / `may_lower`). What USING an item does counts the same
+# way, wherever the item came from, since the player may be holding it.
 func _loop_body_effects(loop_to: String, loop_id: String) -> Dictionary:
 	var nodes: Dictionary = _graph_model.get("nodes", {})
 	var forward: Dictionary = JourneyGraph.reachable_ids(_graph_model, loop_to)
-	var counters: Dictionary = {}
-	var flags: Dictionary = {}
-	var items: Dictionary = {}
+	var item_table: Dictionary = _audit_item_table()
+	var item_ids: Array = item_table.keys()
+	var body: Dictionary = {
+		"counters": {},
+		"may_raise": {},
+		"may_lower": {},
+		"flags": {},
+		"cleared_flags": {},
+		"items": {},
+		"taken_items": {},
+		"usable_items": {},
+		"has_round": false,
+		"cannot_tell": false,
+	}
+	var raised_somewhere: Dictionary = {}
+	var lowered_somewhere: Dictionary = {}
+	var body_branches: bool = false
 	for nid: String in forward.keys():
 		if not JourneyGraph.reachable_ids(_graph_model, str(nid)).has(loop_id):
 			continue  # not on a path back to the loop → not part of the replayed body
 		var n: Dictionary = nodes.get(nid, {})
-		_accumulate_loop_effects(n.get("data", {}), counters, flags, items)
-		if str(n.get("type", "")) == "fork":
-			for e: Dictionary in n.get("out", []):
-				_accumulate_loop_effects(e, counters, flags, items)
-	return {"counters": counters, "flags": flags, "items": items}
+		var node_data: Dictionary = n.get("data", {})
+		_accumulate_loop_effects(node_data, body, raised_somewhere, lowered_somewhere)
+		for flag: String in JourneyData.boss_outcome_flags(node_data):
+			(body["flags"] as Dictionary)[flag] = true
+		for item_id: String in JourneyData.items_given_by_node(n, item_ids):
+			(body["items"] as Dictionary)[item_id] = true
+		match str(n.get("type", "")):
+			"round":
+				body["has_round"] = true
+				# A quick-time event's rewards are in the mini-game library, not on the round.
+				if not RoundTimeline.qte_games_on_node(node_data).is_empty():
+					body["cannot_tell"] = true
+			"minigame":
+				body["cannot_tell"] = true
+			"fork":
+				body_branches = true
+				var spends_what_it_asks: bool = str(node_data.get("resolution", "")) == "sacrifice"
+				for e: Dictionary in n.get("out", []):
+					_accumulate_loop_effects(e, body, raised_somewhere, lowered_somewhere)
+					if spends_what_it_asks and str(e.get("required_item", "")) != "":
+						(body["taken_items"] as Dictionary)[str(e["required_item"])] = true
+	if body_branches:
+		(body["may_raise"] as Dictionary).merge(raised_somewhere)
+		(body["may_lower"] as Dictionary).merge(lowered_somewhere)
+	for item_id: String in item_table:
+		if str((item_table[item_id] as Dictionary).get("kind", "")) != "key":
+			(body["usable_items"] as Dictionary)[item_id] = true
+		var on_use: Dictionary = JourneyData.item_state_effects(item_table[item_id] as Dictionary)
+		for flag: String in on_use["flags"]:
+			(body["flags"] as Dictionary)[flag] = true
+		for counter: String in on_use["counters"]:
+			var moves_up: bool = int((on_use["counters"] as Dictionary)[counter]) > 0
+			(body["may_raise" if moves_up else "may_lower"] as Dictionary)[counter] = true
+	return body
 
 
-# Folds one effect-bearing dict (a node's data, or a fork choice edge) into the running body totals:
-# set_counters summed, set_flags / award_item unioned.
+# Folds one effect-bearing dict (a node's data, or a fork choice edge) into what the body can do:
+# set_counters summed (and noted by direction), set_flags / clear_flags / award_item / remove_items unioned.
 func _accumulate_loop_effects(
-	d: Dictionary, counters: Dictionary, flags: Dictionary, items: Dictionary
+	source: Dictionary,
+	body: Dictionary,
+	raised_somewhere: Dictionary,
+	lowered_somewhere: Dictionary
 ) -> void:
-	var sc: Dictionary = JourneyData.clean_counter_deltas(d.get("set_counters", {}))
-	for k: String in sc.keys():
-		counters[k] = int(counters.get(k, 0)) + int(sc[k])
-	for f: Variant in JourneyData.clean_flag_list(d.get("set_flags", [])):
-		flags[str(f)] = true
-	var aw: String = str(d.get("award_item", "")).strip_edges()
-	if aw != "":
-		items[aw] = true
-
-
-# Whether the loop body can ever satisfy one exit condition. repeats always exits; a ≥ counter needs a
-# threshold ≤ 0 (met on arrival) or a net-positive body bump; a ≤ counter (count-down) needs a
-# net-negative body bump to drive it down (counters aren't floored, so a downward trend reaches any
-# threshold); flag / item need a body that sets / grants it.
-func _loop_condition_satisfiable(c: Dictionary, body: Dictionary) -> bool:
-	match str(c.get("kind", "repeats")):
-		"repeats":
-			return true
-		"counter":
-			var thr: int = int(c.get("threshold", 0))
-			var delta: int = int((body["counters"] as Dictionary).get(str(c.get("counter", "")), 0))
-			if str(c.get("cmp", "gte")) == "lte":
-				return delta < 0
-			return thr <= 0 or delta > 0
-		"flag":
-			return (body["flags"] as Dictionary).has(str(c.get("flag", "")))
-		"item":
-			return (body["items"] as Dictionary).has(str(c.get("item", "")))
-	return true  # unknown kind → don't block
-
-
-func _loop_condition_label(c: Dictionary) -> String:
-	match str(c.get("kind", "repeats")):
-		"counter":
-			var op: String = "≤" if str(c.get("cmp", "gte")) == "lte" else "≥"
-			return (
-				"counter '%s' %s %d" % [str(c.get("counter", "?")), op, int(c.get("threshold", 0))]
-			)
-		"flag":
-			return "flag '%s' set" % str(c.get("flag", "?"))
-		"item":
-			return "has item '%s'" % str(c.get("item", "?"))
-		"repeats":
-			return "after %d loops" % int(c.get("count", 1))
-	return "condition"
+	var counters: Dictionary = body["counters"]
+	var deltas: Dictionary = JourneyData.clean_counter_deltas(source.get("set_counters", {}))
+	for counter: String in deltas:
+		var delta: int = int(deltas[counter])
+		counters[counter] = int(counters.get(counter, 0)) + delta
+		if delta > 0:
+			raised_somewhere[counter] = true
+		elif delta < 0:
+			lowered_somewhere[counter] = true
+	for flag: Variant in JourneyData.clean_flag_list(source.get("set_flags", [])):
+		(body["flags"] as Dictionary)[str(flag)] = true
+	for flag: Variant in JourneyData.clean_flag_list(source.get("clear_flags", [])):
+		(body["cleared_flags"] as Dictionary)[str(flag)] = true
+	var awarded: String = str(source.get("award_item", "")).strip_edges()
+	if awarded != "":
+		(body["items"] as Dictionary)[awarded] = true
+	for taken: Variant in source.get("remove_items", []):
+		(body["taken_items"] as Dictionary)[str(taken)] = true
 
 
 func _save_check_fork_graph(node: Dictionary, ctx: String, issues: Array) -> void:
@@ -10063,6 +10096,34 @@ func _save_check_settings(node: Dictionary, ctx: String, issues: Array) -> void:
 			)
 
 
+# A line can print a counter, {coins}, {score} or {item:Name} (StoryText). A bracketed name that is none
+# of those is shown to the player as typed, which is nearly always a misspelling: the save goes through
+# and says so.
+func _save_check_story_text(lines: Array, ctx: String, issues: Array) -> void:
+	var counter_names: Array = JourneyData.counter_names_in_graph(_graph_model)
+	for declared: Dictionary in _journey_counters:
+		counter_names.append(str(declared.get("name", "")))
+	var item_names: Array = []
+	for item: Dictionary in _audit_item_table().values():
+		item_names.append(str(item.get("name", "")))
+	for line_index: int in lines.size():
+		if not (lines[line_index] is Dictionary):
+			continue
+		var text: String = str((lines[line_index] as Dictionary).get("text", ""))
+		var unread: Array = StoryText.unread_names(text, counter_names, item_names)
+		if unread.is_empty():
+			continue
+		var detail: String = (
+			"line %d shows %s as typed: no counter or item has that name"
+			% [line_index + 1, ", ".join(unread)]
+		)
+		var hint: String = "Write a counter's name, {coins}, {score} or {item:Name} between the brackets."
+		var issue: Dictionary = {"cause": CAUSE_STORY_TEXT_UNREAD, "item": ctx, "warn_only": true}
+		issue["detail"] = detail
+		issue["hint"] = hint
+		issues.append(issue)
+
+
 func _save_check_storyboard(sb_data: Dictionary, ctx: String, issues: Array) -> void:
 	# A storyboard must have at least one dialogue line — an empty one has nothing to show or advance
 	# through (and would hang under auto-advance). Blocks save; also drives the ⚠ node badge.
@@ -10079,6 +10140,7 @@ func _save_check_storyboard(sb_data: Dictionary, ctx: String, issues: Array) -> 
 				}
 			)
 		)
+	_save_check_story_text(lines, ctx, issues)
 	var default_img: String = sb_data.get("image", "")
 	if default_img != "" and not _save_source_exists(default_img):
 		(

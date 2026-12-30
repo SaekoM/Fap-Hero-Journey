@@ -1697,6 +1697,11 @@ const JOURNEY_MIN_APP_VERSION_SEQUEL_STARTS: String = "1.0.0"
 # the very thing the author shut off.
 const JOURNEY_MIN_APP_VERSION_SEQUEL_STOPS: String = "1.0.0"
 
+# The floor a journey needs once a loop of it leans on what 1.0.0 added: a newer exit rule, or the safety
+# limit (LoopRules.graph_needs_1_0_0). An older build never meets such a rule and has no limit, so the
+# loop would not end.
+const JOURNEY_MIN_APP_VERSION_LOOP_RULES: String = "1.0.0"
+
 
 # The MinVersion a save should stamp: the highest floor any of the journey's content needs, or "" for
 # the standing one. Each floor is at least as new as the one before it, so the newest that applies wins.
@@ -1706,8 +1711,11 @@ static func content_min_version(
 	needs_newer_build: bool = false,
 	places_1_0_0_games: bool = false,
 	begins_beyond_start: bool = false,
-	leaves_out_endings: bool = false
+	leaves_out_endings: bool = false,
+	loops_need_1_0_0: bool = false
 ) -> String:
+	if loops_need_1_0_0:
+		return JOURNEY_MIN_APP_VERSION_LOOP_RULES
 	if leaves_out_endings:
 		return JOURNEY_MIN_APP_VERSION_SEQUEL_STOPS
 	if begins_beyond_start:
@@ -3273,19 +3281,26 @@ static func _fork_check_mark(
 	)
 
 
-# A Loop End's exit condition on a counter, flag or item, or {} for one on repeats.
+# A Loop End's exit condition on a counter, flag or item, or {} for one on anything else (a number of
+# loops, a score, coins: none of them is a counter, flag or item the overlay follows).
 static func _loop_check_mark(c: Dictionary, items: Dictionary = {}) -> Dictionary:
 	match str(c.get("kind", "")):
 		"item":
 			var held: String = str(c.get("item", ""))
+			var item_text: String = (
+				"⟲ exit without 🎒 %s" if LoopRules.waits_for_item_gone(c) else "⟲ exit holding 🎒 %s"
+			)
 			if held != "":
 				return _state_mark(
-					"item", held, "check", "check", "⟲ exit holding 🎒 %s" % _item_label(items, held)
+					"item", held, "check", "check", item_text % _item_label(items, held)
 				)
 		"flag":
 			var flag: String = str(c.get("flag", ""))
+			var flag_text: String = (
+				"⟲ exit when ⚑ %s is off" if LoopRules.waits_for_flag_off(c) else "⟲ exit on ⚑ %s"
+			)
 			if flag != "":
-				return _state_mark("flag", flag, "check", "check", "⟲ exit on ⚑ %s" % flag)
+				return _state_mark("flag", flag, "check", "check", flag_text % flag)
 		"counter":
 			var counter: String = str(c.get("counter", ""))
 			if counter != "":
@@ -3967,7 +3982,7 @@ static func new_item(type: String) -> Dictionary:
 		"loop_end":
 			# The bottom marker of a Loop pair. A control node that replays the body between its paired
 			# Loop Start (loop_to → … → here) until an exit condition holds. loop_combine: "any" (OR) |
-			# "all" (AND). loop_conditions: [{kind, …}] where kind ∈ counter/flag/repeats/item. Its single
+			# "all" (AND). loop_conditions: [{kind, …}], the kinds and their keys are in LoopRules. Its single
 			# out-edge is the EXIT; loop_to is the special back-target (kept out of the DAG so analysis
 			# stays acyclic) and is auto-set to the paired Loop Start at creation.
 			return {

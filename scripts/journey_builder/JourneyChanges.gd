@@ -102,6 +102,7 @@ const WORDS_OF_DATA: Dictionary = {
 	"loop_to": "loop rules",
 	"loop_combine": "loop rules",
 	"loop_conditions": "loop rules",
+	"loop_cap": "loop rules",
 }
 const WORD_FOR_THE_REST: String = "settings"
 ## Keys of a node's data the builder keeps for itself: a change to one of these alone is not worth a word.

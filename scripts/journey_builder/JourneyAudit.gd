@@ -37,9 +37,9 @@ const TOLL_AMOUNT: int = 40
 const DEFAULT_MC_RUNS: int = 1000
 const COLD_EDGE_PCT: float = 2.0
 
-# Safety backstop on simulated loop iterations: if a run's loop exit never fires (e.g. an authoring bug —
-# the presave validator catches real ones) it can't spin forever. High enough that real loops — repeats /
-# flag / item / counter — exit at their true count well under it.
+# The most passes of one loop a simulated run plays. A loop leaves at its own safety limit, as it does in
+# the game (LoopRules.cap_of); this bounds a run whose author set that limit very high, so one audit cannot
+# take minutes. High enough that a loop which does exit leaves at its true count well under it.
 const LOOP_SIM_CAP: int = 256
 
 # A worst-route stretch without a checkpoint longer than this (playtime from
@@ -1349,6 +1349,12 @@ static func simulate(
 		var owned: Dictionary = {}  # item_id → count
 		var run_flags: Dictionary = {}
 		var loop_iters: Dictionary = {}  # loop_end id → iterations this run (mirrors GameState._loopCounts)
+		# What a loop's score and random-count rules read, mirroring GameState: the points of rounds alone,
+		# what they stood at as each pass began (loop_start id → points), and the counts drawn for each stay
+		# in a loop (loop_end id → LoopRules.draw_counts).
+		var round_points: int = 0
+		var loop_pass_starts: Dictionary = {}
+		var loop_draws: Dictionary = {}
 		# Counter name → value (mirrors GameState._counters) for gates and loops, seeded with the
 		# declared starting values exactly as a real run begins.
 		var counters: Dictionary = counter_starts.duplicate()
@@ -1366,8 +1372,7 @@ static func simulate(
 			var node: Dictionary = nodes[id]
 			var data: Dictionary = node.get("data", {})
 			var type: String = str(node.get("type", ""))
-			for f: String in JourneyData.clean_flag_list(data.get("set_flags", [])):
-				run_flags[f] = true
+			_apply_flags(run_flags, data)
 			# Counters ON ARRIVAL, before this node applies its own — the same moment the coin and
 			# score averages are taken, so the side panel reads one consistent "state here".
 			for cname: String in tracked_counters:
@@ -1388,6 +1393,7 @@ static func simulate(
 					coins = maxi(0, coins + _roll_round_coins(data, coins, owned, rng))
 					score = int(round_scores.get(id, 0))
 					total_score += score
+					round_points += score
 					rounds_seen += 1
 					var rlen: int = int(round_lengths.get(id, 0))
 					run_ms += rlen
@@ -1420,21 +1426,34 @@ static func simulate(
 						if coins >= price:
 							coins -= price
 							owned[iid] = int(owned.get(iid, 0)) + 1
+				"loop_start":
+					loop_pass_starts[id] = round_points  # GameState.PassLoopStart: this pass counts from here
 				"loop_end":
 					# Mirror GameState.ResolveLoop: bump this loop's iteration count; if its exit isn't ready,
 					# jump back to the body start (loop_to) so the body's rounds are counted again this run.
 					var liters: int = int(loop_iters.get(id, 0)) + 1
 					loop_iters[id] = liters
 					var lto: String = str(data.get("loop_to", ""))
-					if (
-						lto != ""
-						and nodes.has(lto)
-						and not _loop_exit_ready(data, liters, run_flags, owned, counters)
-					):
+					if not loop_draws.has(id):
+						loop_draws[id] = LoopRules.draw_counts(data, rng)
+					_use_up_what_a_loop_waits_to_lose(data, owned, items)
+					var now: Dictionary = {
+						"passes": liters,
+						"flags": run_flags,
+						"owned": owned,
+						"counters": counters,
+						"coins": coins,
+						"pass_score": round_points - int(loop_pass_starts.get(lto, 0)),
+						"drawn_counts": loop_draws[id],
+					}
+					if lto != "" and nodes.has(lto) and not _loop_exit_ready(data, now):
 						id = lto
 						continue  # re-enter the body — skip the exit-edge pick below
 					loop_iters.erase(id)
+					loop_draws.erase(id)
+					loop_pass_starts.erase(lto)
 
+			_take_items(owned, data)  # a node's remove_items, taken as it completes
 			var out: Array = node.get("out", [])
 			if out.is_empty():
 				# The run ends here — record the ending and the outcome sums.
@@ -1450,8 +1469,8 @@ static func simulate(
 				break
 			var ei: int = _pick_edge(data, out, type, coins, score, owned, run_flags, counters, rng)
 			var e: Dictionary = out[ei]
-			for f: String in JourneyData.clean_flag_list(e.get("set_flags", [])):
-				run_flags[f] = true
+			_apply_flags(run_flags, e)
+			_take_items(owned, e)
 			_apply_counters(counters, e, counter_defs, absorbed)
 			_sample_counter_extremes(counter_finals, counters, tracked_counters)
 			if type == "fork" and str(data.get("resolution", "")) == "sacrifice":
@@ -1604,43 +1623,45 @@ static func _apply_counters(
 		counters[name] = got
 
 
-# Mirrors GameState.LoopExitReady for the Monte-Carlo: is a loop_end's exit satisfied at iteration `iters`,
-# under its combine mode ("all" = AND, else ANY/OR)? Every condition kind is evaluated against the run's
-# tracked state — repeats (iters), flag, item, counter. No conditions ⇒ exit; LOOP_SIM_CAP is the backstop.
-static func _loop_exit_ready(
-	data: Dictionary, iters: int, flags: Dictionary, owned: Dictionary, counters: Dictionary
-) -> bool:
-	if iters >= LOOP_SIM_CAP:
-		return true  # backstop: a run where no condition ever fires can't spin forever
-	var conds: Array = data.get("loop_conditions", [])
-	if conds.is_empty():
+# Mirrors GameState.ApplyFlags: a node's or a choice's set_flags are raised, then its clear_flags lowered.
+static func _apply_flags(run_flags: Dictionary, src: Dictionary) -> void:
+	for flag: String in JourneyData.clean_flag_list(src.get("set_flags", [])):
+		run_flags[flag] = true
+	for flag: String in JourneyData.clean_flag_list(src.get("clear_flags", [])):
+		run_flags.erase(flag)
+
+
+# Mirrors GameState.ApplyItemRemovals: one held copy of each of a node's or a choice's remove_items goes.
+static func _take_items(owned: Dictionary, src: Dictionary) -> void:
+	for taken: Variant in src.get("remove_items", []):
+		owned[str(taken)] = maxi(0, int(owned.get(str(taken), 0)) - 1)
+
+
+# A loop that waits for the player to no longer have an item is one the player ends by using it up. The
+# baseline run uses one copy a pass, in the same spirit as it buys what a gate ahead needs. A key cannot
+# be used, so it stays until a node takes it.
+static func _use_up_what_a_loop_waits_to_lose(
+	loop_end: Dictionary, owned: Dictionary, items: Dictionary
+) -> void:
+	for rule: Variant in loop_end.get("loop_conditions", []):
+		if not (rule is Dictionary):
+			continue
+		var waits_to_lose: bool = (
+			LoopRules.kind_of(rule) == LoopRules.ITEM and LoopRules.waits_for_item_gone(rule)
+		)
+		var item_id: String = str((rule as Dictionary).get("item", ""))
+		var is_a_key: bool = str((items.get(item_id, {}) as Dictionary).get("kind", "")) == "key"
+		if waits_to_lose and not is_a_key and int(owned.get(item_id, 0)) > 0:
+			owned[item_id] = int(owned[item_id]) - 1
+
+
+# Whether a simulated run leaves the loop on this pass. The rules and the loop's own limit are read by
+# LoopRules.exit_ready, the mirror of GameState.LoopExitReady; `now` is the run as that function wants it.
+# LOOP_SIM_CAP bounds a loop whose own limit was set very high.
+static func _loop_exit_ready(loop_end: Dictionary, now: Dictionary) -> bool:
+	if int(now.get("passes", 0)) >= LOOP_SIM_CAP:
 		return true
-	var all: bool = str(data.get("loop_combine", "")) == "all"
-	for cv: Variant in conds:
-		var met: bool = _loop_cond_met(cv as Dictionary, iters, flags, owned, counters)
-		if all and not met:
-			return false  # ALL: one unmet ⇒ keep looping
-		if not all and met:
-			return true  # ANY: one met ⇒ exit
-	return all  # ALL: every one met ⇒ exit; ANY: none met ⇒ loop
-
-
-static func _loop_cond_met(
-	c: Dictionary, iters: int, flags: Dictionary, owned: Dictionary, counters: Dictionary
-) -> bool:
-	match str(c.get("kind", "")):
-		"repeats":
-			return iters >= int(c.get("count", 1))
-		"flag":
-			return bool(flags.get(str(c.get("flag", "")), false))
-		"item":
-			return int(owned.get(str(c.get("item", "")), 0)) > 0
-		"counter":
-			var val: int = int(counters.get(str(c.get("counter", "")), 0))
-			var threshold: int = int(c.get("threshold", 0))
-			# cmp "lte" = count-down (exit when it drops to the value); default "gte" = climb to it.
-			return (val <= threshold) if str(c.get("cmp", "gte")) == "lte" else (val >= threshold)
-	return false
+	return LoopRules.exit_ready(loop_end, now)
 
 
 # Picks the out-edge a baseline run takes, mirroring the runtime resolvers.

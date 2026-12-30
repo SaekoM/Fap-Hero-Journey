@@ -632,6 +632,72 @@ func test_loop_counter_threshold_counts_body() -> void:
 	assert_bool(dur_avg >= 29500.0 and dur_avg <= 30500.0).is_true()  # belt hits 3 after 3x body
 
 
+# One loop around one 10 s round worth 300 points, with the Loop Start a real journey has.
+func _loop_around_a_round(rules: Array, loop_end_extra: Dictionary = {}) -> Dictionary:
+	var loop_end: Dictionary = {"loop_to": "top", "loop_conditions": rules}
+	loop_end.merge(loop_end_extra, true)
+	return {
+		"start": "top",
+		"nodes":
+		{
+			"top": {"type": "loop_start", "data": {}, "out": [_edge("r1")]},
+			"r1": {"type": "round", "data": {"round_type": "normal"}, "out": [_edge("le")]},
+			"le": {"type": "loop_end", "data": loop_end, "out": [_edge("end")]},
+			"end": _round(0),
+		}
+	}
+
+
+func _average_seconds(graph: Dictionary) -> float:
+	var result := _audit(
+		graph, {"round_scores": {"r1": 300, "end": 0}, "round_lengths": {"r1": 10000, "end": 0}}
+	)
+	return float((result["stats"] as Dictionary)["duration_ms"]["avg"]) / 1000.0
+
+
+# A loop whose rules the run never meets leaves at its safety limit, as it does in the game, so its body
+# counts that many times and no more.
+func test_a_loop_that_never_meets_its_rules_runs_to_its_limit() -> void:
+	var never: Array = [{"kind": "flag", "flag": "never_set"}]
+	assert_float(_average_seconds(_loop_around_a_round(never, {"loop_cap": 4}))).is_equal_approx(
+		40.0, 0.5
+	)
+	assert_float(_average_seconds(_loop_around_a_round(never))).is_equal_approx(
+		10.0 * LoopRules.DEFAULT_CAP, 0.5
+	)
+
+
+# The score rule reads one pass: 300 a pass never reaches 500 however many passes add up, and reaches 300
+# on the first.
+func test_a_loop_score_rule_reads_one_pass_of_the_body() -> void:
+	var out_of_reach: Array = [{"kind": "score", "threshold": 500}]
+	(
+		assert_float(_average_seconds(_loop_around_a_round(out_of_reach, {"loop_cap": 3})))
+		. is_equal_approx(30.0, 0.5)
+	)
+	var first_pass: Array = [{"kind": "score", "threshold": 300}]
+	assert_float(_average_seconds(_loop_around_a_round(first_pass))).is_equal_approx(10.0, 0.5)
+
+
+# A random number of loops between 2 and 4 averages 3 passes over many runs.
+func test_a_loop_with_a_random_count_averages_the_middle_of_its_range() -> void:
+	var between: Array = [{"kind": "repeats_range", "min": 2, "max": 4}]
+	assert_float(_average_seconds(_loop_around_a_round(between))).is_equal_approx(30.0, 2.0)
+
+
+# A loop that waits for a flag to be off. While the Loop Start raises the flag again on every pass, only
+# the limit ends the loop; once the round clears it, the first pass does.
+func test_a_loop_waiting_for_a_flag_to_be_off_sees_the_body_clear_it() -> void:
+	var graph: Dictionary = _loop_around_a_round(
+		[{"kind": "flag", "flag": "cursed", "when": "not_set"}], {"loop_cap": 6}
+	)
+	var nodes: Dictionary = graph["nodes"]
+	((nodes["top"] as Dictionary)["data"] as Dictionary)["set_flags"] = ["cursed"]
+	assert_float(_average_seconds(graph)).is_equal_approx(60.0, 0.5)  # set again on every pass
+	((nodes["r1"] as Dictionary)["data"] as Dictionary)["clear_flags"] = ["cursed"]
+	assert_float(_average_seconds(graph)).is_equal_approx(10.0, 0.5)
+
+
 # ── Declared counters ──────────────────────────────────────────
 # The simulation has to clamp exactly as the runtime does, or every number it reports is about a
 # journey the player never gets to play.

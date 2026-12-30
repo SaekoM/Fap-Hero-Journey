@@ -2323,7 +2323,7 @@ func _type_sublabel(item: Dictionary) -> String:
 			if conds.is_empty():
 				return "LOOP   (PLAYS ONCE)"
 			if conds.size() == 1:
-				return "LOOP   " + _loop_cond_short(conds[0])  # show the actual rule, not "1 condition"
+				return "LOOP   " + LoopRules.short_label(conds[0])  # the actual rule, not "1 condition"
 			var combine: String = "ALL" if str(item.get("loop_combine", "any")) == "all" else "ANY"
 			return "LOOP   EXIT %s OF %d" % [combine, conds.size()]
 	return ""
@@ -2368,25 +2368,6 @@ static func _pool_can_roll_a_boss(entries: Array) -> bool:
 		if entry is Dictionary and str((entry as Dictionary).get("round_type", "normal")) == "boss":
 			return true
 	return false
-
-
-# A compact one-line description of a single loop exit condition, for the Loop End node sublabel.
-func _loop_cond_short(c: Dictionary) -> String:
-	match str(c.get("kind", "repeats")):
-		"repeats":
-			return "×%d" % int(c.get("count", 1))
-		"counter":
-			var cn: String = str(c.get("counter", "")).strip_edges()
-			var op: String = "≤" if str(c.get("cmp", "gte")) == "lte" else "≥"
-			return (
-				"UNTIL %s %s %d" % [cn if cn != "" else "COUNTER", op, int(c.get("threshold", 0))]
-			)
-		"flag":
-			var fn: String = str(c.get("flag", "")).strip_edges()
-			return "UNTIL %s SET" % (fn if fn != "" else "FLAG")
-		"item":
-			return "UNTIL HAS ITEM"
-	return "EXIT"
 
 
 # Sublabel prefix for a fork node, by resolution: "FORK" (choice), "RANDOM FORK",

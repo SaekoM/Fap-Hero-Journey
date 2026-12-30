@@ -51,6 +51,21 @@ public partial class GameState : Node
     // Rides the save record so a resume mid-loop keeps its iteration progress. Cleared on a fresh start.
     private System.Collections.Generic.Dictionary<string, int> _loopCounts = new();
 
+    // The most passes a Loop End allows when it names no limit of its own (mirrors LoopRules.DEFAULT_CAP).
+    // A loop always leaves at its limit, whatever its exit rules say, so a body that can never meet them
+    // cannot hold the player for good.
+    private const int DefaultLoopCap = 50;
+
+    // For each Loop Start the run has passed, how many rounds were finished at that moment (Loop Start id →
+    // count). A loop's score rule adds up the rounds finished since: the score of this pass of the body.
+    // Rides the save record. Cleared on a fresh start.
+    private System.Collections.Generic.Dictionary<string, int> _loopPassFirstRound = new();
+
+    // The count drawn for each "between N and M loops" rule (RolledCountKey → count). Drawn the first time
+    // the rule is read after the loop is entered and kept until the loop is left, so the target does not
+    // move between passes. Rides the save record, so a resume does not draw again. Cleared on a fresh start.
+    private System.Collections.Generic.Dictionary<string, int> _loopRolledCounts = new();
+
     // Node ids the player has landed on this run (added in EnterCurrent). Drives the map's fog-of-war
     // reveal and rides the save record so a resumed run keeps what was found. Cleared on a fresh start —
     // discovery is per-run.
@@ -98,6 +113,8 @@ public partial class GameState : Node
         _flags.Clear();
         _counters.Clear();
         _loopCounts.Clear();
+        _loopPassFirstRound.Clear();
+        _loopRolledCounts.Clear();
         _discovered.Clear();
         _playedPoolClips.Clear();
         _miniGameAttempts.Clear();
@@ -136,6 +153,8 @@ public partial class GameState : Node
         _flags.Clear();
         _counters.Clear();
         _loopCounts.Clear();
+        _loopPassFirstRound.Clear();
+        _loopRolledCounts.Clear();
         _discovered.Clear();
         _playedPoolClips.Clear();
         _miniGameAttempts.Clear();
@@ -584,46 +603,79 @@ public partial class GameState : Node
         EnterCurrent();
     }
 
-    // Resolves a Loop End control node (GameLoop dispatches "loop_end" here): bump this loop's iteration count, then
-    // evaluate its exit conditions under the combine mode. Exit → take the normal out-edge and reset the
-    // count; keep looping → jump to `loop_to` (the body start). A missing loop_to exits (defensive; the
-    // presave validator requires one). Loops always terminate on a linear body — the save-time validator
-    // guarantees the body can satisfy a condition — so there's no runtime iteration cap.
+    // Passes a Loop Start (GameLoop dispatches "loop_start" here): notes where this pass of the body begins,
+    // which the loop's score rule adds up from, then moves on into the body.
+    public void PassLoopStart()
+    {
+        var score = GetNodeOrNull<ScoreService>("/root/ScoreService");
+        _loopPassFirstRound[_currentId] = score != null ? score.RoundsFinished : 0;
+        Advance();
+    }
+
+    // One arrival at a Loop End: the End, the Loop Start it goes back to, and how many passes of the body
+    // the run has now played.
+    private readonly record struct LoopPass(string EndId, string StartId, int Passes);
+
+    // Resolves a Loop End control node (GameLoop dispatches "loop_end" here): bump this loop's pass count, then
+    // evaluate its exit rules under the combine mode. Exit → take the normal out-edge and forget the loop's
+    // bookkeeping; keep looping → jump to `loop_to` (the body start). A missing loop_to exits (defensive; the
+    // presave validator requires one). The save check only warns about a loop it cannot see an exit for, so
+    // the loop's limit (LoopCap) is what guarantees the player gets out.
     public void ResolveLoop()
     {
         var node = NodeOf(_currentId);
         var data = node.ContainsKey("data") ? node["data"].AsGodotDictionary() : new Dictionary();
         var loopId = _currentId;
 
-        _loopCounts.TryGetValue(loopId, out int iters);
-        iters += 1;
-        _loopCounts[loopId] = iters;
+        _loopCounts.TryGetValue(loopId, out int passes);
+        passes += 1;
+        _loopCounts[loopId] = passes;
 
         var loopTo = data.ContainsKey("loop_to") ? data["loop_to"].AsString() : "";
-        if (loopTo != "" && _nodes.ContainsKey(loopTo) && !LoopExitReady(data, iters))
+        var pass = new LoopPass(loopId, loopTo, passes);
+        if (loopTo != "" && _nodes.ContainsKey(loopTo) && !LoopExitReady(data, pass))
         {
             _currentId = loopTo;  // run the body again
         }
         else
         {
-            _loopCounts.Remove(loopId);  // exiting — reset for any future re-entry
+            ForgetLoop(pass);  // exiting — a later re-entry counts, draws and scores afresh
             var edges = OutEdges(loopId);
             _currentId = edges.Count > 0 ? edges[0].AsGodotDictionary()["to"].AsString() : "";
         }
         EnterCurrent();
     }
 
-    // True when a loop's exit conditions are satisfied for iteration `iters`, under its combine mode
-    // ("all" = AND, anything else = ANY/OR). No conditions ⇒ exit immediately (the validator flags that).
-    private bool LoopExitReady(Dictionary data, int iters)
+    private void ForgetLoop(LoopPass pass)
     {
-        var conds = data.ContainsKey("loop_conditions") ? data["loop_conditions"].AsGodotArray() : new Array();
-        if (conds.Count == 0)
+        _loopCounts.Remove(pass.EndId);
+        _loopPassFirstRound.Remove(pass.StartId);
+        var drawnForThisLoop = _loopRolledCounts.Keys.Where(key => key.StartsWith(pass.EndId + "#")).ToList();
+        foreach (var key in drawnForThisLoop)
+            _loopRolledCounts.Remove(key);
+    }
+
+    // True when the loop is to be left on this pass: its exit rules are met under its combine mode ("all" =
+    // AND, anything else = ANY/OR), or it has reached its limit. No rules ⇒ exit at once (the body plays once).
+    private bool LoopExitReady(Dictionary data, LoopPass pass)
+    {
+        var rules = data.ContainsKey("loop_conditions") ? data["loop_conditions"].AsGodotArray() : new Array();
+        if (rules.Count == 0 || LoopRulesMet(data, rules, pass))
             return true;
+        int cap = LoopCap(data, rules);
+        if (pass.Passes < cap)
+            return false;
+        // The limit is a safety net the player is never told about; this line is for an author testing.
+        GD.Print($"[loop] {pass.EndId} left at its limit of {cap} passes: its exit rules were not met.");
+        return true;
+    }
+
+    private bool LoopRulesMet(Dictionary data, Array rules, LoopPass pass)
+    {
         bool all = data.ContainsKey("loop_combine") && data["loop_combine"].AsString() == "all";
-        foreach (var cv in conds)
+        for (int ruleIndex = 0; ruleIndex < rules.Count; ruleIndex++)
         {
-            bool met = LoopConditionMet(cv.AsGodotDictionary(), iters);
+            bool met = LoopRuleMet(rules[ruleIndex].AsGodotDictionary(), ruleIndex, pass);
             if (all && !met)
                 return false;  // ALL: one unmet ⇒ not ready
             if (!all && met)
@@ -632,27 +684,99 @@ public partial class GameState : Node
         return all;  // ALL: every one met ⇒ true; ANY: none met ⇒ false
     }
 
-    // Whether one loop exit condition is met now. counter ≥/≤ threshold · flag set · fixed repeats · has item.
-    private bool LoopConditionMet(Dictionary c, int iters)
+    // The most passes this loop may take: its own loop_cap, or the default when it names none. Never below a
+    // number of loops one of its own rules asks for, so the limit cannot cut short a count the author wrote.
+    // Mirrors LoopRules.cap_of.
+    private static int LoopCap(Dictionary data, Array rules)
     {
-        switch (c.ContainsKey("kind") ? c["kind"].AsString() : "")
+        int cap = data.ContainsKey("loop_cap") ? System.Math.Max(1, data["loop_cap"].AsInt32()) : DefaultLoopCap;
+        foreach (var ruleValue in rules)
         {
-            case "counter":
-                var counterVal = CounterValue(c.ContainsKey("counter") ? c["counter"].AsString() : "");
-                var threshold = c.ContainsKey("threshold") ? c["threshold"].AsInt32() : 0;
-                // cmp "lte" = count-down (exit when it drops to the value); default "gte" = climb to it.
-                var cmp = c.ContainsKey("cmp") ? c["cmp"].AsString() : "gte";
-                return cmp == "lte" ? counterVal <= threshold : counterVal >= threshold;
-            case "flag":
-                return HasFlag(c.ContainsKey("flag") ? c["flag"].AsString() : "");
+            var rule = ruleValue.AsGodotDictionary();
+            switch (TextOf(rule, "kind"))
+            {
+                case "repeats":
+                    cap = System.Math.Max(cap, NumberOf(rule, "count", 1));
+                    break;
+                case "repeats_range":
+                    cap = System.Math.Max(cap, NumberOf(rule, "max", 1));
+                    break;
+            }
+        }
+        return cap;
+    }
+
+    // Whether one exit rule of a loop is met now. Mirrors LoopRules.rule_met, which the route audit plays by.
+    //   repeats        after N loops
+    //   repeats_range  after a number of loops drawn between min and max
+    //   counter        a counter ≥ or ≤ a value
+    //   flag           a flag is set, or (when: not_set) is not
+    //   item           an item is held, or (when: gone) is no longer
+    //   score          the rounds of this pass scored ≥ or ≤ a value
+    //   coins          the coin balance is ≥ or ≤ a value
+    private bool LoopRuleMet(Dictionary rule, int ruleIndex, LoopPass pass)
+    {
+        switch (TextOf(rule, "kind"))
+        {
             case "repeats":
-                return iters >= (c.ContainsKey("count") ? c["count"].AsInt32() : 1);
+                return pass.Passes >= NumberOf(rule, "count", 1);
+            case "repeats_range":
+                return pass.Passes >= RolledLoopCount(rule, ruleIndex, pass);
+            case "counter":
+                return ReachesThreshold(CounterValue(TextOf(rule, "counter")), rule);
+            case "flag":
+                bool isSet = HasFlag(TextOf(rule, "flag"));
+                return TextOf(rule, "when") == "not_set" ? !isSet : isSet;
             case "item":
-                var inv = GetNodeOrNull<InventoryService>("/root/InventoryService");
-                return inv != null && inv.OwnsItem(c.ContainsKey("item") ? c["item"].AsString() : "");
+                var inventory = GetNodeOrNull<InventoryService>("/root/InventoryService");
+                bool isHeld = inventory != null && inventory.OwnsItem(TextOf(rule, "item"));
+                return TextOf(rule, "when") == "gone" ? !isHeld : isHeld;
+            case "score":
+                return ReachesThreshold(ScoreOfThisPass(pass), rule);
+            case "coins":
+                var coins = GetNodeOrNull<CoinService>("/root/CoinService");
+                return ReachesThreshold(coins != null ? coins.Balance : 0, rule);
         }
         return false;
     }
+
+    // cmp "lte" = exit when the value has dropped to the threshold; the default "gte" = when it has climbed to it.
+    private static bool ReachesThreshold(int value, Dictionary rule)
+    {
+        int threshold = NumberOf(rule, "threshold", 0);
+        return TextOf(rule, "cmp") == "lte" ? value <= threshold : value >= threshold;
+    }
+
+    private int RolledLoopCount(Dictionary rule, int ruleIndex, LoopPass pass)
+    {
+        var key = RolledCountKey(pass.EndId, ruleIndex);
+        if (_loopRolledCounts.TryGetValue(key, out int drawn))
+            return drawn;
+        int fewest = System.Math.Max(1, NumberOf(rule, "min", 1));
+        int most = System.Math.Max(fewest, NumberOf(rule, "max", fewest));
+        drawn = GD.RandRange(fewest, most);
+        _loopRolledCounts[key] = drawn;
+        return drawn;
+    }
+
+    private static string RolledCountKey(string loopEndId, int ruleIndex) => $"{loopEndId}#{ruleIndex}";
+
+    // The points of every round finished since this pass of the body began. A run that never passed the Loop
+    // Start (a test play begun inside the body) counts every round it has played.
+    private int ScoreOfThisPass(LoopPass pass)
+    {
+        var score = GetNodeOrNull<ScoreService>("/root/ScoreService");
+        if (score == null)
+            return 0;
+        _loopPassFirstRound.TryGetValue(pass.StartId, out int firstRoundOfThePass);
+        return score.ScoreOfRoundsFrom(firstRoundOfThePass);
+    }
+
+    private static string TextOf(Dictionary source, string key) =>
+        source.ContainsKey(key) ? source[key].AsString() : "";
+
+    private static int NumberOf(Dictionary source, string key, int fallback) =>
+        source.ContainsKey(key) ? source[key].AsInt32() : fallback;
 
     // Picks the fork's pathIndex-th out-edge and moves to its target. Out-of-range /
     // negative clamps to edge 0 (mirrors the old behaviour). No-op off a fork.
@@ -872,7 +996,9 @@ public partial class GameState : Node
         ["rounds_entered"] = _roundsEntered,
         ["flags"] = FlagsArray(),
         ["counters"] = CountersDict(),
-        ["loop_iters"] = LoopCountsDict(),
+        ["loop_iters"] = CountsDict(_loopCounts),
+        ["loop_pass_rounds"] = CountsDict(_loopPassFirstRound),
+        ["loop_rolls"] = CountsDict(_loopRolledCounts),
         ["discovered"] = DiscoveredNodes(),
         ["played_pool_clips"] = PlayedPoolClipsArray(),
         ["run_seed"] = _runSeed,
@@ -880,13 +1006,28 @@ public partial class GameState : Node
         ["minigame_assisted"] = _miniGameAssisted,
     };
 
-    // Per-loop iteration counts {loop_node_id: int} for the save record, so a resume mid-loop keeps count.
-    private Dictionary LoopCountsDict()
+    // A loop's bookkeeping ({id: int}) for the save record, so a resume mid-loop keeps its pass count, where
+    // its pass began and the counts it drew.
+    private static Dictionary CountsDict(System.Collections.Generic.Dictionary<string, int> counts)
     {
         var d = new Dictionary();
-        foreach (var kv in _loopCounts)
+        foreach (var kv in counts)
             d[kv.Key] = kv.Value;
         return d;
+    }
+
+    private static void RestoreCounts(
+        Dictionary saveData,
+        string key,
+        System.Collections.Generic.Dictionary<string, int> into
+    )
+    {
+        if (!saveData.ContainsKey(key))
+            return;
+        var saved = saveData[key].AsGodotDictionary();
+        foreach (var id in saved.Keys)
+            if (id.AsString() != "")
+                into[id.AsString()] = saved[id].AsInt32();
     }
 
     // The drawn no-repeat pool clips as a Godot Array (for the save record).
@@ -940,6 +1081,8 @@ public partial class GameState : Node
         _flags.Clear();
         _counters.Clear();
         _loopCounts.Clear();
+        _loopPassFirstRound.Clear();
+        _loopRolledCounts.Clear();
         _discovered.Clear();
         _playedPoolClips.Clear();
         _miniGameAttempts.Clear();
@@ -976,16 +1119,11 @@ public partial class GameState : Node
                     if (name != "") _counters[name] = ClampCounter(name, saved[key].AsInt32());
                 }
             }
-            // Restore per-loop iteration counts so a resume mid-loop continues from the right pass.
-            if (saveData.ContainsKey("loop_iters"))
-            {
-                var savedLoops = saveData["loop_iters"].AsGodotDictionary();
-                foreach (var key in savedLoops.Keys)
-                {
-                    var lid = key.AsString();
-                    if (lid != "") _loopCounts[lid] = savedLoops[key].AsInt32();
-                }
-            }
+            // Restore each loop's bookkeeping so a resume mid-loop continues from the right pass, adds up the
+            // same rounds and keeps the counts it drew. A save from before these were kept has only the first.
+            RestoreCounts(saveData, "loop_iters", _loopCounts);
+            RestoreCounts(saveData, "loop_pass_rounds", _loopPassFirstRound);
+            RestoreCounts(saveData, "loop_rolls", _loopRolledCounts);
             // Restore the fog-of-war discovery set the same way (per-run, but persists across resume).
             if (saveData.ContainsKey("discovered"))
                 foreach (var d in saveData["discovered"].AsGodotArray())

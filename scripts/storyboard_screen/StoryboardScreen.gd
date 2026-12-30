@@ -224,6 +224,31 @@ func _volume_db(v: float) -> float:
 	return linear_to_db(v) if v > 0.0 else -80.0
 
 
+# What a line can print in place of a bracketed name (StoryText), as the run stands now.
+func _numbers_of_the_run() -> Dictionary:
+	var counters: Dictionary = GameState.CountersDict()
+	var counter_names: Array = counters.keys()
+	for declared: Variant in GameState.Journey.get("counters", []):
+		if declared is Dictionary:
+			counter_names.append(str((declared as Dictionary).get("name", "")))
+	counter_names.append_array(JourneyData.counter_names_in_graph(GameState.Journey))
+	var item_names: Array = []
+	for item_id: Variant in InventoryService.GetAllItemIds():
+		item_names.append(str(InventoryService.GetItemData(str(item_id)).get("name", "")))
+	var held_items: Array = []
+	for held: Variant in InventoryService.GetItems():
+		if held is Dictionary:
+			held_items.append(str((held as Dictionary).get("name", "")))
+	return {
+		"counters": counters,
+		"counter_names": counter_names,
+		"coins": CoinService.Balance,
+		"score": ScoreService.TotalScore,
+		"item_names": item_names,
+		"held_items": held_items,
+	}
+
+
 func _show_line() -> void:
 	var line: Dictionary = _lines[_line_idx]
 	var scene_changed: bool = _apply_scene(line)
@@ -231,7 +256,7 @@ func _show_line() -> void:
 	var spk: String = line.get("speaker", "")
 	_speaker.visible = spk != ""
 	_speaker.text = spk.to_upper()
-	_dialogue.text = line.get("text", "")
+	_dialogue.text = StoryText.fill(str(line.get("text", "")), _numbers_of_the_run())
 
 	_update_stage(line, scene_changed)
 
