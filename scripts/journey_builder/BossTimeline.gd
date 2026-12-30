@@ -64,6 +64,8 @@ const REFERENCE_H: float = 96.0
 const LANE_H: float = 30.0
 const LANE_GAP: float = 4.0
 const RULER_H: float = 14.0
+# Room one time stamp ("12:34") takes on the ruler, with a little air after it.
+const RULER_STAMP_W: float = 34.0
 const LABEL_W: float = 58.0  # gutter holding each lane's name
 
 # ── Segment strips ──────────────────────────────────────────────────────────
@@ -553,16 +555,27 @@ func _draw_grid() -> void:
 		if t >= _view_start:
 			var x: float = _ms_to_x(t)
 			draw_line(Vector2(x, line_top), Vector2(x, line_bottom), Color(1, 1, 1, 0.06), 1.0)
-			draw_string(
-				ThemeDB.fallback_font,
-				Vector2(x + 3.0, size.y - 3.0),
-				JourneyData.ms_to_mmss(t),
-				HORIZONTAL_ALIGNMENT_LEFT,
-				-1,
-				9,
-				UITheme.DARK_TEXT
-			)
+			if _stamp_is_clear_of_the_ruler_ends(x):
+				draw_string(
+					ThemeDB.fallback_font,
+					Vector2(x + 3.0, size.y - 3.0),
+					JourneyData.ms_to_mmss(t),
+					HORIZONTAL_ALIGNMENT_LEFT,
+					-1,
+					9,
+					UITheme.DARK_TEXT
+				)
 		t += step
+
+
+# The ruler writes the view's first and last time at the two ends of the track. A gridline's stamp that
+# would land on either of them is left out, so the two never print over each other.
+func _stamp_is_clear_of_the_ruler_ends(line_x: float) -> bool:
+	var track_left: float = _track_x0()
+	var track_right: float = track_left + _span_px()
+	var stamp_left: float = line_x + 3.0
+	var stamp_right: float = stamp_left + RULER_STAMP_W
+	return stamp_left >= track_left + RULER_STAMP_W and stamp_right <= track_right - RULER_STAMP_W
 
 
 # The coarsest step that still fits a useful number of lines across the view — the same ladder a video

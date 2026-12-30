@@ -59,9 +59,62 @@ const COALESCE_MS: int = 500
 # The tooltip on a control greyed out because the health bar follows TIME (_grey_out_on_time).
 const SCORE_ONLY_TIP: String = "Only applies when the health bar follows SCORE."
 
+# HOW THE ROUND CAN END: the line under each ending's heading, its hover text, and its notes.
+const OUTCOME_WHEN_WON: String = "When the health bar empties."
+const OUTCOME_WHEN_LOST: String = "When the attempts run out, or the player presses FINISH."
+const OUTCOME_TIP_WON: String = (
+	"Played the moment the health bar empties. The round then plays out as aftermath: it does not"
+	+ " cut short."
+)
+const OUTCOME_TIP_LOST: String = (
+	"Played when the last attempt ends with the boss still standing, and when the player presses"
+	+ " FINISH mid-round. Both are the same defeat as far as this ending is concerned."
+)
+const OUTCOME_NOTHING_WON: String = "Nothing yet. A VICTORY banner shows."
+const OUTCOME_NOTHING_LOST: String = "Nothing yet. A DEFEATED banner shows."
+const OUTCOME_NOTE_TIME_TIP: String = (
+	"A fight can only be won when the health bar follows SCORE. Against the clock the round simply"
+	+ " plays through, so this ending never plays and its flag is never raised."
+)
+const OUTCOME_NOTE_FINISH_TIP: String = (
+	"The player cannot give in here, so this ending only plays when the attempts run out. To let"
+	+ " FINISH end the fight too, link this round's aftercare or pick a journey default."
+)
+
 # Entries in the track's right-click menu.
 const CONTEXT_SET_WIN_POINT: int = 0
 const CONTEXT_CLEAR_WIN_POINT: int = 1
+
+# Hover text for the ease fields. An effect window's ease only reaches its screen and sound effects:
+# GameLoop scales their strength by the ramp, while a stroke effect is switched on and off whole.
+const EFFECT_EASE_IN_TIP: String = (
+	"How long the block takes to reach full strength, in milliseconds. Its screen and sound effects"
+	+ " (blur, dimming, shake, muffled sound…) start at nothing and build up over this time."
+	+ " 0 = they appear at once.\n\nEffects on the stroke or the score in the same block are not"
+	+ " eased: they switch on at the start of the block."
+)
+const EFFECT_EASE_OUT_TIP: String = (
+	"How long the block takes to fade away, in milliseconds. When the block ends, its screen and"
+	+ " sound effects weaken to nothing over this time, so they last this much longer than the block."
+	+ " 0 = they stop at once.\n\nEffects on the stroke or the score in the same block are not"
+	+ " eased: they switch off at the end of the block."
+)
+const CAST_EASE_IN_TIP: String = (
+	"How long the picture and its line take to arrive, in milliseconds, using the entrance picked"
+	+ " above. 0 = they appear at once."
+)
+const CAST_EASE_OUT_TIP: String = (
+	"How long the picture and its line take to leave, in milliseconds, using the exit picked above."
+	+ " 0 = they vanish at once."
+)
+const AUDIO_EASE_IN_TIP: String = (
+	"How long the sound takes to rise from silence to its own volume, in milliseconds."
+	+ " 0 = it starts at full volume."
+)
+const AUDIO_EASE_OUT_TIP: String = (
+	"How long the sound takes to fade to silence at its end, in milliseconds. 0 = it plays to"
+	+ " the end at full volume. A sound shorter than this time is not faded out."
+)
 
 var _timeline: Dictionary = {}
 var _full_ms: int = 1
@@ -923,6 +976,18 @@ func _stroke_effects_over(from_ms: int, to_ms: int) -> Array:
 	return out
 
 
+# True when an effect window holds a screen or sound effect. Only those ease in and out; a stroke or
+# score effect switches on and off whole, so a window of nothing else has no use for the ease fields.
+func _has_an_effect_that_can_ease(event: Dictionary) -> bool:
+	for raw: Variant in event.get("effects", []):
+		if (
+			raw is Dictionary
+			and JourneyData.is_sensory_kind(str((raw as Dictionary).get("kind", "")))
+		):
+			return true
+	return false
+
+
 # The round's own stroke inside an effect window, put through that window's STROKE effects — the same
 # transform the device applies, so the drawn curve is what will be felt.
 func _effect_window_points(event: Dictionary, at_ms: int) -> Array:
@@ -1292,7 +1357,14 @@ func _rebuild_inspector() -> void:
 			_add_file_field(event, "image", "Image / animation", JourneyData.IMAGE_EXTENSIONS)
 			_add_placement_fields(event)
 			_add_transition_field(event)
-			_add_fade_fields(event, "in_ms", "out_ms", "Cue fade in / out (ms)")
+			_add_fade_fields(
+				event,
+				"in_ms",
+				"out_ms",
+				"Cue fade in / out (ms)",
+				CAST_EASE_IN_TIP,
+				CAST_EASE_OUT_TIP
+			)
 			_add_alts_list(event)
 		RoundTimeline.TRACK_AUDIO:
 			_add_file_field(
@@ -1302,7 +1374,14 @@ func _rebuild_inspector() -> void:
 				JourneyAudio.AUDIO_EXTENSIONS,
 				func(path: String) -> void: _adopt_media_length(event, _audio_length_ms(path))
 			)
-			_add_fade_fields(event, "fade_in_ms", "fade_out_ms", "Audio ease in / out (ms)")
+			_add_fade_fields(
+				event,
+				"fade_in_ms",
+				"fade_out_ms",
+				"Audio ease in / out (ms)",
+				AUDIO_EASE_IN_TIP,
+				AUDIO_EASE_OUT_TIP
+			)
 			_add_alts_list(event)
 		RoundTimeline.TRACK_REGION:
 			_add_region_note()
@@ -1310,7 +1389,15 @@ func _rebuild_inspector() -> void:
 			_add_stance_field(event)
 		RoundTimeline.TRACK_EFFECT:
 			_add_effects_picker(event)
-			_add_fade_fields(event, "fade_in_ms", "fade_out_ms", "Effect ease in / out (ms)")
+			if _has_an_effect_that_can_ease(event):
+				_add_fade_fields(
+					event,
+					"fade_in_ms",
+					"fade_out_ms",
+					"Effect ease in / out (ms)",
+					EFFECT_EASE_IN_TIP,
+					EFFECT_EASE_OUT_TIP
+				)
 	# Every rebuild, not just the first. The inspector is torn down and rebuilt on every edit, so buttons
 	# made after open() were never covered by the pass in open() — and a focused Button eats SPACE, which
 	# is the transport shortcut. Clicking ＋ SEGMENT and then pressing SPACE re-added a segment instead
@@ -1573,8 +1660,11 @@ func _build_outcomes_section() -> void:
 	var hold: SpinBox = _make_ms_spin(
 		int(_timeline.get("outcome_hold_ms", RoundTimeline.DEFAULT_OUTCOME_HOLD_MS))
 	)
-	hold.tooltip_text = UITheme.wrap_tip(
-		"How long any of these endings is held before the round tears down. Shared by all three."
+	hold.tooltip_text = (
+		UITheme
+		. wrap_tip(
+			"How long an ending is held on screen before the round is over. The win and the loss share it."
+		)
 	)
 	hold.value_changed.connect(
 		func(value: float) -> void:
@@ -1583,24 +1673,8 @@ func _build_outcomes_section() -> void:
 	)
 	_inspector.add_child(_labeled("Hold before the round ends (ms)", hold))
 
-	_build_outcome_block(
-		RoundTimeline.ON_WON,
-		"IF THE PLAYER WINS",
-		(
-			"Played the moment the health bar empties. The round then plays out as aftermath — it does "
-			+ "not cut short."
-		),
-		"won_flag"
-	)
-	_build_outcome_block(
-		RoundTimeline.ON_GAVE_IN,
-		"IF THE BOSS WINS",
-		(
-			"Played when the player presses FINISH mid-round, and when the last attempt ends with the "
-			+ "boss still standing. Both are the same defeat as far as this ending is concerned."
-		),
-		"lost_flag"
-	)
+	_build_outcome_block(RoundTimeline.ON_WON, "won_flag")
+	_build_outcome_block(RoundTimeline.ON_GAVE_IN, "lost_flag")
 
 
 ## The dropdown id for "declare a new flag and raise it here", past the end of the name ids.
@@ -1863,16 +1937,67 @@ func _health_follows_score() -> bool:
 	return str(_timeline.get("hp_source", RoundTimeline.HP_TIME)) == RoundTimeline.HP_SCORE
 
 
-# One ending: what it is, the beats it plays, an optional flag it raises, and the buttons to add to it.
-func _build_outcome_block(
-	on_mode: String, heading: String, blurb_text: String, flag_key: String
-) -> void:
+# One ending as a framed card: a heading in the ending's colour, when it happens, the flag it raises,
+# what plays, and any note about it. Both cards lay their rows out in the same order, so the win and
+# the loss can be compared at a glance.
+func _build_outcome_block(on_mode: String, flag_key: String) -> void:
+	var is_win: bool = on_mode == RoundTimeline.ON_WON
+	var accent: Color = UITheme.TOXIC_GREEN if is_win else UITheme.DANGER
+	var card: VBoxContainer = _add_outcome_card(accent)
+	card.add_child(_make_outcome_heading(on_mode, accent))
+
+	var when: Label = _make_quiet_note(OUTCOME_WHEN_WON if is_win else OUTCOME_WHEN_LOST, 9)
+	card.add_child(when)
+
+	# A win only happens when the bar follows SCORE (GameLoop._boss_just_fell), so on TIME the win's flag
+	# and its ＋ buttons are greyed out. Cues already written stay as they are.
+	var never_fires: bool = is_win and not _health_follows_score()
+	var flag_field: OptionButton = _make_outcome_flag_field(flag_key)
+	if never_fires:
+		_grey_out_on_time(flag_field)
+	card.add_child(_labeled("Flag to raise", flag_field))
+
+	card.add_child(_labeled("What plays", _make_outcome_cue_list(on_mode, never_fires)))
+
+	# Only a win can skip the clip: a loss is already at the end of the round.
+	if is_win:
+		_add_win_jump_fields(card)
+
+	var note: Control = _make_outcome_note(on_mode)
+	if note != null:
+		card.add_child(note)
+
+
+# The frame of one ending's card, added to the inspector. Returns the column its rows go in.
+func _add_outcome_card(accent: Color) -> VBoxContainer:
+	var panel: PanelContainer = PanelContainer.new()
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(accent.r, accent.g, accent.b, 0.06)
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.7)
+	style.set_border_width_all(1)
+	style.border_width_left = 3
+	style.set_corner_radius_all(4)
+	style.set_content_margin_all(10)
+	panel.add_theme_stylebox_override("panel", style)
+	var rows: VBoxContainer = VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 8)
+	panel.add_child(rows)
+	_inspector.add_child(panel)
+	return rows
+
+
+# "▲ IF THE PLAYER WINS" or "▼ IF THE BOSS WINS", with the full explanation on hover and ▶ PLAY once the
+# ending has something to play.
+func _make_outcome_heading(on_mode: String, accent: Color) -> Control:
+	var is_win: bool = on_mode == RoundTimeline.ON_WON
 	var header: HBoxContainer = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 8)
 	var title: Label = Label.new()
-	title.text = heading
+	title.text = "▲  IF THE PLAYER WINS" if is_win else "▼  IF THE BOSS WINS"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.style_label(title, UITheme.CYAN, 10, true)
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title.tooltip_text = UITheme.wrap_tip(OUTCOME_TIP_WON if is_win else OUTCOME_TIP_LOST)
+	UITheme.style_label(title, accent, 12, true)
 	header.add_child(title)
 
 	# An ending fires on the way OUT of a round, so the preview's timed pass never reaches one. Without
@@ -1887,65 +2012,22 @@ func _build_outcome_block(
 		UITheme.style_button_subtle(play, UITheme.TOXIC_GREEN, 9, 4, 10)
 		play.pressed.connect(func() -> void: _stage.play_outcome(on_mode))
 		header.add_child(play)
-	_inspector.add_child(header)
+	return header
 
-	var blurb: Label = Label.new()
-	blurb.text = blurb_text
-	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UITheme.style_label(blurb, UITheme.DARK_TEXT, 9)
-	_inspector.add_child(blurb)
 
-	# Only a win can skip the clip — the other two endings are already at the end of the round.
-	if on_mode == RoundTimeline.ON_WON:
-		_add_win_jump_fields()
-
-	# The FINISH warning belongs only to the ending FINISH triggers — and only once there are cues for it
-	# to strand. On an empty section there is nothing dead yet, so it is a note about a setting rather
-	# than a fault, and firing amber before an author has written anything is how amber stops meaning
-	# something.
-	if on_mode == RoundTimeline.ON_GAVE_IN and not _allow_finish:
-		if _outcome_events(on_mode).is_empty():
-			(
-				_inspector
-				. add_child(
-					_make_quiet_note(
-						(
-							'"I came" is not offered in this round, so a player can never give in. Link '
-							+ "this round's aftercare (or pick a journey default) before writing this ending."
-						),
-						9
-					)
-				)
-			)
-		else:
-			_inspector.add_child(_make_finish_warning())
-
-	# There is nothing to win against a bar that is only counting the clock down.
-	if on_mode == RoundTimeline.ON_WON and not _health_follows_score():
-		(
-			_inspector
-			. add_child(
-				_make_quiet_note(
-					(
-						"Reachable only when the health bar follows SCORE — against the clock the round "
-						+ "simply plays through and this never fires."
-					),
-					9
-				)
+# The pictures, lines and sounds an ending plays, then the buttons that add one.
+func _make_outcome_cue_list(on_mode: String, never_fires: bool) -> Control:
+	var list: VBoxContainer = VBoxContainer.new()
+	list.add_theme_constant_override("separation", 6)
+	var cues: Array = _outcome_events(on_mode)
+	for event: Dictionary in cues:
+		list.add_child(_make_outcome_row(event))
+	if cues.is_empty():
+		list.add_child(
+			_make_quiet_note(
+				OUTCOME_NOTHING_WON if on_mode == RoundTimeline.ON_WON else OUTCOME_NOTHING_LOST, 9
 			)
 		)
-
-	for event: Dictionary in _outcome_events(on_mode):
-		_inspector.add_child(_make_outcome_row(event))
-
-	# A win only happens when the bar follows SCORE (GameLoop._boss_just_fell), so on TIME the win's flag
-	# and its ＋ buttons are greyed out. Cues already written stay as they are.
-	var never_fires: bool = on_mode == RoundTimeline.ON_WON and not _health_follows_score()
-	if flag_key != "":
-		var flag_field: OptionButton = _make_outcome_flag_field(flag_key)
-		if never_fires:
-			_grey_out_on_time(flag_field)
-		_inspector.add_child(flag_field)
 
 	var add_row: HBoxContainer = HBoxContainer.new()
 	add_row.add_theme_constant_override("separation", 8)
@@ -1953,11 +2035,38 @@ func _build_outcome_block(
 		var button: Button = Button.new()
 		button.text = "＋ %s" % track.to_upper()
 		UITheme.style_button_subtle(button, BossTimeline.track_color(track), 10, 6, 11)
-		button.pressed.connect(func() -> void: _add_outcome_event(on_mode, track))
+		button.pressed.connect(_add_outcome_event.bind(on_mode, track))
 		if never_fires:
 			_grey_out_on_time(button)
 		add_row.add_child(button)
-	_inspector.add_child(add_row)
+	list.add_child(add_row)
+	return list
+
+
+# The one thing an author must know about this ending right now, as a marked amber line with the whole
+# sentence on hover. Null when there is nothing to say.
+func _make_outcome_note(on_mode: String) -> Control:
+	# There is nothing to win against a bar that is only counting the clock down.
+	if on_mode == RoundTimeline.ON_WON:
+		if _health_follows_score():
+			return null
+		return _make_marked_note(
+			"⚠  Never happens while the health bar follows TIME", OUTCOME_NOTE_TIME_TIP
+		)
+	# The FINISH half of a defeat needs "I came" to be offered in this round.
+	if _allow_finish:
+		return null
+	return _make_marked_note('⚠  "I came" is not offered in this round', OUTCOME_NOTE_FINISH_TIP)
+
+
+func _make_marked_note(text: String, tip: String) -> Label:
+	var note: Label = Label.new()
+	note.text = text
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.mouse_filter = Control.MOUSE_FILTER_STOP
+	note.tooltip_text = UITheme.wrap_tip(tip)
+	UITheme.style_label(note, UITheme.STATUS_WARNING, 10)
+	return note
 
 
 # SEGMENTS. A segment names a set of branches and plays exactly one of them, so a whole move — its
@@ -2460,20 +2569,6 @@ func _all_tags() -> Array:
 			if not out.has(tag):
 				out.append(tag)
 	return out
-
-
-# Says why this whole section is inert. The controls stay editable rather than being disabled: an author
-# may well be building the giving-in ending BEFORE turning the button on, and greying out the controls
-# would leave them unable to do that with no explanation of why. Naming the exact setting to flip is
-# the part that turns a dead end into a next step.
-func _make_finish_warning() -> Control:
-	return _make_amber_callout(
-		(
-			'⚠  "I came" is not offered in this round, so the player can never give in — nothing in this '
-			+ "section can play. Link this round's aftercare, or pick a journey default, to use it."
-		),
-		10
-	)
 
 
 # One defeat event in the list: what it is, click to edit, and a remove button.
@@ -3036,7 +3131,7 @@ func _make_alt_framing_row(alt: Dictionary) -> Control:
 
 
 # Where a win skips the clip to. Optional: left off, the round simply plays out as aftermath.
-func _add_win_jump_fields() -> void:
+func _add_win_jump_fields(card: Control) -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 
@@ -3062,7 +3157,7 @@ func _add_win_jump_fields() -> void:
 	)
 	_grey_out_on_time(enabled)  # a win only happens on SCORE (GameLoop._boss_just_fell)
 	row.add_child(enabled)
-	_inspector.add_child(row)
+	card.add_child(row)
 
 	if int(_timeline.get("win_jump_ms", RoundTimeline.NO_TIME)) == RoundTimeline.NO_TIME:
 		return
@@ -3110,13 +3205,13 @@ func _add_win_jump_fields() -> void:
 	)
 	_grey_out_on_time(at)
 	where.add_child(_labeled("Jump to (ms)", at))
-	_inspector.add_child(where)
+	card.add_child(where)
 
 	var hint: Label = Label.new()
 	hint.text = "Right-click the timeline → Skip ahead to here on win, to place the ⚑ WIN flag."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITheme.style_label(hint, UITheme.DARK_TEXT, 9)
-	_inspector.add_child(hint)
+	card.add_child(hint)
 
 
 # The two ways she claws health back. Both default to OFF, so no existing encounter gains a mechanic it
@@ -3390,7 +3485,14 @@ func _cast_motion_picker(event: Dictionary, key: String, tip: String) -> OptionB
 
 # Ease-in / ease-out, in ms. Without these a cue or an effect window snaps on and off, which reads as a
 # glitch rather than a deliberate moment; the runtime already tweens on these numbers.
-func _add_fade_fields(event: Dictionary, in_key: String, out_key: String, label: String) -> void:
+func _add_fade_fields(
+	event: Dictionary,
+	in_key: String,
+	out_key: String,
+	label: String,
+	in_tip: String,
+	out_tip: String
+) -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	var fade_in: SpinBox = _make_ms_spin(int(event.get(in_key, 0)))
@@ -3399,14 +3501,14 @@ func _add_fade_fields(event: Dictionary, in_key: String, out_key: String, label:
 			event[in_key] = int(value)
 			_refresh_derived()
 	)
-	row.add_child(_labeled("Ease in", fade_in))
+	row.add_child(_labeled_with_tip("Ease in", fade_in, in_tip))
 	var fade_out: SpinBox = _make_ms_spin(int(event.get(out_key, 0)))
 	fade_out.value_changed.connect(
 		func(value: float) -> void:
 			event[out_key] = int(value)
 			_refresh_derived()
 	)
-	row.add_child(_labeled("Ease out", fade_out))
+	row.add_child(_labeled_with_tip("Ease out", fade_out, out_tip))
 	_inspector.add_child(_labeled(label, row))
 
 
@@ -4163,6 +4265,19 @@ func _make_ms_spin(value: int) -> SpinBox:
 	spin.value = value
 	UITheme.style_spin_box(spin)
 	return spin
+
+
+# A labelled number field whose hover text shows over the label, the arrows and the typing box alike.
+func _labeled_with_tip(text: String, spin: SpinBox, tip: String) -> Control:
+	var wrapped: String = UITheme.wrap_tip(tip)
+	spin.tooltip_text = wrapped
+	spin.get_line_edit().tooltip_text = wrapped
+	var box: Control = _labeled(text, spin)
+	box.tooltip_text = wrapped
+	for child: Node in box.get_children():
+		if child is Label:
+			(child as Label).mouse_filter = Control.MOUSE_FILTER_PASS
+	return box
 
 
 func _labeled(text: String, control: Control) -> Control:

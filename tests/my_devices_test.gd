@@ -29,15 +29,22 @@ func test_an_unknown_tick_does_not_count_as_a_tick() -> void:
 	assert_array(_shown_families(["gone"], [])).is_equal(MyDevices.FAMILIES)
 
 
-func test_in_use_takes_connected_the_stroker_and_saved_keys() -> void:
-	var families: Array = MyDevices.in_use(
-		[MyDevices.RESTIM], MyDevices.INTIFACE, [MyDevices.AUTOBLOW]
-	)
-	assert_array(families).is_equal([MyDevices.INTIFACE, MyDevices.AUTOBLOW, MyDevices.RESTIM])
+func test_in_use_takes_connected_and_the_stroker() -> void:
+	var families: Array = MyDevices.in_use([MyDevices.RESTIM], MyDevices.INTIFACE)
+	assert_array(families).is_equal([MyDevices.INTIFACE, MyDevices.RESTIM])
 
 
 func test_in_use_is_empty_when_nothing_is_set_up() -> void:
-	assert_array(MyDevices.in_use([], "", [])).is_empty()
+	assert_array(MyDevices.in_use([], "")).is_empty()
+
+
+func test_a_saved_key_ticks_a_family_the_first_time_only() -> void:
+	var first_ticks: Array = MyDevices.derive([], [], [MyDevices.AUTOBLOW])
+	assert_array(first_ticks).is_equal([MyDevices.AUTOBLOW])
+	# Later, with only the Handy ticked, the Autoblow's saved token no longer keeps it on the page.
+	assert_array(_shown_families([MyDevices.HANDY], MyDevices.in_use([], ""))).is_equal(
+		[MyDevices.HANDY]
+	)
 
 
 func test_each_stroke_target_belongs_to_its_family() -> void:

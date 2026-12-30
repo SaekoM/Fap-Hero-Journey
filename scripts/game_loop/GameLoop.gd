@@ -3529,13 +3529,23 @@ func _exit_boss_mode() -> void:
 		_boss_frame.visible = false
 
 
+# The words on a boss modifier's HUD chip. A score multiplier names its number ("SCORE ×1.5"): the
+# chip is the only place a player sees how much the round's score is worth.
+func _boss_chip_name(mod: Dictionary) -> String:
+	var kind: String = mod.get("kind", "")
+	var chip_name: String = BOSS_EFFECT_NAMES.get(kind, kind.to_upper())
+	if kind == "score_multiplier" and mod.has("factor"):
+		chip_name += String.num(float(mod["factor"]), 2).trim_suffix("0").trim_suffix(".")
+	return chip_name
+
+
 # Converts a saved boss modifier ({kind, factor?, min?, max?}) into a full
 # effect dict the active-effects pipeline understands.
 func _make_boss_effect(mod: Dictionary) -> Dictionary:
 	var kind: String = mod.get("kind", "")
 	var effect: Dictionary = {
 		"id": "boss_" + kind,
-		"name": BOSS_EFFECT_NAMES.get(kind, kind.to_upper()),
+		"name": _boss_chip_name(mod),
 		"kind": kind,
 		"boss": true,
 	}

@@ -3514,7 +3514,7 @@ func _build_handy_section() -> void:
 			SettingsService.set_handy_connection_key(key_edit.text)
 			SettingsService.save()
 			_refresh_routing_cards()  # the routing card appears once a key exists
-			_apply_device_families()  # a saved key always shows the Handy in full
+			_apply_device_families()
 			_set_handy_status("Checking…", UITheme.PURPLE_TEXT)
 			var ok: bool = await HandyService.connect_and_sync()
 			(
@@ -3608,7 +3608,7 @@ func _build_autoblow_section() -> void:
 			SettingsService.set_autoblow_token(token_edit.text)
 			SettingsService.save()
 			_refresh_routing_cards()  # the routing card appears once a token exists
-			_apply_device_families()  # a saved token always shows the Autoblow in full
+			_apply_device_families()
 			_set_autoblow_status("Checking…", UITheme.PURPLE_TEXT)
 			var ok: bool = await AutoblowService.connect_and_check()
 			(
@@ -3873,15 +3873,16 @@ func _my_device_ticks_on_open() -> Array:
 		auto_connect.append(MyDevices.SERIAL)
 	if SettingsService.get_restim_auto_connect():
 		auto_connect.append(MyDevices.RESTIM)
-	var derived: Array = MyDevices.derive(_families_in_use(), auto_connect)
+	var derived: Array = MyDevices.derive(
+		_families_in_use(), auto_connect, _families_with_a_saved_key()
+	)
 	if not derived.is_empty():
 		SettingsService.set_my_devices(derived)
 		SettingsService.save()
 	return derived
 
 
-# Families that must show whatever the ticks say: connected now, the current stroker's, or with a saved
-# key or token.
+# Families that must show whatever the ticks say: connected now, or the current stroker's.
 func _families_in_use() -> Array:
 	var connected: Array = []
 	if ButtplugService.BpConnected:
@@ -3894,15 +3895,21 @@ func _families_in_use() -> Array:
 		connected.append(MyDevices.AUTOBLOW)
 	if RestimService.RestimConnected:
 		connected.append(MyDevices.RESTIM)
+	var stroke_family: String = MyDevices.family_of_stroke_target(
+		SettingsService.get_stroke_target()
+	)
+	return MyDevices.in_use(connected, stroke_family)
+
+
+# The cloud devices whose key or token is saved. They count as set up when the ticks are first worked
+# out, but a saved key alone does not keep an unticked section on the page.
+func _families_with_a_saved_key() -> Array:
 	var with_saved_key: Array = []
 	if SettingsService.get_handy_connection_key() != "":
 		with_saved_key.append(MyDevices.HANDY)
 	if AutoblowService.available() and SettingsService.get_autoblow_token() != "":
 		with_saved_key.append(MyDevices.AUTOBLOW)
-	var stroke_family: String = MyDevices.family_of_stroke_target(
-		SettingsService.get_stroke_target()
-	)
-	return MyDevices.in_use(connected, stroke_family, with_saved_key)
+	return with_saved_key
 
 
 # A tick is a button with the family's name on it; ✓ marks a ticked one, so it does not rest on colour alone.

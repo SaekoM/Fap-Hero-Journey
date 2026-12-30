@@ -28,9 +28,10 @@ const TICK_LABELS: Dictionary = {
 
 
 # {family: true} for every family shown in full. `ticked` is what the player ticked; `in_use` the
-# families that must never be hidden whatever the ticks say: connected right now, the current stroker's,
-# or with a saved key or token. Nothing ticked shows everything, so a fresh install never opens on an
-# empty page.
+# families that must never be hidden whatever the ticks say: connected right now, or the current
+# stroker's. A saved key or token is not enough: with only the Handy ticked, an Autoblow token typed in
+# once would keep the Autoblow's section on the page for good. Nothing ticked shows everything, so a
+# fresh install never opens on an empty page.
 static func shown(ticked: Array, in_use: Array) -> Dictionary:
 	var result: Dictionary = {}
 	var nothing_ticked: bool = true
@@ -56,22 +57,22 @@ static func family_of_stroke_target(target: String) -> String:
 	return INTIFACE
 
 
-# The families in use right now, for shown(): `connected` (families connected now), the stroker's
-# family, and those with a saved key or token (`with_saved_key`).
-static func in_use(connected: Array, stroke_family: String, with_saved_key: Array) -> Array:
+# The families in use right now, for shown(): `connected` (families connected now) and the stroker's
+# family.
+static func in_use(connected: Array, stroke_family: String) -> Array:
 	var result: Array = []
 	for family: String in FAMILIES:
-		if connected.has(family) or family == stroke_family or with_saved_key.has(family):
+		if connected.has(family) or family == stroke_family:
 			result.append(family)
 	return result
 
 
 # The ticks to start from, for a player who has never touched them: every family something shows is set
-# up — in use (see in_use) or set to connect at launch (`auto_connect`). Empty when nothing is, which
-# shows everything (see shown).
-static func derive(in_use_now: Array, auto_connect: Array) -> Array:
+# up — in use (see in_use), set to connect at launch (`auto_connect`), or with a key or token saved
+# (`with_saved_key`). Empty when nothing is, which shows everything (see shown).
+static func derive(in_use_now: Array, auto_connect: Array, with_saved_key: Array = []) -> Array:
 	var result: Array = []
 	for family: String in FAMILIES:
-		if in_use_now.has(family) or auto_connect.has(family):
+		if in_use_now.has(family) or auto_connect.has(family) or with_saved_key.has(family):
 			result.append(family)
 	return result
